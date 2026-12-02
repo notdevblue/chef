@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import tomllib
 import uuid
 from pathlib import Path
@@ -18,7 +19,7 @@ from chef.locations import PLUGIN_ROOT
 from chef.runtimes.hermes import claude
 from chef.runtimes.hermes.workers import extra_arguments
 from chef.runtimes import accounts
-from chef.workers import context, edits, observations, process
+from chef.workers import context, edits, metrics, observations, process
 
 RUNTIMES = ("claude", "grok", "codex")
 ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall": "dev-small",
@@ -399,6 +400,8 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
                    "You have read tools only; the parent applies validated edits. "
                    "Use only these exact assigned files and preimage hashes: " + json.dumps(before))
 
+    stages = {}
+
     def execute(text, probe):
         if role_policy(role_config(runtime, role, settings)) != policy:
             raise ValueError("worker role policy changed before execution")
@@ -410,9 +413,12 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             repeated = blocker.exists() and json.loads(blocker.read_text(encoding="utf-8")).get("count", 0) >= 2
             return repeated or bool(cancelled and cancelled())
 
+        started_at = time.monotonic()
         result = process.run(argv, text if runtime != "grok" else "", cwd=cwd, env=env,
                              timeout=min(timeout, 120) if probe else timeout, cancelled=should_stop, on_start=on_start)
         label = "probe" if probe else "work"
+        stages[label] = {"seconds": round(time.monotonic() - started_at, 3),
+                         "usage": metrics.usage(result.stdout)}
         atomic_write_text(durable_directory / (label + ".stdout.jsonl"), result.stdout)
         atomic_write_text(durable_directory / (label + ".stderr.log"), result.stderr)
         return result
@@ -455,6 +461,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
         if result["ok"] and runtime == "grok" and role in ("dev-small", "dev-medium"):
             result["result"] = edits.apply(result["result"], cwd=cwd, before=before, data=data, directory=durable_directory)
         result.update(model=config["model"], effort=config["effort"], isolation="cooperative-hooks")
+        result["stages"] = stages
         if runtime == "grok":
             result["isolation"] = "read-tools-with-validated-edit-application"
         if runtime in ("claude", "grok"):

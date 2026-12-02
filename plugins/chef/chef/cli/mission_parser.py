@@ -120,6 +120,7 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     answer.add_argument("--decision", action="append", nargs=3, metavar=("ITEM", "STATUS", "ANSWER"))
     answer.add_argument("--select", action="append", nargs=3, metavar=("ITEM", "OPTION", "ANSWER"))
     answer.add_argument("--approval", nargs=2, metavar=("STATUS", "REASON"), help="explicit user approval only")
+    answer.add_argument("--json", action="store_true", help="return the exact recorded reply and approval state")
     reply_template = leaf(question, "reply-template", handlers.cmd_question_reply_template)
     reply_template.description = "Print a blank reply with the current revision, timestamp and a new id."
     reply_template.add_argument("name")
@@ -232,6 +233,10 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     for name in EDITABLE_FIELDS:
         unit_set.add_argument(f"--{name}")
     leaf(unit, "list", handlers.cmd_unit_list).add_argument("--status", choices=UNIT_STATUSES)
+    note = leaf(unit, "note", handlers.cmd_unit_note)
+    note.add_argument("id")
+    note.add_argument("--text", required=True, help="display-only note; never changes the approved brief")
+    note.add_argument("--expect-sha256", required=True, help="previous note hash, or missing")
 
     ledger = sub.add_parser("ledger").add_subparsers(dest="action", required=True)
     record = leaf(ledger, "record", handlers.cmd_ledger_record)

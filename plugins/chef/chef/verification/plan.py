@@ -196,6 +196,21 @@ def validate_plan(project, plan, grades, require_matches=False):
             raise VerificationError("command.id 는 비어 있지 않은 문자열이어야 함")
         if "reusable" in command and type(command["reusable"]) is not bool:
             raise VerificationError("command.reusable 은 bool 이어야 함")
+        if "independent" in command and type(command["independent"]) is not bool:
+            raise VerificationError("command.independent must be boolean")
+        if command.get("independent"):
+            inputs = command.get("inputs")
+            if (not inputs or not isinstance(inputs, list)
+                    or any(not isinstance(value, str) or any(c in value for c in "*?[]")
+                           or not project_path(project, value).is_file() for value in inputs)):
+                raise VerificationError("independent steps require explicit existing input files")
+            earlier = commands[:next(i for i, item in enumerate(commands) if item is command)]
+            for prior in earlier:
+                for output in prior.get("outputs", []):
+                    path = project_path(project, output)
+                    if any(project_path(project, value) == path or path in project_path(project, value).parents
+                           for value in inputs):
+                        raise VerificationError("independent step consumes a prior output")
         if command.get("reusable") and "outputs" not in command:
             raise VerificationError("재사용 명령은 outputs 배열이 필요함; 순수 검사는 [] 사용")
         outputs = command.get("outputs", [])

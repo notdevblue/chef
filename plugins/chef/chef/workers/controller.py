@@ -21,7 +21,7 @@ from chef.mission import unit_contracts
 from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.verification.contracts import VerificationError
-from chef.workers import backends, policy, profiles, review_results
+from chef.workers import backends, lifecycle, policy, profiles, review_results
 from chef.workers.routing import candidate_key, role_name
 from chef.workers.store import Store, request_identity
 from chef.verification.execution import process_owner_alive, process_start
@@ -244,6 +244,7 @@ def prepare(value):
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")
+    request["lifecycle"] = lifecycle.bind(request["project"], settings)
     maximum = settings.get("maxTimeoutSeconds", 7200)
     if "timeout" not in value and type(maximum) is int:
         timeout = min(timeout, maximum, owner.get("timeboxSeconds") or maximum)
@@ -545,6 +546,7 @@ def supervise(key, token, *, store=None):
         if request.get("reviewBinding"):
             owner["structuredReview"] = True
         owner["cancelPath"] = str(directory / "cancel.json")
+        owner["job"] = {"key": key, "token": token, "home": str(store.root)}
         if request.get("resumeSession"):
             previous = require_record(store, request["previous"])
             if (candidate_key(previous["route"]) == candidate_key(record["route"])
@@ -574,7 +576,17 @@ def supervise(key, token, *, store=None):
                 run_directory /= record["route"]["profile"]
             make_private_directory(run_directory)
             try:
-                result = backends.run(runtime, request["role"], request["prompt"],
+                prepared = lifecycle.invoke(request.get("lifecycle"), "prepare", record, home=store.root)
+                if prepared:
+                    atomic_write_json(run_directory / "project-prepare.json", prepared)
+                    ownership(request)
+                    if (snapshot(request["project"], request["files"]) != request["beforeFiles"]
+                            or input_snapshot(request["project"], request["inputPaths"]) != request["before"]):
+                        raise ValueError("project preparation changed worker inputs or output files")
+                work_prompt = request["prompt"]
+                if prepared and prepared.get("instructions"):
+                    work_prompt += "\nProject execution instructions:\n" + prepared["instructions"]
+                result = backends.run(runtime, request["role"], work_prompt,
                                       cwd=request["project"], owner=owner,
                                       settings={**adapter.get("workers", {}), "projectRoles": effective_roles(adapter, request),
                                                 **({"activeProfile": record["route"]["binding"]} if record["route"].get("binding") else {})},
@@ -622,6 +634,13 @@ def supervise(key, token, *, store=None):
                 result.update(ok=False, errorCode="invalid_review_result", error=str(error))
         if request["role"].removeprefix("chef:") in READ_ONLY and result["after"] != request["before"]:
             result.update(ok=False, error="read-only worker inputs changed during execution")
+        finalized = lifecycle.invoke(request.get("lifecycle"), "finish", record, result=result, home=store.root)
+        if finalized:
+            ownership(request)
+            if (snapshot(request["project"], request["files"]) != result["files"]
+                    or input_snapshot(request["project"], request["inputPaths"]) != result["after"]):
+                raise ValueError("project finalization changed collected worker evidence")
+            result["projectLifecycle"] = finalized
         state = "cancelled" if (directory / "cancel.json").exists() else None
         if result.get("ok") is not True and (result["files"] != request["beforeFiles"]
                                               or result.get("errorCode") == "path_snapshot_failed"):

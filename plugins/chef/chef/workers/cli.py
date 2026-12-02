@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import time
 
 from chef.cli.input_json import stdin_object
 from chef.guards.adapters import GuardOff
@@ -36,6 +37,11 @@ def summary(value, store):
             atomic_write_json(result_path, result, create_parents=True)
         output["details"] = str(result_path)
         compact = {name: result[name] for name in ("ok", "errorCode", "session_id", "exit_code") if name in result}
+        if "stages" in result:
+            compact["stages"] = result["stages"]
+        if isinstance(result.get("projectLifecycle"), dict):
+            compact["projectLifecycle"] = {key: result["projectLifecycle"][key]
+                                           for key in ("event", "seconds") if key in result["projectLifecycle"]}
         truncated = False
         for name in ("result", "error"):
             text = result.get(name)
@@ -59,7 +65,7 @@ def unit_options(parser):
     parser.add_argument("--role")
     parser.add_argument("--runtime", choices=controller.RUNTIMES)
     parser.add_argument("--session", help="current coordinator session ID")
-    parser.add_argument("--request-id", help="stable ID for retrying this same dispatch")
+    parser.add_argument("--request-id", help="stable operation ID; unit requests derive one when omitted")
     parser.add_argument("--project")
     parser.add_argument("--file", action="append", help="select an approved implementation file")
     parser.add_argument("--input-path", action="append", help="additional read-only input to fingerprint")
@@ -73,7 +79,7 @@ def unit_options(parser):
     parser.add_argument("--allowed-profile", action="append", help="restrict eligible registered accounts")
 
 
-def main(argv=None):
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", help="private shared worker state directory")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -91,6 +97,21 @@ def main(argv=None):
     run.add_argument("--record-review", action="store_true", help="record the completed bound review automatically")
     run.add_argument("--close-low", action="store_true", help="have reviewer-small check and close the current Low IDs")
     run.add_argument("--wait-seconds", type=int, default=0, help="wait for the result, 0 returns the dispatched key")
+    prepare = sub.add_parser("prepare", allow_abbrev=False, help="validate a stored unit without starting a worker")
+    prepare.add_argument("unit")
+    unit_options(prepare)
+    prepare.set_defaults(host_role=None, host_tool=None, stored_brief=False)
+    sequence = sub.add_parser("sequence", allow_abbrev=False, help="execute an explicit stored-unit phase sequence")
+    sequence.add_argument("unit")
+    unit_options(sequence)
+    sequence.add_argument("--step", action="append", required=True,
+                          choices=("research", "implement", "implementSmall", "verify", "review", "reviewSmall"))
+    sequence.add_argument("--wait-seconds", type=int, default=30)
+    sequence.add_argument("--close-low", action="store_true")
+    sequence.set_defaults(host_role=None, host_tool=None, stored_brief=False)
+    many = sub.add_parser("wait-many", allow_abbrev=False, help="collect several local jobs in one bounded wait")
+    many.add_argument("--key", action="append", required=True)
+    many.add_argument("--seconds", type=int, default=30)
     for name in ("status", "wait", "cancel", "native-result", "recover-owner", "reconcile", "supervise"):
         command = sub.add_parser(name)
         command.add_argument("--key", required=True)
@@ -106,11 +127,42 @@ def main(argv=None):
             command.add_argument("--session", required=True)
         if name == "reconcile":
             command.add_argument("--evidence", action="append", required=True)
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     try:
         store = Store(args.home)
         exit_code = 0
-        if args.command == "run":
+        if args.command == "sequence":
+            from chef.workers.sequence import run
+
+            value = run(args, store)
+            print(json.dumps(value, ensure_ascii=False))
+            return 1 if value["status"] in ("failed", "cancelled", "needs-inspection", "needs-decision") else 0
+        elif args.command == "prepare":
+            from chef.workers.unit_requests import build
+
+            request, _, _ = controller.prepare(build(args))
+            print(json.dumps({"status": "prepared", "requestId": request["requestId"],
+                              "unit": request["unit"], "role": request["actualRole"],
+                              "files": request["files"], "inputPaths": request["inputPaths"],
+                              "verification": request.get("verification"), "started": False}, ensure_ascii=False))
+            return 0
+        elif args.command == "wait-many":
+            if not 0 <= args.seconds <= 3600 or not 1 <= len(args.key) <= 100 or len(set(args.key)) != len(args.key):
+                raise ValueError("wait-many needs 1..100 unique keys and seconds 0..3600")
+            deadline = time.monotonic() + args.seconds
+            while True:
+                jobs = [controller.status(key, store=store) for key in args.key]
+                pending = [job for job in jobs if job["status"] in ("reserved", "running")]
+                if not pending or time.monotonic() >= deadline:
+                    break
+                time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+            print(json.dumps({"jobs": [summary(job, store) for job in jobs], "pending": len(pending)}, ensure_ascii=False))
+            return 1 if any(job["status"] in ("failed", "cancelled", "needs-inspection") for job in jobs) else 0
+        elif args.command == "run":
             from chef.workers.unit_requests import build
 
             if not 0 <= args.wait_seconds <= 3600:

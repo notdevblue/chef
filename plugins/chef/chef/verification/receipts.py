@@ -263,7 +263,7 @@ def step_key(project, folder, unit, plan, before, index, dependency, settings=No
             "referenceBundle": reference_identity(project, plan),
             "verificationPolicy": policy_runtime(project, plan, settings),
             "results": results,
-            "dependency": dependency,
+            "dependency": "" if command.get("independent") else dependency,
         }
     )
 

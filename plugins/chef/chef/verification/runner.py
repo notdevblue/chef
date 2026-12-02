@@ -332,7 +332,7 @@ def _run_locked(project, folder, unit, plan, guard, force, readiness, settings):
                 steps.append(step)
                 step["key"] = step_key(project, folder, unit, plan, before, index, dependency, settings)
                 dependency = step["key"]
-                if reuse_prefix and command.get("reusable"):
+                if (reuse_prefix or (not force and previous and command.get("independent"))) and command.get("reusable"):
                     try:
                         old = previous.get("steps", [])[index]
                         if (

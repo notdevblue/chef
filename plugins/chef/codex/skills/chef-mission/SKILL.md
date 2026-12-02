@@ -12,9 +12,9 @@ description: Codex CLI에서 작업을 단계와 마일스톤으로 나눠 조�
 
 ## Codex 실행 계약
 
-- 역할을 파견하기 전에 항상 [공통 워커 계약](../../../skills/mission/references/cross-runtime-workers.md)의 dispatcher를 호출한다. `native: true`이면 현재 Codex의 native subagent 도구를 쓰고, Claude나 Grok이 선택되면 Codex subagent를 추가로 띄우지 않는다. 아래 Codex 역할·모델 정책은 Codex가 선택된 native 파견에만 적용한다.
+- 일반 역할 작업은 [공통 워커 계약](references/cross-runtime-workers.md)의 `chef worker run <단위> --role <역할>`로 실행·수집한다. 저장된 브리프·검증 계획을 재사용하며 현재 세션에만 있는 역할·도구가 필요할 때만 `worker dispatch`와 native 결과 수집을 쓴다. native로 선택되면 반환된 actualRole·brief를 사용하고 다른 워커를 중복 생성하지 않는다.
 
-- `references/codex-roles.md`를 읽고 사용 가능한 서브에이전트 도구로 역할별 생성·결과 수집·후속 지시를 한다.
+- native 파견일 때는 `references/codex-roles.md`를 읽고 사용 가능한 서브에이전트 도구로 역할별 생성·결과 수집·후속 지시를 한다.
   등록되지 않은 역할 이름을 도구에 넘기지 않는다. Codex가 해당 역할을 제공하지 않으면 후보에서 빠지며 다른 런타임을 임의 지정하지 않는다. research와 심층 review는 부모 설정을 상속한다.
   implement는 GPT-6.1 Sol / high, implementSmall과 verify는 GPT-6 Luna / high, 작은 리뷰(`chef:reviewer-small`)는 GPT-6.1 Terra / high로 고정하며 세부는 `codex-roles.md`를 따른다.
 - 어댑터 `rolePolicy`(`runtimes.codex.rolePolicy`가 최상위 값을 덮는다)는 이 스킬이 역할을 파견할 때만 적용한다. 없으면 `model: "definition"`, `subagents: true`다.

@@ -334,6 +334,13 @@ def cmd_unit_set(ctx, args):
     return lines
 
 
+def cmd_unit_note(ctx, args):
+    from chef.mission.unit_notes import update
+
+    row = verification_row(ctx, args.id)
+    return [json.dumps(update(ctx.folder, row, args.text, args.expect_sha256), ensure_ascii=False)]
+
+
 def cmd_unit_list(ctx, args):
     require_folder(ctx)
     rows = read_table(ctx.path(UNITS_FILE), UNIT_HEADER)

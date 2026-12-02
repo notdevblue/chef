@@ -164,7 +164,18 @@ def cmd_question_answer(ctx, args):
         if args.approval is not None:
             status, reason = args.approval
             payload["approval"] = {"status": status, "reason": reason}
+        if args.reply_id is None:
+            intent = {key: payload[key] for key in ("revision", "text", "updates", "approval") if key in payload}
+            intent["question"] = current["id"]
+            payload["id"] = "reply-" + hashlib.sha256(json.dumps(intent, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+            prior = next((entry for entry in current["answers"] if entry["id"] == payload["id"]), None)
+            if prior:
+                payload["at"] = prior["at"]
     record = question_records.answer_document(ctx.folder, args.name, payload)
+    if getattr(args, "json", False):
+        return [json.dumps({"id": record["id"], "revision": record["revision"], "replyId": payload["id"],
+                            "source": f"questions/{record['id']}.json", "updates": payload.get("updates", []),
+                            "approval": record.get("approval")}, ensure_ascii=False)]
     return [f"답변 저장: {record['id']}.md (revision {record['revision']})"]
 
 

@@ -7,13 +7,14 @@ from chef.infrastructure import configuration
 from chef.mission import managed_plans, unit_scope
 from chef.mission.contracts import UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
+from chef.verification.references import resolve_path
 from chef.workers import controller
 from chef.workers.review_results import REVIEW_ROLES
 
 
 def build(args):
-    if not args.role or not args.runtime or not args.session or not args.request_id:
-        raise ValueError("unit dispatch requires --role, --runtime, --session and --request-id")
+    if not args.role or not args.runtime or not args.session:
+        raise ValueError("unit dispatch requires --role, --runtime and --session")
     if args.stored_brief:
         raise ValueError("unit dispatch already uses the stored brief")
     located = configuration.locate(args.project, args.runtime)
@@ -28,6 +29,13 @@ def build(args):
         request["previous"] = args.previous
     _, owner = controller.ownership(request, brief=True)
     request["unitContract"] = owner["unitContract"]
+    if not args.request_id:
+        # Stable for one logical operation; never derive retry IDs from the clock.
+        identity = {key: request[key] for key in ("mission", "unit", "role", "ownerSession", "unitContract", "prompt")}
+        identity.update(previous=args.previous, reviewKind=args.review_kind, receipt=args.receipt,
+                        files=args.file, inputs=args.input_path, tools=args.required_tool,
+                        recordReview=getattr(args, "record_review", False), closeLow=getattr(args, "close_low", False),
+                        mode=args.mode, profile=args.profile, allowedProfiles=args.allowed_profile)
     role = controller.role_name(args.role)
     stored_files = unit_scope.files(located.project, owner["brief"]["files"])
     if role not in controller.READ_ONLY and role != "verifier":
@@ -41,6 +49,15 @@ def build(args):
     elif args.file:
         raise ValueError("--file is only for implementation workers")
     request["inputPaths"] = [*stored_files, *(args.input_path or [])]
+    template = (adapter.get("workers") or {}).get("assignmentTemplate")
+    if template and (role not in controller.READ_ONLY):
+        if not isinstance(template, str) or template.count("{unit}") != 1 or "{" in template.replace("{unit}", ""):
+            raise ValueError("assignmentTemplate needs exactly one {unit} field")
+        assignment = resolve_path(Path(owner["state"]) / owner["mission"], template.replace("{unit}", args.unit))
+        if not assignment.is_file():
+            raise ValueError("stored project assignment is missing: " + str(assignment))
+        request["projectAssignment"] = str(assignment)
+        request["inputPaths"].append(str(assignment))
     if role in REVIEW_ROLES:
         request.update(reviewKind=args.review_kind or "unit", reviewReceipt=args.receipt)
     elif args.receipt or args.review_kind:
@@ -55,4 +72,14 @@ def build(args):
             f"\nRun the bound plan with chef verify {args.unit} --runtime {args.runtime} "
             f'--plan "{plan_path}". Return the resulting receipt path.'
         )
+    if not args.request_id:
+        if role in controller.READ_ONLY or role == "verifier":
+            identity["snapshot"] = controller.input_snapshot(located.project, request["inputPaths"])
+            identity["verificationPlan"] = request.get("verificationPlan")
+            if role in REVIEW_ROLES:
+                from chef.verification.receipts import latest_receipt
+
+                path, _ = latest_receipt(Path(owner["state"]) / owner["mission"], args.unit)
+                identity["latestReceipt"] = controller.snapshot(located.project, [str(path)]) if path else None
+        request["requestId"] = "unit-" + controller.digest(identity)
     return request

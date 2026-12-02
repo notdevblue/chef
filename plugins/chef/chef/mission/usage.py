@@ -167,7 +167,7 @@ def assign_activities(records, activities):
             record["activitySource"] = "metadata"
 
 
-def collect_usage(projects, home, start, end, diagnostics):
+def collect_usage(projects, home, start, end, diagnostics, timings=None):
     records = {}
     missing = []
     for label, project in projects:
@@ -193,6 +193,8 @@ def collect_usage(projects, home, start, end, diagnostics):
                         row = json.loads(line)
                         if not isinstance(row, dict):
                             raise ValueError("record")
+                        if timings is not None:
+                            timings.observe(label, row)
                         if row.get("type") != "assistant":
                             continue
                         at = timestamp(row["timestamp"])
@@ -532,6 +534,7 @@ def main(argv=None):
     parser.add_argument("--end", type=timestamp, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--activity-map", type=Path)
+    parser.add_argument("--timings", action="store_true", help="include reported hook and compaction metadata")
     args = parser.parse_args(argv)
     if args.start >= args.end:
         parser.error("start는 end보다 앞서야 함")
@@ -548,7 +551,10 @@ def main(argv=None):
     except (OSError, ValueError, TypeError) as error:
         parser.error(f"activity-map 읽기 실패: {type(error).__name__}")
     diagnostics = Counter()
-    records, missing = collect_usage(args.project, args.claude_home, args.start, args.end, diagnostics)
+    from chef.mission.timings import Timings
+
+    timings = Timings(args.start, args.end) if args.timings else None
+    records, missing = collect_usage(args.project, args.claude_home, args.start, args.end, diagnostics, timings)
     assign_activities(records, activities)
     quality = quality_report(args.project, dict(args.mission_root), args.start, args.end, diagnostics)
     result = {
@@ -579,6 +585,8 @@ def main(argv=None):
             "실행 중 로그는 나중에 usage가 추가되어 같은 기간을 다시 집계해도 값이 달라질 수 있음",
         ],
     }
+    if timings is not None:
+        result["timings"] = timings.report()
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         f"responses={len(records)} advisor_calls={result['total']['advisor_calls']} reviews={sum(q.get('reviewRounds', 0) for q in quality)}"
