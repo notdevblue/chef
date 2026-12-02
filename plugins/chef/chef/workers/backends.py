@@ -204,7 +204,10 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
                     item["tools"] = [tool for tool in item["tools"] if tool not in ("PowerShell", "apply_patch")]
                     item["capabilities"] = list(item["tools"])
                 elif runtime == "grok":
-                    item["tools"] = [tool for tool in item["tools"] if tool not in ("Bash", "PowerShell", "apply_patch")]
+                    excluded = {"PowerShell", "apply_patch"}
+                    if role_name(role) in ("dev-small", "dev-medium"):
+                        excluded.add("Bash")
+                    item["tools"] = [tool for tool in item["tools"] if tool not in excluded]
                     if role_name(role) in ("dev-small", "dev-medium"):
                         item["tools"].append("Delete")
                     item["capabilities"] = list(item["tools"])
@@ -231,6 +234,10 @@ def events(stdout):
 def parse_result(runtime, result, role, *, final_message=False):
     if runtime == "claude":
         parsed = claude.parse_result(result, role)
+        if final_message and parsed["ok"]:
+            terminal = next((row for row in reversed(list(events(result.stdout))) if row.get("type") == "result"), {})
+            if isinstance(terminal.get("structured_output"), dict):
+                parsed["result"] = json.dumps(terminal["structured_output"], ensure_ascii=False)
         parsed["session_id"] = next((row.get("session_id", "") for row in events(result.stdout)
                                     if row.get("type") == "result"), "")
         if not parsed["ok"]:
@@ -314,6 +321,10 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, prob
         effective = directory / "settings.json"
         claude.write_settings(effective, tools, {"forceLoginMethod": "claudeai"})
         argv = claude.command_for(executable, role, config, settings_path=effective, probe=probe, tools=tools)
+        if config.get("structuredReview") and not probe:
+            from chef.workers.review_results import SCHEMA
+
+            argv.extend(("--json-schema", json.dumps(SCHEMA)))
         argv.remove("--no-session-persistence")
         return argv + ["--resume" if config.get("resume") and not probe else "--session-id", config["session"]]
     if runtime == "codex":
@@ -330,7 +341,7 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, prob
             argv += ["resume", config["session"]]
         return argv + ["-"]
     prompt = directory / "prompt.txt"
-    tools = ["Bash"] if probe else ["Read", "Grep", "Glob", *( ["Bash"] if role in context.READ_ONLY else [])]
+    tools = ["Bash"] if probe else ["Read", "Grep", "Glob", *( ["Bash"] if role in (*context.READ_ONLY, "verifier") else [])]
     argv = [executable, "--cwd", cwd, "--prompt-file", str(prompt), "--rules", config["instructions"],
             "--output-format", "streaming-json", "--no-subagents", "--no-memory", "--permission-mode", "dontAsk",
             "--tools", ",".join(tools),
@@ -344,11 +355,11 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, prob
         argv.extend(("--deny", "Bash"))
     if not probe:
         denied = "PowerShell,Write,Edit,MultiEdit,NotebookEdit,apply_patch,spawn_subagent"
-        if role not in context.READ_ONLY:
+        if role in ("dev-small", "dev-medium"):
             denied = "Bash," + denied
         argv.extend(("--disallowed-tools", denied))
-        if role in ("dev-small", "dev-medium"):
-            argv.extend(("--json-schema", json.dumps(edits.SCHEMA)))
+        # Subscription-managed inference may reject provider-enforced output schemas.
+        # The parent still validates every proposed edit and preimage before writing.
     if config["model"] not in ("", "inherit"):
         argv.extend(("--model", config["model"]))
     if config["effort"]:
@@ -368,6 +379,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
     if resumed:
         uuid.UUID(resumed)
     config.update(session=resumed or str(uuid.uuid4()), resume=bool(resumed))
+    config["structuredReview"] = bool(owner.get("structuredReview"))
     try:
         executable = auth(runtime, cwd, settings)
     except AccountChanged:

@@ -9,6 +9,14 @@ from chef.infrastructure.storage import atomic_write_json
 from chef.mission.contracts import NONE_CELL, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.workers import controller, unit_requests
+from chef.verification.contracts import VerificationError
+
+
+def require_verification(request, folder, row):
+    from chef.workers import review_results
+
+    adapter, _ = controller.ownership(request)
+    review_results.bind(request["project"], folder, row, adapter.get("verify") or {}, "unit")
 
 
 def require_current(job):
@@ -103,6 +111,13 @@ def run(args, store):
             # Freshness is required at the last saved boundary before advancing/replaying.
             if index == len(saved["jobs"]) - 1:
                 require_current(job)
+            if role == "verify":
+                try:
+                    require_verification(job["request"], folder, row)
+                except (VerificationError, OSError, ValueError) as error:
+                    return {"sequence": key, "status": "needs-decision", "phase": role,
+                            "job": job["key"], "details": str(path),
+                            "error": "Verification did not produce current passing evidence: " + str(error)}
             if role in ("review", "reviewSmall"):
                 review = job.get("result", {}).get("review") or {}
                 record = job.get("reviewRecord") or {}

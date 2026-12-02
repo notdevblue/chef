@@ -10,6 +10,7 @@ from pathlib import Path
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.locking import process_alive
 from chef.infrastructure.paths import inside_real_root, same_path
+from chef.infrastructure.process import child_env
 
 ENV = "CHEF_WORKER_CONTEXT"
 PROBE = "echo han-mission open chef-worker-probe"
@@ -109,6 +110,8 @@ def denial(payload):
             return "role workers cannot change mission or delegation state"
         control_read = len(mission.command_fragments(command, tool)) == 1 and not any(char in command for char in ">&<")
     allowed = {"Read", "Grep", "Glob", "WebFetch", "WebSearch"}
+    if data["role"] in ("code-reviewer", "reviewer-small") and data["owner"].get("structuredReview"):
+        allowed.add("StructuredOutput")
     if data["role"] not in READ_ONLY or readonly(command, tool) or control_read:
         allowed.update(("Bash", "PowerShell"))
     if data["role"] in ("dev-small", "dev-medium"):
@@ -134,4 +137,8 @@ def denial(payload):
         if files and not any(same_path(path, os.path.join(data["cwd"], item)) for item in files):
             return "worker write is outside the assigned files"
     legacy = {**data, "guard": data.get("guard")}
-    return project_denial({**payload, "han_hermes_worker": legacy})
+    environment = None
+    if data.get("contextPath"):
+        environment = child_env(payload["cwd"])
+        environment[ENV] = data["contextPath"]
+    return project_denial({**payload, "han_hermes_worker": legacy}, env=environment)

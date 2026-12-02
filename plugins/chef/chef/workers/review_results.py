@@ -15,8 +15,15 @@ from chef.verification.contracts import VerificationError, digest, file_hash, re
 
 REVIEW_ROLES = {"code-reviewer", "reviewer-small"}
 KINDS = ("poc", "unit", "integration")
+SCHEMA = {"type": "object", "additionalProperties": False,
+          "required": ["schema", "report", "findings", "resolvedIds", "suggestions"],
+          "properties": {"schema": {"type": "integer", "const": 1}, "report": {"type": "string"},
+                         "findings": {"type": "array", "items": {"type": "object"}},
+                         "resolvedIds": {"type": "array", "items": {"type": "string"}},
+                         "suggestions": {"type": "array", "items": {"type": "string"}}}}
 OUTPUT = (
-    'Return one JSON object: {"schema":1,"report":"nonempty review report",'
+    'Return ONLY one JSON object, with no introduction, Markdown fences or trailing text: '
+    '{"schema":1,"report":"nonempty review report",'
     '"findings":[],"resolvedIds":[],"suggestions":[]}. Each finding needs id, kind '
     '(defect or rule_violation), origin (new, unresolved or regression), severity '
     '(critical, high, medium or low), reason, and evidence (path and location). '

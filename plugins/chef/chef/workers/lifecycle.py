@@ -64,7 +64,15 @@ def invoke(binding, event, record, *, result=None, home=None):
     completed = process.run(binding["argv"], json.dumps(payload), cwd=request["project"],
                             env=child_env(request["project"]), timeout=binding["timeout"])
     if completed.returncode or len(completed.stdout.encode("utf-8")) > MAX_REPLY:
-        raise ValueError("project worker lifecycle failed: " + completed.stderr[:1000])
+        detail = completed.stderr[:1000]
+        if len(completed.stdout.encode("utf-8")) <= MAX_REPLY:
+            try:
+                reply = json.loads(completed.stdout)
+                if isinstance(reply, dict) and isinstance(reply.get("error"), str):
+                    detail = reply["error"][:1000]
+            except ValueError:
+                pass
+        raise ValueError("project worker lifecycle failed: " + detail)
     value = json.loads(completed.stdout)
     if not isinstance(value, dict) or value.get("ok") is not True:
         reason = value.get("error", "invalid reply") if isinstance(value, dict) else "invalid reply"
