@@ -521,6 +521,10 @@ def run_registered_verification(data, *, duration, directory, cancelled=None, on
         raise ValueError("registered verification did not produce authentic evidence: " + str(error)) from error
 
 
+class ImplementationChanged(ValueError):
+    """The contained execution already returned before this check failed."""
+
+
 def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, context_dir,
         cancelled=None, on_start=None):
     settings = settings or {}
@@ -659,7 +663,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
         if active_path.read_bytes() != protected:
             raise ValueError("worker changed protected mission ownership")
         if implementation_digest() != data["digest"]:
-            raise ValueError("worker implementation changed during execution")
+            raise ImplementationChanged("worker implementation changed during execution")
         atomic_write_json(durable_directory / "startup.json", {"event": "SessionStart", "runtime": runtime,
             "session": worker_session, "implementation": data["digest"]}, durable=True)
         if result["ok"] and runtime == "grok" and role in ("dev-small", "dev-medium"):

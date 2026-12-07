@@ -1,0 +1,277 @@
+"""Stopped reservations and ACTIVE transitions use distinct, fenced authority."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from chef.cli import mission_entry
+from chef.guards import mission
+from chef.health import service
+from chef.mission import recovery, state, transitions
+from chef.mission.contracts import StateError
+from chef.verification.execution import process_start
+from chef.workers import admission, controller, dispatch
+from chef.workers.store import Store
+from tests.integration.workers.test_simple_dispatch import host, project
+from tests.paths import PLUGIN_ROOT
+
+OLD = "previous-owner"
+NEW = "replacement-owner"
+CID = "sample"
+
+
+def set_owner(root, session, runtime="codex"):
+    mission.write_active(root / "state", mission.Active(CID, session, "2026-01-01T00:00:00+00:00", runtime=runtime))
+
+
+def candidates():
+    return [{"runtime": "codex", "available": True, "roles": ["dev-small"], "tools": []}]
+
+
+@pytest.fixture
+def stopped_pids():
+    result = []
+    for _ in range(3):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            result.append({"pid": child.pid, "processStart": process_start(child.pid)})
+        finally:
+            child.kill()
+            child.wait(timeout=10)
+    return result
+
+
+def reserve(root, stopped_pids, *, native=False, previous_result=True, unit="R1", owner=OLD, owner_runtime="codex"):
+    request = {"project": str(root), "mission": CID, "unit": unit, "role": "dev-small",
+               "inputDigest": "old", "unitContract": "retired-contract", "ownerRuntime": owner_runtime,
+               "ownerSession": owner, "files": ["fruit.txt"], "inputPaths": [], "beforeFiles": {"fruit.txt": "old"}}
+    store = Store()
+    record = store.reserve(request, candidates())
+    store.start(record["key"], record["token"], stopped_pids[0]["pid"])
+    if previous_result:
+        store.finish(record["key"], record["token"], {"ok": False, "error": "worker implementation changed during execution"},
+                     status="needs-inspection")
+    directory = controller.attempt_directory(store, record)
+    for name, value in (("launch.json", stopped_pids[1]), ("child.json", stopped_pids[2])):
+        (directory / name).write_text(json.dumps(value), encoding="utf-8")
+    if native:
+        (directory / "native.json").write_text('{"mode":"native"}', encoding="utf-8")
+    return store, record, directory
+
+
+def args_for(key, *, session=NEW, runtime="codex", apply=True, handoff=False):
+    argv = ["--runtime", runtime, "--mission", CID, "--job", key]
+    if apply:
+        argv += ["--session", session, "--apply"]
+    if handoff:
+        argv += ["--handoff-from", OLD]
+    return argv
+
+
+def authorization(root, argv, *, session=NEW, runtime="codex", agent_id=None):
+    command = f'"{sys.executable}" "{PLUGIN_ROOT / "chef_cli.py"}" mission recover ' + " ".join(argv)
+    payload = {"cwd": str(root), "han_runtime": runtime, "session_id": session,
+               "tool_name": "Bash", "tool_input": {"command": command}}
+    if agent_id:
+        payload["agent_id"] = agent_id
+    return mission.decide(payload)
+
+
+@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+def test_pre_handoff_legacy_update_release_unblocks_health(project, stopped_pids, runtime):
+    root, _ = project
+    set_owner(root, OLD, runtime)
+    store, job, _ = reserve(root, stopped_pids, owner_runtime=runtime)
+    original = store.path.read_bytes()
+    active = (root / "state/ACTIVE").read_bytes()
+    assert service._store_busy(root, store.root, required=True)
+    preview = args_for(job["key"], runtime=runtime, handoff=True, apply=False)
+    assert recovery.run(recovery.options(preview), preview)["jobs"][0]["releasable"]
+    assert store.path.read_bytes() == original
+    argv = args_for(job["key"], runtime=runtime, handoff=True)
+    assert not authorization(root, argv, runtime=runtime).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]
+    final = store.get(job["key"])
+    assert final["status"] == "failed"
+    assert final["request"]["ownerSession"] == OLD
+    assert final["result"]["recovery"]["unitContract"] == "retired-contract"
+    assert final["result"]["recovery"]["files"]["fruit.txt"] != "old"
+    assert store._read_payload(final["result"]["previousResultRef"], 1024)["error"] == "worker implementation changed during execution"
+    assert (root / "state/ACTIVE").read_bytes() == active
+    assert not service._store_busy(root, store.root, required=True)
+    assert not authorization(root, argv, runtime=runtime).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]  # idempotent after a lost response
+
+
+def test_changed_native_brief_needs_trusted_collection_not_disappeared_pid(project, stopped_pids):
+    root, _ = project
+    set_owner(root, NEW)
+    store, job, directory = reserve(root, stopped_pids, native=True, owner_runtime="claude", previous_result=False)
+    with pytest.raises(ValueError, match="brief changed"):
+        controller.recover_owner(job["key"], job["token"], "codex", NEW, store=store)
+    argv = args_for(job["key"])
+    assert not authorization(root, argv).deny
+    with pytest.raises(ValueError, match="native host has not confirmed"):
+        recovery.run(recovery.options(argv), argv)
+    assert store.get(job["key"], reconcile=False)["status"] == "running"
+    (directory / "native-collected.json").write_text('{"evidence":{},"files":{},"after":{}}', encoding="utf-8")
+    assert not authorization(root, argv).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]
+    assert store.get(job["key"])["request"]["ownerRuntime"] == "claude"
+
+
+def test_dead_supervisor_does_not_release_live_child_or_unproven_drain(project, stopped_pids, monkeypatch):
+    root, _ = project
+    set_owner(root, NEW)
+    store, job, directory = reserve(root, stopped_pids, previous_result=False)
+    argv = args_for(job["key"])
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        (directory / "child.json").write_text(
+            json.dumps({"pid": child.pid, "processStart": process_start(child.pid)}), encoding="utf-8")
+        assert not authorization(root, argv).deny
+        with pytest.raises(ValueError, match="child process is still alive"):
+            recovery.run(recovery.options(argv), argv)
+    finally:
+        child.kill()
+        child.wait(timeout=10)
+    assert not authorization(root, argv).deny
+    with pytest.raises(ValueError, match="drain cannot be established"):
+        recovery.run(recovery.options(argv), argv)
+    assert store.get(job["key"], reconcile=False)["status"] == "running"
+    (directory / "execution-drain.json").write_text('{"schema":1,"status":"drained"}', encoding="utf-8")
+    assert not authorization(root, argv).deny
+
+    def interrupt(*args, **kwargs):
+        raise OSError("publication interrupted")
+
+    original = store.path.read_bytes()
+    with monkeypatch.context() as changed:
+        changed.setattr(Store, "_write", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            recovery.run(recovery.options(argv), argv)
+    assert store.path.read_bytes() == original
+    assert not authorization(root, argv).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]
+
+
+def test_apply_rejects_missing_receipt_worker_wrong_caller_and_changed_active(project, stopped_pids):
+    root, _ = project
+    set_owner(root, OLD)
+    store, job, _ = reserve(root, stopped_pids)
+    argv = args_for(job["key"], handoff=True)
+    with pytest.raises(ValueError, match="did not authorize"):
+        recovery.run(recovery.options(argv), argv)
+    assert authorization(root, argv, session="unrelated").deny
+    worker = authorization(root, argv, agent_id="worker-identity")
+    assert worker.deny
+    assert not authorization(root, argv).deny
+    set_owner(root, "another-session")
+    with pytest.raises(ValueError, match="previous ACTIVE session"):
+        recovery.run(recovery.options(argv), argv)
+    assert store.get(job["key"], reconcile=False)["status"] == "needs-inspection"
+
+
+def test_native_activity_preview_never_clears_unconfirmed_host_activity(project):
+    root, _ = project
+    set_owner(root, NEW)
+    argv = ["--runtime", "codex", "--mission", CID]
+    with pytest.raises(RuntimeError, match="host interrupted"):
+        with admission.activity(root, "synthetic-native", owner={"runtime": "hermes", "session": OLD, "mission": CID}):
+            raise RuntimeError("host interrupted")
+    view = recovery.run(recovery.options(argv), argv)
+    assert view["nativeActivityPending"]
+    assert admission.activity_busy(root)
+
+
+def test_force_close_does_not_erase_competing_new_active(project, monkeypatch):
+    root, _ = project
+    set_owner(root, OLD)
+    ctx = state.Context({}, str(root / "state"), CID, "codex", str(root))
+    args = SimpleNamespace(hours=1, force_close_stale=True, keep_state=True, reason="test")
+
+    def staleness(*_):
+        set_owner(root, NEW)  # Simulate an external writer ignoring the lock.
+        return SimpleNamespace(stale=True, hours=2, last=time.time() - 7200, limit=1)
+
+    monkeypatch.setattr(mission, "staleness", staleness)
+    with pytest.raises(StateError, match="ACTIVE changed"):
+        state.cmd_close_stale(ctx, args)
+    assert mission.read_active(ctx.state_dir).session == NEW
+
+
+
+def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stopped_pids):
+    root, launches = project
+    argv = ["R1", "--role", "researcher"]
+    payload = host(root, argv)
+    assert not mission.decide(payload).deny
+    job = dispatch.execute(argv)
+    # The durable registry, rather than a transient caller variable, carries
+    # the released status and typed result used to classify subsequent retry.
+    store = Store()
+    with store._lock():
+        registry = store._read()
+        original = registry["jobs"][job["key"]]
+        original.pop("resultRef", None)
+        original.update(status="failed", result={"ok": False, "errorCode": "reservation_released"})
+        original["request"] = store._load_request(original)
+        original["request"]["ownerSession"] = OLD
+        original.pop("requestRef")
+        store._write(registry)
+    retry = [*argv, "--retry"]
+    payload = host(root, retry, tool_use_id="new-call")
+    assert not mission.decide(payload).deny
+    result = dispatch.execute(retry)
+    assert result["status"] == "completed"
+    assert result["key"] != job["key"]
+    assert "previous" not in result["request"]
+    assert len(launches) == 2
+
+
+def test_pid_reuse_does_not_turn_the_old_stopped_attempt_into_a_live_one(project, stopped_pids):
+    root, _ = project
+    set_owner(root, NEW)
+    store, job, directory = reserve(root, stopped_pids)
+    current = process_start(os.getpid())
+    if current is None:
+        pytest.skip("process incarnation is not observable on this platform")
+    identity = {"pid": os.getpid(), "processStart": "not-the-current-incarnation"}
+    (directory / "child.json").write_text(json.dumps(identity), encoding="utf-8")
+    argv = args_for(job["key"])
+    assert not authorization(root, argv).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]
+    assert store.get(job["key"])["status"] == "failed"
+
+
+def test_pre_handoff_recovery_allows_normal_entry_and_resume(project, stopped_pids, monkeypatch):
+    root, _ = project
+    set_owner(root, OLD)
+    store, job, _ = reserve(root, stopped_pids)
+
+    def health_from_real_registry(*args, **kwargs):
+        busy = service._store_busy(root, store.root, required=True)
+        return {"status": "busy" if busy else "healthy"}
+
+    monkeypatch.setattr(service, "run", health_from_real_registry)
+    monkeypatch.setattr(service, "public", lambda value: value)
+    first = mission_entry.enter(str(root), "codex", "resume", NEW, CID)
+    assert first["action"] == "needs-input"
+    assert "mission recover" in first["next"]
+    argv = args_for(job["key"], handoff=True)
+    assert not authorization(root, argv).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]
+    assert mission.read_active(root / "state").session == OLD
+    assert mission_entry.enter(str(root), "codex", "resume", NEW, CID)["action"] == "continue"
+    argv = ["resume", CID, "--runtime", "codex", "--project", str(root),
+            "--session", NEW, "--request", "resume-after-recovery"]
+    request = transitions.arguments(argv)
+    outcome = transitions.prepare({"cwd": str(root), "han_runtime": "codex", "session_id": NEW}, request)
+    assert not outcome.deny
+    transitions.execute(request)
+    assert mission.read_active(root / "state").session == NEW

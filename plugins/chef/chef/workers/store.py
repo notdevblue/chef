@@ -72,9 +72,10 @@ def request_identity(request):
 
 
 class Store:
-    def __init__(self, root=None):
+    def __init__(self, root=None, *, create=True):
         self.root = Path(root or os.environ.get("CHEF_WORKERS_HOME") or Path.home() / ".chef/workers").absolute()
-        make_private_directory(self.root)
+        if create:
+            make_private_directory(self.root)
         self.path = self.root / "registry.json"
 
     def _lock(self):
@@ -417,6 +418,31 @@ class Store:
                 self._write(state)
             jobs = copy.deepcopy(list(state["jobs"].values()))
         return jobs if metadata else [self._hydrate(job) for job in jobs]
+
+    def inspect_records(self, *, required=False, key=None):
+        """Read the atomic worker index without reconciling or creating files."""
+        jobs = self._read(required=required)["jobs"]
+        if key is None:
+            return list(jobs.values())
+        return [self._hydrate(jobs[key])] if key in jobs else []
+
+    def release_stopped(self, key, token, inspect):
+        """Commit a terminal recovery and its evidence in one registry publication."""
+        with self._lock():
+            state = self._read(required=True)
+            job = self._owned(state, key, token, hydrate=False)
+            prior = job.get("resultRef")
+            self._hydrate(job)
+            if job["status"] in TERMINAL:
+                return copy.deepcopy(job)
+            result = inspect(job)
+            if "result" in job:
+                result["previousResultRef"] = prior or self._write_payload(job["result"], MAX_RESULT_BYTES)
+            canonical(result)
+            job.pop("resultRef", None)
+            job.update(status="failed", result=result, updatedAt=now())
+            self._write(state)
+            return self._hydrate(copy.deepcopy(job))
 
     def cancel(self, key, token):
         """Request cancellation; the execution supervisor must stop/reap first."""

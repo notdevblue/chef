@@ -104,7 +104,8 @@ def main(argv=None):
     parsed = parser.parse_args(argv)
     command, args = parsed.command, parsed.args
     owns_config = command in ("config", "onboard") and not os.environ.get("CHEF_WORKER_CONTEXT")
-    if command != "doctor" and not owns_config and not any(value in ("--help", "-h") for value in args):
+    recovery_command = command == "mission" and args[:1] == ["recover"]
+    if command != "doctor" and not recovery_command and not owns_config and not any(value in ("--help", "-h") for value in args):
         from chef.infrastructure import user_config
         from chef.workers import role_settings
 
@@ -147,6 +148,9 @@ def main(argv=None):
         from chef.cli import mission_entry
         require_runtime(parser, args)
         return mission_entry.main(args[1:])
+    if args and args[0] == "recover":
+        from chef.mission import recovery
+        return recovery.main(args[1:])
     if args and args[0] in MISSION_STATE:
         require_runtime(parser, args)
         return state.main(args, unified=True)
@@ -154,7 +158,7 @@ def main(argv=None):
         require_runtime(parser, args)
         return state.main(["mission", *args], unified=True)
     mission = argparse.ArgumentParser(prog="chef mission", allow_abbrev=False)
-    mission.add_argument("action", choices=("enter", *TRANSITIONS, *MISSION_STATE, "set"))
+    mission.add_argument("action", choices=("enter", "recover", *TRANSITIONS, *MISSION_STATE, "set"))
     if not args:
         mission.print_help()
         return 0

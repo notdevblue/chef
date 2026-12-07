@@ -50,3 +50,34 @@ python "<plugin-root>/chef_cli.py" context --runtime <claude|codex|grok|hermes> 
 ## 모델 설정 조회
 
 `chef config show [--runtime claude|codex|grok] [--role <정규 역할>] [--project <프로젝트>] [--stage initial|followup|escalated]`는 모델·effort·필드 출처·native 등록 차이를 반환한다. `chef config sync-native --runtime codex`는 이미 등록된 기본 Chef 역할의 모델 헤더만 갱신한다. [설정·우선순위·상속](cross-runtime-workers.md#역할별-모델과-effort)
+
+### Recover a stopped reservation
+
+Preview the active mission from the workspace root. Recovery apply is supported
+by the Claude, Codex, and Grok coordinator hooks.
+
+    chef mission recover --runtime codex --mission example-mission
+
+The preview lists outstanding worker keys, including reservations created by
+older worker commands. Add an exact `--job <key>` to inspect its termination
+proof. Preview does not change the worker index, files, or mission ownership.
+An idle or healthy slot is not proof that an old reservation is gone.
+
+To release one reservation, use the literal command in the native coordinator
+session. Add `--apply --session <current-session> --job <key>`. When stale
+project configuration blocks entry before ownership can transfer, the
+coordinator can also use `--handoff-from <expected-old-session>` in the same
+runtime after confirming the handoff. This only releases a proven-stopped
+reservation belonging to that old owner. It does not change ACTIVE. Run the
+normal entry and resume again afterwards. If entry still fails, ownership has
+not moved and the release remains recorded.
+
+Recovery does not accept, reassign, or retry the old result. It preserves the
+old result and records file observations before making the reservation
+terminal. Changed or retired unit briefs do not block this operation. Unless
+the existing attempt is already terminal, a new attempt needs explicit
+dispatch or retry. Missing process-tree drain or native host collection proof
+keeps the reservation in place. A dead launcher PID, interrupted native host,
+or an old timestamp alone is not a drain receipt. In particular, this command
+reports Hermes host activity but does not clear it. Do not substitute
+`close-stale` for reservation recovery.

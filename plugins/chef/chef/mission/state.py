@@ -428,6 +428,15 @@ def cmd_active(ctx, args):
 
 
 def cmd_close_stale(ctx, args):
+    if args.force_close_stale:
+        from chef.cli.mission_entry import active_lock
+
+        with active_lock(ctx.state_dir):
+            return _close_stale(ctx, args)
+    return _close_stale(ctx, args)
+
+
+def _close_stale(ctx, args):
     # 끊긴(마지막 활동이 기준 시간을 넘긴) ACTIVE 만, --force-close-stale 이 있을 때만 닫음. 없으면 미리보기
     from chef.runtimes.hermes.external_slots import configured
 
@@ -454,6 +463,9 @@ def cmd_close_stale(ctx, args):
             *lines,
             f"미리보기: --force-close-stale 을 붙이면 ACTIVE 를 지우고 mission.md 상태를 {'유지' if args.keep_state else '중단'}으로 바꿈",
         ]
+    if (not mission_guard.staleness(ctx.state_dir, active, limit).stale
+            or mission_guard.read_active(ctx.state_dir) != active):
+        raise StateError("ACTIVE changed during force close; inspect it again")
     os.remove(path)
     mission_guard.clear_allow_once(ctx.state_dir, active.id)
     done = [*lines, f"ACTIVE 지움: {path}"]

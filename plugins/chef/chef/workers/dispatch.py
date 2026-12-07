@@ -167,7 +167,8 @@ def prepare(payload, argv):
                 if job["status"] not in ("completed", "failed", "cancelled"):
                     raise ValueError("previous dispatch is active or needs inspection; inspect changes and use --reconcile before retrying")
                 request["requestId"] = str(uuid.uuid4())
-                if args.role not in ("code-reviewer", "reviewer-small"):
+                if (args.role not in ("code-reviewer", "reviewer-small")
+                        and (job.get("result") or {}).get("errorCode") != "reservation_released"):
                     request["previous"] = job["key"]
             else:
                 request = prior

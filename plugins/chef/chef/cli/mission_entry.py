@@ -507,8 +507,11 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected):
         except (OSError, ValueError, RuntimeError) as error:
             raise EntryError("project health: " + str(error)) from error
         if checked["status"] not in ("healthy", "repaired"):
-            return {"schema": 1, "action": "needs-input", "message": "project health requires attention",
-                    "health": health.public(checked)}
+            response = {"schema": 1, "action": "needs-input", "message": "project health requires attention",
+                        "health": health.public(checked)}
+            if mode == "resume" and checked["status"] == "busy" and previous_active.id == mission:
+                response["next"] = "Inspect stopped reservations with chef mission recover; do not close ACTIVE to unblock entry."
+            return response
         located, adapter = load_location(located.project, located.adapter_path, runtime)
         if (mission_guard.state_dir_of(located.project, adapter) != previous_state
                 or mission_guard.read_active(previous_state) != previous_active):

@@ -62,6 +62,8 @@ def _route(script, argv, cwd):
         # An unresolvable third-party executable is not a Chef control call.
         return None
     if same_path(entry, PLUGIN_ROOT / "chef_cli.py"):
+        if argv[:2] == ["mission", "recover"] and "--apply" in argv[2:]:
+            return "recovery", argv[2:]
         if argv[0] == "worker" and _worker_action(argv[1:]):
             return "worker", argv[1:]
         if _bound_review(argv):
@@ -142,7 +144,12 @@ def prepare(payload, command, tool):
         raise ValueError("Chef owner operation requires the native coordinator")
     action, argv = route
     snapshot = _snapshot(cwd, runtime)
-    if snapshot["active"]["session"] != payload["session_id"]:
+    if action == "recovery":
+        from chef.mission import recovery
+        args = recovery.options(argv)
+        recovery.validate_actor(args, snapshot["project"], snapshot["active"], runtime, payload["session_id"])
+        snapshot["caller"] = {"runtime": runtime, "session": payload["session_id"]}
+    elif snapshot["active"]["session"] != payload["session_id"]:
         raise ValueError("Chef owner operation does not match the native ACTIVE session")
     path = _path(cwd, action, argv)
     make_private_directory(path.parent)
@@ -180,7 +187,14 @@ def consume(route, argv, *, project, mission, runtime, session):
                 or previous.get("implementation") != execution_digest()):
             raise ValueError("Chef owner operation receipt is stale, consumed or invalid")
         snapshot = _snapshot(cwd, runtime)
+        if route == "recovery":
+            from chef.mission import recovery
+            args = recovery.options(argv)
+            recovery.validate_actor(args, snapshot["project"], snapshot["active"], runtime, session)
+            snapshot["caller"] = {"runtime": runtime, "session": session}
         if (snapshot != previous.get("snapshot") or not same_path(project, snapshot["project"])
-                or (mission, session) != (snapshot["active"]["id"], snapshot["active"]["session"])):
+                or mission != snapshot["active"]["id"]
+                or (route != "recovery" and session != snapshot["active"]["session"])):
             raise ValueError("Chef owner operation no longer matches the project or ACTIVE session")
         atomic_write_json(path, {**previous, "consumed": True}, durable=True)
+        return snapshot
