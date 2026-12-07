@@ -11,6 +11,8 @@ Lead with the current decision or result. In chat, give the recommendation, what
 
 Put each contract in one place. Use current structured blocks for the full approval target, with selection tradeoffs separate from exact rules and scope. Use paragraphs for connected prose, rules for conditions and consequences, steps for actual sequences, and [schema tables](cli.md#schema-tables) for data definitions. Do not make readers approve a diff alone. Keep technical evidence not already covered in [details](details-template.md); link history instead of repeating old contracts or verbatim replies. Omit empty sections and irrelevant future work.
 
+For a managed report or detail, write in the reader's language and preserve the draft's section ID comments. If a required report section does not apply, say so briefly instead of deleting it. The dashboard reads the report's `result` section regardless of its visible heading.
+
 Preserve IDs, meaning, scope, owners, prerequisites, failures, dates and actual answers. Compare the original, current canonical JSON, current answers, and approval scope before rewriting. Confirm full replacement before marking a document superseded. Change only drafts and allowed detail, not stored mission state, canonical question records, logs or historical evidence. See [question records](question-records.md).
 
 ## Review

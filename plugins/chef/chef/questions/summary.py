@@ -26,11 +26,11 @@ class QuestionSummary:
         return sum(item.status == "pending" for item in self.items)
 
 
-def markdown_lines(text):
-    lines = []
+def markdown_prose_lines(text, *, keep_inline_comments=False):
+    """Yield source line numbers and Markdown outside code blocks."""
     fence = ""
     comment = False
-    for line in text.splitlines():
+    for index, line in enumerate(text.splitlines()):
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
         if fence:
             if (
@@ -58,6 +58,11 @@ def markdown_lines(text):
                     visible += line[cursor:]
                     break
                 visible += line[cursor:start]
+                end = line.find("-->", start + 4) if keep_inline_comments else -1
+                if end >= 0:
+                    visible += line[start:end + 3]
+                    cursor = end + 3
+                    continue
                 comment = True
                 cursor = start + 4
         if visible.expandtabs(4).startswith("    "):
@@ -66,8 +71,11 @@ def markdown_lines(text):
         if marker:
             fence = marker.group(1)
             continue
-        lines.append(visible)
-    return lines
+        yield index, visible
+
+
+def markdown_lines(text):
+    return [line for _, line in markdown_prose_lines(text)]
 
 
 def plain_text(text):

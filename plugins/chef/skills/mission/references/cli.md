@@ -11,6 +11,7 @@ Register a plan with `plan save <unit> --preset <name>` or `plan template <unit>
 ## Documents
 
 - `mission init` drafts `report.md`; use `document create --kind report|detail --name <name> --title <title>` for additional files.
+- Translate visible headings freely but keep the inline `<!-- chef:section … -->` comments on the headings. Reports use `result`, `remaining-checks`, and `next-step`; details use `scope` and `evidence`. Each managed section needs content and must appear once. The previously shipped Korean and English headings still work without rewriting saved files.
 - `document check <paths...>` inspects integrity and approval; `document share <paths...> --json` registers checked bytes and returns hashes. Changes require review and resharing.
 - Use `question template --kind question|design`, `question preflight --preview`, `question publish`, and `question answer` as described in [question records](question-records.md).
 - Use `config show` with optional `--runtime`, `--role`, `--project`, and `--stage initial|followup|escalated`. See [role models](cross-runtime-workers.md#role-models).

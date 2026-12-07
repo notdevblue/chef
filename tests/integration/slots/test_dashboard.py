@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import pytest
 from chef.dashboard import server as dashboard
+from chef.mission import state as mission_state
 from chef.slots import commands as slots
 
 from tests.integration.mission.test_question_record import publish
@@ -109,3 +110,41 @@ def test_private_alias_is_not_served(world):
     assert status == 403
     publish(folder, "ask-1.md", "질문", [("결정", "pending")])
     assert "ask-1.md" in world.get("/")[1]
+
+
+def test_shared_report_summary_survives_localized_and_legacy_headings(world):
+    folder = world.mission("main", "report-demo")
+    report = folder / "report.md"
+    context = ["--project", str(world.main), "--mission", "report-demo", "--runtime", "claude"]
+    assert mission_state.main(
+        ["document", "create", "--kind", "report", "--title", "Sample report", *context], unified=True
+    ) == 0
+    draft = report.read_text(encoding="utf-8")
+    assert "## Current result <!-- chef:section result -->" in draft
+    filled = "\n".join(line + ("\n\nA fictional check passed." if line.startswith("## ") else "")
+                       for line in draft.splitlines())
+    localized = (filled.replace("Current result", "検証結果")
+                 .replace("Remaining checks", "未確認の項目").replace("Next step", "次の作業"))
+    legacy_korean = """# 보고
+<!-- chef:document report -->
+## 지금
+A fictional check passed.
+## 남은 확인
+None.
+## 다음 일
+None.
+"""
+    legacy_english = "# Sample report\n\n## Current result\n\nA fictional check passed.\n\n## Next step\n\nNone.\n"
+    bilingual = legacy_korean + "\n## Current result\n\nHistorical translation.\n"
+    for report_text in (filled, localized, legacy_korean, legacy_english, bilingual):
+        report.write_text(report_text, encoding="utf-8")
+        assert mission_state.main(["document", "share", "report.md", *context], unified=True) == 0
+        status, page = world.get("/mission?slot=main&id=report-demo")
+        assert status == 200
+        assert 'data-key="recent-report"' in page and "A fictional check passed." in page
+        assert "Historical translation." not in page
+        assert report.read_text(encoding="utf-8") == report_text
+
+    report.write_text(localized + "\n## 重複 <!-- chef:section result -->\nAmbiguous.\n", encoding="utf-8")
+    assert mission_state.main(["document", "share", "report.md", *context], unified=True) != 0
+    assert 'data-key="recent-report"' not in world.get("/mission?slot=main&id=report-demo")[1]

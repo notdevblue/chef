@@ -7,17 +7,12 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from chef.infrastructure.paths import inside_real_root
-from chef.mission import schema_tables
+from chef.mission import document_sections, schema_tables
 from chef.mission.contracts import StateError
 from chef.questions.authored import AuthoringInput
 from chef.questions.blocks import QuestionRecordError
 
 KIND_MARKER = "<!-- chef:document "
-SECTIONS = {
-    "report": ("지금", "남은 확인", "다음 일"),
-    "detail": ("범위", "근거"),
-}
-HEADING = re.compile(r"^## ([^\n]+?)[ \t]*$", re.MULTILINE)
 LINK = re.compile(r"\]\((?:<([^>\n]+)>|([^\s()]+))(?:[ \t]+\"[^\"\n]*\")?\)")
 SCHEMA_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,70}")
 
@@ -25,7 +20,7 @@ SCHEMA_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,70}")
 def draft(kind, title):
     if not title.strip() or any(char in title for char in "\r\n\x00"):
         raise StateError("document title is required and must be one line")
-    sections = "".join(f"\n## {section}\n\n" for section in SECTIONS[kind])
+    sections = document_sections.draft_headings(kind)
     return f"# {title.strip()}\n\n{KIND_MARKER}{kind} -->\n{sections}"
 
 
@@ -73,18 +68,17 @@ def check(name, path, content, folder, project, adapter):
     kinds = re.findall(r"^<!-- chef:document (report|detail) -->$", text, re.MULTILINE)
     if KIND_MARKER in text and (len(kinds) != 1 or text.count(KIND_MARKER) != 1):
         errors.append("document needs one valid kind marker")
-    if len(kinds) == 1:
-        sections = list(HEADING.finditer(text))
-        for expected in SECTIONS[kinds[0]]:
-            matches = [index for index, section in enumerate(sections) if section[1] == expected]
-            if len(matches) != 1:
-                errors.append(f"expected one section: {expected}")
-                continue
-            index = matches[0]
-            end = sections[index + 1].start() if index + 1 < len(sections) else len(text)
-            body = re.sub(r"<!--.*?-->", "", text[sections[index].end():end], flags=re.DOTALL)
-            if not body.strip():
-                errors.append(f"empty section: {expected}")
+    if len(kinds) == 1 or name == "report.md":
+        kind = kinds[0] if len(kinds) == 1 else "report"
+        sections, explicit, section_errors = document_sections.read(text, kind)
+        if kinds or explicit:
+            errors.extend(section_errors)
+            for expected in document_sections.SECTIONS[kind]:
+                bodies = sections.get(expected, [])
+                if len(bodies) != 1:
+                    errors.append(f"expected one section: {expected}")
+                elif not bodies[0]:
+                    errors.append(f"empty section: {expected}")
     prose = re.sub(r"(?ms)^ *(```+|~~~+).*?^ *\1[ \t]*$", "", text)
     if re.search(r"<\s*table\b", prose, re.IGNORECASE):
         errors.append("use Markdown for comparison tables or generated documents for schema definitions")

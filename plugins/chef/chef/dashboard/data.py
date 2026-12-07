@@ -41,6 +41,7 @@ from chef.dashboard.models import (
 )
 from chef.guards import mission as mission_guard
 from chef.infrastructure import paths as infrastructure_paths
+from chef.mission import document_sections
 from chef.mission import state as mission_state
 from chef.questions import records as question_records
 from chef.runtimes.grok import transcript as grok_transcript
@@ -301,7 +302,7 @@ def load_mission(location, mission_id, *, overview=False):
         automatic |= set(question_records.document_names(folder))
     except (OSError, ValueError) as error:
         mission.question_issues["questions/"] = str(error)
-    report = []
+    report = ""
     if not historical_summary:
         shared = attempt(
             errors, mission_state.SHARED_DOCUMENTS_FILE, folder, mission_state.shared_document_rows, []
@@ -311,10 +312,10 @@ def load_mission(location, mission_id, *, overview=False):
                 errors,
                 "공유 문서",
                 os.path.join(folder, "report.md"),
-                lambda p: read_shared_text(folder, p).split("\n"),
-                [],
+                lambda p: read_shared_text(folder, p),
+                "",
             )
-    mission.now = section_text(report, "지금")
+    mission.now = document_sections.report_result(report)
     if mission.now:
         mission.report_updated = modified_at(os.path.join(folder, "report.md"))
     mission.units = attempt(
