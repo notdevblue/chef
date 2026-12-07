@@ -510,7 +510,7 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected):
             response = {"schema": 1, "action": "needs-input", "message": "project health requires attention",
                         "health": health.public(checked)}
             if mode == "resume" and checked["status"] == "busy" and previous_active.id == mission:
-                response["next"] = "Inspect stopped reservations with chef mission recover; do not close ACTIVE to unblock entry."
+                response["next"] = "Inspect reservations with chef mission recover; do not close ACTIVE to unblock entry."
             return response
         located, adapter = load_location(located.project, located.adapter_path, runtime)
         if (mission_guard.state_dir_of(located.project, adapter) != previous_state

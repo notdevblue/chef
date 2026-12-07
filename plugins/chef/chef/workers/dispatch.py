@@ -17,7 +17,7 @@ from chef.infrastructure.paths import same_path
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
 from chef.workers import controller, unit_requests
-from chef.workers.store import Store
+from chef.workers.store import Store, reservation_released
 
 TTL_SECONDS = 120
 API_VERSION = 1
@@ -168,7 +168,7 @@ def prepare(payload, argv):
                     raise ValueError("previous dispatch is active or needs inspection; inspect changes and use --reconcile before retrying")
                 request["requestId"] = str(uuid.uuid4())
                 if (args.role not in ("code-reviewer", "reviewer-small")
-                        and (job.get("result") or {}).get("errorCode") != "reservation_released"):
+                        and not reservation_released(job)):
                     request["previous"] = job["key"]
             else:
                 request = prior
@@ -206,6 +206,8 @@ def execute(argv):
     store = Store()
     job = existing(request, store)
     if job is not None:
+        if reservation_released(job):
+            return job
         if any(job["request"][key] != payload[value] for key, value in (
                 ("ownerRuntime", "han_runtime"), ("ownerSession", "session_id"))):
             controller.recover_owner(job["key"], job["token"], payload["han_runtime"], payload["session_id"], store=store)

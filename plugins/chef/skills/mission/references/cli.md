@@ -51,33 +51,30 @@ python "<plugin-root>/chef_cli.py" context --runtime <claude|codex|grok|hermes> 
 
 `chef config show [--runtime claude|codex|grok] [--role <정규 역할>] [--project <프로젝트>] [--stage initial|followup|escalated]`는 모델·effort·필드 출처·native 등록 차이를 반환한다. `chef config sync-native --runtime codex`는 이미 등록된 기본 Chef 역할의 모델 헤더만 갱신한다. [설정·우선순위·상속](cross-runtime-workers.md#역할별-모델과-effort)
 
-### Recover a stopped reservation
+### Reclaim a worker reservation
 
 Preview the active mission from the workspace root. Recovery apply is supported
 by the Claude, Codex, and Grok coordinator hooks.
 
     chef mission recover --runtime codex --mission example-mission
 
-The preview lists outstanding worker keys, including reservations created by
-older worker commands. Add an exact `--job <key>` to inspect its termination
-proof. Preview does not change the worker index, files, or mission ownership.
-An idle or healthy slot is not proof that an old reservation is gone.
+Use an exact `--job <key>` to inspect one reservation. Preview does not change
+the worker index, files, or mission ownership.
 
-To release one reservation, use the literal command in the native coordinator
-session. Add `--apply --session <current-session> --job <key>`. When stale
-project configuration blocks entry before ownership can transfer, the
-coordinator can also use `--handoff-from <expected-old-session>` in the same
-runtime after confirming the handoff. This only releases a proven-stopped
-reservation belonging to that old owner. It does not change ACTIVE. Run the
-normal entry and resume again afterwards. If entry still fails, ownership has
-not moved and the release remains recorded.
+The current ACTIVE coordinator can reclaim an earlier session's reservation
+in the same workspace and mission with `--apply --session <current-session>
+--job <key>`. The existing mission guard has already fenced that session, so no
+previous-session receipt, current unit brief, or native completion marker is
+required. Recovery still refuses if a tracked supervisor or child is alive.
 
-Recovery does not accept, reassign, or retry the old result. It preserves the
-old result and records file observations before making the reservation
-terminal. Changed or retired unit briefs do not block this operation. Unless
-the existing attempt is already terminal, a new attempt needs explicit
-dispatch or retry. Missing process-tree drain or native host collection proof
-keeps the reservation in place. A dead launcher PID, interrupted native host,
-or an old timestamp alone is not a drain receipt. In particular, this command
-reports Hermes host activity but does not clear it. Do not substitute
-`close-stale` for reservation recovery.
+For a reservation still belonging to the ACTIVE session, use the normal stop
+and reconcile procedure. When stale project configuration prevents entry,
+`--handoff-from <expected-old-session>` preserves the existing pre-handoff option
+to release a proven-stopped worker from the previous session in the same
+runtime. This never changes ACTIVE. Retry normal entry and resume afterwards.
+
+Recovery marks the attempt terminal, preserves any prior result and records
+the file observations. It does not accept or reassign the result, start another
+worker, transfer version-control ownership, or clear Hermes host activities.
+Dispatch a new attempt explicitly. Do not substitute `close-stale` for
+reservation recovery.

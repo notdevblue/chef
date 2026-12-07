@@ -1,4 +1,4 @@
-"""Inspect or release a stopped reservation without accepting its old result."""
+"""Reclaim a reservation under ACTIVE without adopting the worker result."""
 
 import argparse
 import json
@@ -34,7 +34,7 @@ def options(argv):
     parser.add_argument("--job", help="exact worker key shown by preview")
     parser.add_argument("--session", help="current native coordinator session")
     parser.add_argument("--handoff-from", help="expected old ACTIVE session for pre-handoff recovery")
-    parser.add_argument("--apply", action="store_true", help="release one stopped reservation, preserving the old result")
+    parser.add_argument("--apply", action="store_true", help="reclaim one reservation without accepting the old result")
     args = parser.parse_args(argv)
     if not mission.valid_mission_id(args.mission):
         raise ValueError("invalid mission id")
@@ -90,7 +90,9 @@ def _marker(directory, name):
     return marker
 
 
-def _stop_proof(store, job):
+def _release_basis(store, job, active):
+    request = job["request"]
+    prior_owner = (request.get("ownerRuntime"), request.get("ownerSession")) != (active.runtime, active.session)
     token = job["token"]
     if not re.fullmatch(r"[0-9a-f]{32,64}", token):
         raise ValueError("invalid worker attempt identity")
@@ -99,9 +101,19 @@ def _stop_proof(store, job):
         raise ValueError("worker attempt path cannot be a symbolic link")
     launch = _marker(directory, "launch.json")
     child = _marker(directory, "child.json")
-    for label, process in (("worker registry", job), ("worker launch", launch), ("worker child", child)):
+    tracked = [("worker launch", launch), ("worker child", child)]
+    # A reserved job's PID belongs to the CLI that registered it, not a
+    # running worker. A claimed supervisor and explicit children still matter.
+    if not prior_owner or job["status"] == "running":
+        tracked.insert(0, ("worker registry", job))
+    for label, process in tracked:
         if process is not None and process_owner_alive(process):
             raise ValueError(label + " process is still alive")
+    if prior_owner:
+        # Workspace and mission are matched under the ACTIVE lock. The old
+        # session already fails the mission guard and cannot authorize writes.
+        # No second host receipt is needed to revoke that stale reservation.
+        return "active-owner-reclaim"
     if _marker(directory, "native.json") is not None:
         collected = _marker(directory, "native-collected.json")
         if collected is None or set(collected) != {"evidence", "files", "after"}:
@@ -129,7 +141,7 @@ def _preview(args, located, active):
                "files": request["files"]}
         if args.job and job["status"] not in TERMINAL:
             try:
-                row.update(releasable=True, proof=_stop_proof(store, job))
+                row.update(releasable=True, proof=_release_basis(store, job, active))
             except (OSError, ValueError, VerificationError) as error:
                 row.update(releasable=False, reason=str(error))
         rows.append(row)
@@ -163,18 +175,18 @@ def run(args, argv):
         def inspect(job):
             if not _scope(job, args, located.project, active):
                 raise ValueError("worker ownership changed during recovery; inspect it again")
-            stopped = _stop_proof(store, job)
+            basis = _release_basis(store, job, active)
             request = job["request"]
             return {"ok": False, "errorCode": "reservation_released",
-                    "error": "stopped reservation released without accepting its result",
-                    "recovery": {"proof": stopped, "callerRuntime": args.runtime, "callerSession": args.session,
+                    "error": "reservation revoked without accepting its result",
+                    "recovery": {"proof": basis, "callerRuntime": args.runtime, "callerSession": args.session,
                                  "active": active._asdict(), "priorStatus": job["status"],
                                  "ownerRuntime": request["ownerRuntime"], "ownerSession": request["ownerSession"],
                                  "unitContract": request.get("unitContract"),
                                  "beforeFiles": request.get("beforeFiles"),
                                  "files": controller.observed_snapshot(located.project, request["files"])}}
 
-        final = store.release_stopped(selected["key"], selected["token"], inspect)
+        final = store.release_reservation(selected["key"], selected["token"], inspect)
         result = final.get("result", {})
         return {"mission": active.id, "job": final["key"], "status": final["status"],
                 "released": result.get("errorCode") == "reservation_released"}

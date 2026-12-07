@@ -39,6 +39,10 @@ REQUEST_SUMMARY = ("project", "mission", "unit", "role", "inputDigest", "ownerRu
                    "files", "inputPaths", "condition")
 
 
+def reservation_released(record):
+    return record.get("status") == "failed" and (record.get("result") or {}).get("errorCode") == "reservation_released"
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -426,8 +430,8 @@ class Store:
             return list(jobs.values())
         return [self._hydrate(jobs[key])] if key in jobs else []
 
-    def release_stopped(self, key, token, inspect):
-        """Commit a terminal recovery and its evidence in one registry publication."""
+    def release_reservation(self, key, token, inspect):
+        """Revoke the worker and publish the terminal result in one registry write."""
         with self._lock():
             state = self._read(required=True)
             job = self._owned(state, key, token, hydrate=False)
@@ -440,7 +444,7 @@ class Store:
                 result["previousResultRef"] = prior or self._write_payload(job["result"], MAX_RESULT_BYTES)
             canonical(result)
             job.pop("resultRef", None)
-            job.update(status="failed", result=result, updatedAt=now())
+            job.update(status="failed", cancelRequested=True, result=result, updatedAt=now())
             self._write(state)
             return self._hydrate(copy.deepcopy(job))
 
@@ -466,6 +470,8 @@ class Store:
         with self._lock():
             state = self._read()
             job = self._owned(state, key, token, hydrate=False)
+            if job["status"] == "failed" and reservation_released(self._hydrate(copy.deepcopy(job))):
+                raise ValueError("released worker reservations cannot be rebound; dispatch a new attempt")
             if "requestRef" in job:
                 job["request"] = self._load_request(job)
                 job.pop("requestRef")

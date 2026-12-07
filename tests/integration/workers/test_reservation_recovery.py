@@ -46,13 +46,15 @@ def stopped_pids():
     return result
 
 
-def reserve(root, stopped_pids, *, native=False, previous_result=True, unit="R1", owner=OLD, owner_runtime="codex"):
-    request = {"project": str(root), "mission": CID, "unit": unit, "role": "dev-small",
+def reserve(root, stopped_pids, *, native=False, previous_result=True, unit="R1", owner=OLD,
+            owner_runtime="codex", start=True, mission_id=CID):
+    request = {"project": str(root), "mission": mission_id, "unit": unit, "role": "dev-small",
                "inputDigest": "old", "unitContract": "retired-contract", "ownerRuntime": owner_runtime,
                "ownerSession": owner, "files": ["fruit.txt"], "inputPaths": [], "beforeFiles": {"fruit.txt": "old"}}
     store = Store()
     record = store.reserve(request, candidates())
-    store.start(record["key"], record["token"], stopped_pids[0]["pid"])
+    if start:
+        store.start(record["key"], record["token"], stopped_pids[0]["pid"])
     if previous_result:
         store.finish(record["key"], record["token"], {"ok": False, "error": "worker implementation changed during execution"},
                      status="needs-inspection")
@@ -108,24 +110,50 @@ def test_pre_handoff_legacy_update_release_unblocks_health(project, stopped_pids
     assert recovery.run(recovery.options(argv), argv)["released"]  # idempotent after a lost response
 
 
-def test_changed_native_brief_needs_trusted_collection_not_disappeared_pid(project, stopped_pids):
+def test_active_owner_reclaims_old_native_reservation_without_collection(project, stopped_pids):
     root, _ = project
     set_owner(root, NEW)
-    store, job, directory = reserve(root, stopped_pids, native=True, owner_runtime="claude", previous_result=False)
+    store, job, directory = reserve(root, stopped_pids, native=True, owner_runtime="claude",
+                                    previous_result=False, start=False)
+    for marker in ("launch.json", "child.json"):
+        (directory / marker).unlink()
+    assert not (directory / "native-collected.json").exists()
+    previous = store.get(job["key"], reconcile=False)
+    assert previous["pid"] == os.getpid() and previous["status"] == "reserved"
+    fresh = {**job["request"], "ownerRuntime": "codex", "ownerSession": NEW, "inputDigest": "new"}
+    with pytest.raises(ValueError, match="file scope conflicts"):
+        controller.check_conflicts(store, fresh)
+    with pytest.raises(ValueError, match="does not own"):
+        controller.ownership(job["request"])
     with pytest.raises(ValueError, match="brief changed"):
         controller.recover_owner(job["key"], job["token"], "codex", NEW, store=store)
+    argv = args_for(job["key"])
+    assert not authorization(root, argv).deny
+    assert recovery.run(recovery.options(argv), argv)["released"]
+    final = store.get(job["key"])
+    assert final["cancelRequested"]
+    assert final["request"]["ownerRuntime"] == "claude"
+    assert final["result"]["recovery"]["proof"] == "active-owner-reclaim"
+    assert not (directory / "native-collected.json").exists()
+    controller.check_conflicts(store, fresh)
+    with pytest.raises(ValueError, match="cannot be rebound"):
+        store.recover_owner(job["key"], job["token"], owner_runtime="codex", owner_session=NEW)
+    with pytest.raises(ValueError, match="already final"):
+        store.finish(job["key"], job["token"], {"ok": True})
+
+
+def test_same_session_native_reservation_still_needs_stop_or_collection(project, stopped_pids):
+    root, _ = project
+    set_owner(root, NEW)
+    store, job, _ = reserve(root, stopped_pids, native=True, owner=NEW, previous_result=False)
     argv = args_for(job["key"])
     assert not authorization(root, argv).deny
     with pytest.raises(ValueError, match="native host has not confirmed"):
         recovery.run(recovery.options(argv), argv)
     assert store.get(job["key"], reconcile=False)["status"] == "running"
-    (directory / "native-collected.json").write_text('{"evidence":{},"files":{},"after":{}}', encoding="utf-8")
-    assert not authorization(root, argv).deny
-    assert recovery.run(recovery.options(argv), argv)["released"]
-    assert store.get(job["key"])["request"]["ownerRuntime"] == "claude"
 
 
-def test_dead_supervisor_does_not_release_live_child_or_unproven_drain(project, stopped_pids, monkeypatch):
+def test_old_live_child_blocks_reclaim_and_interrupted_write_can_retry(project, stopped_pids, monkeypatch):
     root, _ = project
     set_owner(root, NEW)
     store, job, directory = reserve(root, stopped_pids, previous_result=False)
@@ -140,11 +168,7 @@ def test_dead_supervisor_does_not_release_live_child_or_unproven_drain(project, 
     finally:
         child.kill()
         child.wait(timeout=10)
-    assert not authorization(root, argv).deny
-    with pytest.raises(ValueError, match="drain cannot be established"):
-        recovery.run(recovery.options(argv), argv)
     assert store.get(job["key"], reconcile=False)["status"] == "running"
-    (directory / "execution-drain.json").write_text('{"schema":1,"status":"drained"}', encoding="utf-8")
     assert not authorization(root, argv).deny
 
     def interrupt(*args, **kwargs):
@@ -158,6 +182,22 @@ def test_dead_supervisor_does_not_release_live_child_or_unproven_drain(project, 
     assert store.path.read_bytes() == original
     assert not authorization(root, argv).deny
     assert recovery.run(recovery.options(argv), argv)["released"]
+
+
+@pytest.mark.parametrize("other", ["mission", "workspace"])
+def test_active_owner_cannot_reclaim_unrelated_reservations(project, stopped_pids, other, tmp_path):
+    root, _ = project
+    set_owner(root, NEW)
+    older_workspace = tmp_path / "another-orchard" if other == "workspace" else root
+    older_workspace.mkdir(exist_ok=True)
+    store, job, _ = reserve(older_workspace, stopped_pids, native=True,
+                            mission_id="other-mission" if other == "mission" else CID)
+    argv = args_for(job["key"])
+    assert not authorization(root, argv).deny
+    original = store.path.read_bytes()
+    with pytest.raises(ValueError, match="authorized workspace and mission"):
+        recovery.run(recovery.options(argv), argv)
+    assert store.path.read_bytes() == original
 
 
 def test_apply_rejects_missing_receipt_worker_wrong_caller_and_changed_active(project, stopped_pids):
@@ -224,6 +264,10 @@ def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stoppe
         original["request"]["ownerSession"] = OLD
         original.pop("requestRef")
         store._write(registry)
+    status = [*argv, "--status"]
+    payload = host(root, status, tool_use_id="released-status")
+    assert not mission.decide(payload).deny
+    assert dispatch.execute(status)["request"]["ownerSession"] == OLD
     retry = [*argv, "--retry"]
     payload = host(root, retry, tool_use_id="new-call")
     assert not mission.decide(payload).deny
