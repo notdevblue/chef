@@ -1,5 +1,5 @@
 {
-  "description": "세션 대화 기록·어댑터 경로 전달, 미션 명령·파일 쓰기 가드, 서브에이전트 허용 목록, 질문 기록 무결성 검사",
+  "description": "Load session context and guard mission state, writes, agent names, and question records.",
   "hooks": {
     "SessionStart": [
       {

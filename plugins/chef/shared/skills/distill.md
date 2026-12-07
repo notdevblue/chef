@@ -1,107 +1,43 @@
-# 피드백 정리 공통 절차
+# Distill feedback
 
-런타임 진입점의 대화 기록·로그·메모리 계약을 먼저 확인하고 [현재 번들의 Chef CLI](../../skills/mission/references/cli.md)를 사용한다.
+Read runtime transcript/log/memory contract and [bundled CLI](../../skills/mission/references/cli.md). Extract durable user corrections from original transcripts, including before compaction. Apply selected candidates only; selection is no commit/submit approval.
 
-사용자가 작업 중에 준 지적·선호·교정을 다음 작업에서도 쓰이게 옮긴다. 입력은 대화 기록 파일이다.
-에이전트가 "피드백을 받으면 적어 둔다"에 기대지 않는다. 압축 전 메시지도 원본 `.jsonl` 에서 읽는다.
+## Extract
 
-반영은 사용자가 고른 것만 한다. 목록 승인은 반영 승인일 뿐 submit·커밋 승인이 아니다.
+Keep transcripts/output/candidates/HAN_DISTILL_LOG outside public checkout in authorized private storage.
 
-## 1. 뽑기
-
-원본 대화 기록, 추출 출력, 처리 로그, 후보 목록은 공개 플러그인 체크아웃에 만들거나 복사하지 않는다.
-`<임시 폴더>`와 `HAN_DISTILL_LOG`가 저장소 밖의 비공개 위치인지 확인한다. 회사·고객·비공개 프로젝트의
-기록을 처리할 때는 해당 자료를 둘 권한이 있는 위치만 쓴다.
-
-```
-chef distill --runtime <런타임> extract --transcript "<대화 기록 경로>" --out "<임시 폴더>/distill.md"
+```text
+chef distill --runtime <runtime> extract --transcript "<transcript>" --out "<private-temp>/distill.md"
 ```
 
-- 일반 세션의 대화 기록은 런타임 진입점이 정한 훅·세션 id·형식으로 확정한다. 최신 파일이나 작업 폴더만으로 고르지 않는다.
-- 미션은 상태 CLI `transcripts`가 준 경로마다 `--transcript`를 붙인다. 누락된 기록은 알린다.
-- 추출기는 대화 메시지를 읽고 중복 이벤트·도구 결과·추론·주입된 지침을 제외한다. 런타임을 바꿔 이어받은 미션은 경로 전부를 전달한다.
-- 이미 정리한 메시지는 로그의 워터마크로 건너뛴다. 처음부터 다시 보려면 `--all`.
-  출력의 세션 id와 `until`을 기록할 때 그대로 쓴다.
-- 출력 파일은 UTF-8로 읽는다. stdout은 메시지 수와 처리 지점만 보여 준다.
+Resolve session via runtime hook/ID/format, never newest file/cwd. Missions pass every transcripts path with repeated --transcript, including runtime handoffs; disclose missing paths. Extractor excludes duplicates/tools/reasoning/injected instructions. Watermarks skip processed messages (--all restarts); preserve output session/until exactly. Read UTF-8 output; stdout shows counts/progress only.
 
-## 2. 고르기
+Read messages with preceding answer. Keep reusable design/style/workflow corrections/repeated complaints; discard task-local choices/approvals/questions/completed one-off fixes. Usually discard most. None: report and record seen.
 
-메시지마다 `앞 답`을 같이 읽고, 다음 작업에서도 행동을 바꿀 말인지 본다.
+## Route and deduplicate
 
-- 남길 것: 접근·설계 교정("이건 서버가 해야지"), 코드 스타일 지적, 작업 방식 교정("묻지 말고 해", "리뷰 결과 먼저
-  보여 줘"), 반복된 불만.
-- 버릴 것: 이번 작업만의 지시·선택, 승인·진행 신호, 단순 질문, 이미 이번 작업에서 반영돼 끝난 일회성 수정.
+No company/customer/private-project source, summary or anonymization may become public plugin candidates. Personal preferences stay private too. Use authorized private guides/external rules/memory; unclear authorization means defer/ask, never disguise as public general rule.
 
-대부분 버린다. 남길 게 없으면 "남길 것 없음"이라고 말하고 `record --verdict 확인`으로 워터마크만 올린다.
+| dest | Destination |
+| --- | --- |
+| guide | Team-wide project code/naming/design; code-rule default. Without guide use memory, explaining why. |
+| memory | Personal habits/preferences/facts unsuitable for guides. |
+| rules | Cross-project personal rules at verified external local path. |
+| plugin | Chef mission/slots/CLI/guard defects. |
 
-## 3. 반영할 곳 정하기
+Choose strongest feasible prevention: structure → types/scripts/guards → behavioral tests → docs for judgment only. Explain why stronger measures fail; guards/tests include how actual failure triggers them.
 
-회사·고객·비공개 프로젝트의 지침·요구사항·사례는 공개 `plugin` 후보로 올리지 않는다.
-원문 복사뿐 아니라 요약·익명화한 내용을 공개 플러그인에 반영하는 것도 금지한다.
-개인 행동·코딩 취향도 공개 chef 규칙으로 옮기지 않는다.
-이 항목은 해당 자료를 둘 권한이 있는 비공개 프로젝트의 `guide` 또는 저장소 밖의 개인 로컬 설정·메모리로만
-분류한다. 허용된 위치를 확정할 수 없으면 반영을 보류하고 묻는다. 공개용 일반 규칙으로 바꿔 우회하지 않는다.
+Search project AGENTS/guides, memory index/files, confirmed rules or Chef source; also rejected TSV entries. Do not repropose equivalent rejections. Existing ignored rule requires enforcement, not another sentence.
 
-| dest | 대상 | 고르는 기준 |
-| --- | --- | --- |
-| `guide` | 프로젝트 가이드·규칙 문서 | 팀 누구에게나 적용될 코드·네이밍·설계 규칙. 프로젝트 문서 규칙대로 쓴다 |
-| `memory` | 개인 메모리 | 이 사용자의 작업 습관·선호, 프로젝트 문서에 둘 성격이 아닌 사실 |
-| `rules` | 저장소 밖의 개인 로컬 규칙 | 프로젝트를 가리지 않는 사용자의 작업 원칙. 현재 환경의 실제 경로를 확인한다 |
-| `plugin` | chef 플러그인(CLI·가드·스킬) | 미션·슬롯 절차 자체의 실수 |
+## Propose, apply, record
 
-코드 규칙은 메모리가 아니라 `guide`가 기본이다. 프로젝트에 가이드 문서가 없으면 `memory`로 낮추고 이유를 적는다.
+Number candidates in chat or C feedback section: short quote/context, dest/file, draft change, prevention/reason, duplication result. Confirm rules path/cross-runtime scope unless already approved. Apply chosen numbers only; reject others. Guide follows project/VCS rules in mission unit without submit. Memory follows provider rules (change note if required). Rules edit confirmed external path only; Chef neither distributes nor injects them. Plugin changes require version/update/new session, /hooks retrust for hooks; commit only when requested.
 
-각 후보마다 막는 수단을 위에서부터 따진다: 구조(실수가 나올 길 없애기) → 타입·스크립트·가드 → 테스트 → 문서·규칙.
-문서 한 줄은 기계로 못 막는 것만이다. 고른 단계와 더 높은 단계가 안 되는 이유를 후보에 적는다.
-
-## 4. 겹침 확인
-
-제안하기 전에 대상마다 검색한다.
-
-- `guide`: AGENTS.md와 프로젝트 규칙·가이드 폴더
-- `memory`: 현재 환경이 제공한 메모리 색인과 관련 파일
-- `rules`: 사용자가 지정한 저장소 밖의 개인 로컬 규칙
-- `plugin`: chef 원본 저장소(아래 "chef 원본 위치")
-- 지난 판정: 로그 TSV(`HAN_DISTILL_LOG` 또는 런타임 진입점의 기본 로그 경로)의 `기각` 줄.
-  같은 내용이면 다시 올리지 않는다.
-
-이미 같은 규칙이 있는데 이번에 또 어겼으면 문장을 더 쓰지 않는다. "있는데 안 지켜짐"으로 표시하고 가드·테스트
-후보로 올린다.
-
-## 5. 보여 주기
-
-번호 목록으로 보여 준다. 일반 세션은 채팅에, 미션은 `confirm-C.md`의 `## 피드백 반영 후보` 절에 싣는다.
-
-항목마다:
-- 원문 인용(짧게)과 그 말이 나온 맥락 한 줄
-- dest와 대상 파일
-- 바꿀 문장 초안 또는 바꿀 코드 요지
-- 고른 단계(구조·가드·테스트·문서)와 이유
-- 겹침 확인 결과(새 항목 / 있는데 안 지켜짐)
-
-`rules` 후보의 대상 경로와 다른 런타임 반영 범위는 사용자 선택으로 확정한다. 이미 승인된 범위는 다시 묻지 않는다.
-
-## 6. 반영과 기록
-
-- 사용자가 고른 번호만 반영한다. 나머지는 기각이다.
-- `guide`: 프로젝트의 파일 변경·문서 규칙대로. 버전 관리가 있으면 작업 단위(CL·브랜치)에 담고 제출은 하지 않는다.
-  미션 중이면 그 미션의 작업 단위에 같이 담는다.
-- `memory`: 현재 환경의 메모리 저장 규칙대로 쓴다. 직접 수정 대신 변경 노트를 요구하면 그 위치에 노트만 남긴다.
-- `rules`: 확정된 개인 로컬 경로만 고친다. chef는 개인 규칙을 배포하거나 세션에 주입하지 않는다.
-- `plugin`을 고쳤으면 버전을 올리고 플러그인을 갱신해야 새 세션에 들어간다고 사용자에게 알린다.
-  훅이 바뀌면 `/hooks`에서 다시 신뢰해야 한다. 커밋은 사용자가 요청할 때만.
-- 항목마다 로그에 남긴다. `--until`은 extract가 출력한 그 세션의 `until` 값이다.
-
-```
-chef distill --runtime <런타임> record --session <id> --until <ts> --verdict 반영 --dest guide --summary "<한 줄>"
-chef distill --runtime <런타임> record --session <id> --until <ts> --verdict 기각 --summary "<한 줄>"
+```text
+chef distill --runtime <runtime> record --session <id> --until <ts> --verdict 반영 --dest guide --summary "<summary>"
+chef distill --runtime <runtime> record --session <id> --until <ts> --verdict 기각 --summary "<summary>"
 ```
 
-남길 것이 없었거나 모두 처리했으면 `--verdict 확인` 한 줄로 워터마크를 올린다.
+Exact verdicts: 반영 applied, 기각 rejected, 확인 seen. Record each candidate with extraction session/until; finish with --verdict 확인 to advance watermark, including no candidates.
 
-## chef 원본 위치
-
-기준 저장소는 `https://github.com/notdevblue/chef`다. `plugin`은 이 저장소의 개발 체크아웃을 고친다. `rules`는 저장소 밖의 개인 로컬 경로에만 둔다.
-설치된 `<plugin-root>`의 플러그인 캐시와 마켓플레이스 clone은 설치·갱신용 사본이며 개발 원본으로 쓰지 않는다.
-기존 개발 체크아웃의 Git remote가 기준 저장소를 가리키는지 확인한다. 디렉터리 구조나 manifest가 있다는 이유로
-원본으로 판단하지 않는다. 개발 체크아웃의 경로를 확정할 수 없으면 사용자에게 묻는다.
+Plugin source must be a development checkout verified by Git remote https://github.com/notdevblue/chef, not manifest/layout assumptions or installed cache/marketplace clone. Ask if source path is unknown. Personal rules remain outside.

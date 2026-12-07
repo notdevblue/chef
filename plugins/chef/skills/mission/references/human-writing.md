@@ -1,62 +1,20 @@
-# 사람에게 공유할 문서
+# Documents for decisions and handoff
 
-원문과 아래의 해당 양식·완성 예시로 쓴다. 핵심만 짧고 간결하게 요약하고, 예시는 문체와 순서만 참고한다. 예시의 사실이나 선택지는 가져오지 않는다.
-모든 케이스를 읽거나 양식의 빈 절을 전부 채울 필요는 없다.
-채팅 첫 줄에는 결과나 지금 답할 결정을 쓴다. 확인 요청에는 권장안과 선택하면 달라지는 점 한 줄, 문서 링크를 붙인다.
+Lead with the current decision or result. In chat, give the recommendation, what changes, and the document link. Ask only decisions that change scope, behavior, or approval. Usually one to three related choices are enough; defer choices that depend on the answer.
 
-## 이번 문서에 맞는 자료
-
-| 문서 | 양식 | 완성 예시 |
+| Deliverable | Format | Fictional example |
 | --- | --- | --- |
-| 범위·방향을 묻는 질문, 확인 B·C, 멈춤 질문 | [질문](confirm-template.md) | [독서 목록 범위 질문](examples/question.md) |
-| 스키마·통신 구조를 승인받는 확인 A | [설계 승인](templates/design-confirm.md) | [독서 상태 저장·변경 설계](examples/design-confirm.md) |
-| 결과와 다음 일을 알리는 보고 | [보고](templates/report.md) | [우편 구현 보고](examples/report.md) |
-| 답이 끝난 확인·질문을 정리하는 기록 | [답변 완료 기록](templates/answered.md) | [독서 상태 설계의 현재 결과](examples/answered.md) |
+| Scope, Confirm B/C, or stop question | [Question](confirm-template.md) | [Book list](examples/question.md) |
+| Confirm A design | [Design approval](templates/design-confirm.md) | [Reading-state update](examples/design-confirm.md) |
+| Result and next step | [Report](templates/report.md) | [Reading-list report](examples/report.md) |
+| Answered decision | [Current result](templates/answered.md) | [Reading-state decision](examples/answered.md) |
 
-설계 승인에 대한 질문이면 설계 승인 자료를 고른다. 보고서에서 이미 다른 확인 문서가 묻는 선택은 결과와 영향을 짧게 알리고
-그 문서로 연결한다. 확인 C의 피드백 반영 후보는 distill 결과가 있을 때만 질문으로 붙인다.
+Put each contract in one place. Use current structured blocks for the full approval target, with selection tradeoffs separate from exact rules and scope. Use paragraphs for connected prose, rules for conditions and consequences, steps for actual sequences, and [schema tables](cli.md#schema-tables) for data definitions. Do not make readers approve a diff alone. Keep technical evidence not already covered in [details](details-template.md); link history instead of repeating old contracts or verbatim replies. Omit empty sections and irrelevant future work.
 
-## 이번에 답할 질문 고르기
+Preserve IDs, meaning, scope, owners, prerequisites, failures, dates and actual answers. Compare the original, current canonical JSON, current answers, and approval scope before rewriting. Confirm full replacement before marking a document superseded. Change only drafts and allowed detail, not stored mission state, canonical question records, logs or historical evidence. See [question records](question-records.md).
 
-- 먼저 정본·기존 답·프로젝트 규칙을 확인한다. 이미 정해진 내용은 적용 조건으로 쓰고, 실제 선택에 따라 범위·동작·승인이 달라지는 것만 묻는다.
-- 다음 판단을 여는 선행 결정부터 묻는다. 답에 따라 달라지는 후속 질문은 답을 받은 뒤 작성한다. 한 회차의 기본은 결정 1~3개다.
-- 미답 5개를 넘기면 함께 봐야 하는 이유를 확인한다. 표나 일괄 승인에 들어 있는 독립 결정도 센다. 하나의 계약으로 묶을 때는 승인 범위와 각 선택의 영향을 드러낸다.
+## Review
 
-## 보존할 것
+The coordinator pins the same authoritative sources for author and independent reviewer. The author checks actual scope, source clauses and assertions before returning. Run structural and source-preservation checks first. A small rewrite with meaning and approval unchanged needs one small independent meaning review of the diff or new structured input against approved sources. Rendered Markdown is not a second AI review. Missing comparison evidence, consequential contract changes, or contradictory approval go to deep review with the specific issue. Mechanical checks and stylistic approval do not establish semantic correctness.
 
-- 질문 id·번호·선택지의 의미·사용자 답·상태와 승인 범위를 바꾸지 않는다. 담당자·선행 조건·확인 시점·실패 결과도 판단의 일부다. 끝난 답은 다시 묻지 않는다.
-- 서두에는 현재 목적·결정할 것 또는 결과만 쓴다. 과거 상태·철회·정정·수정 이유·문서를 어떻게 정리했는지는 공유 본문과 현재 상세에 쓰지 않는다. 유효하지 않은 설계는 현재 승인 대상으로 남기지 않는다.
-- 질문에는 선택·이유·판단에 필요한 영향을, 설계 절에는 정확한 계약을, 범위 절에는 적용 대상·제외 조건을 둔다. 질문 정본은 정형 선택지와 짧은 근거를 중심으로 쓴다. 같은 동작·수치·제약·위험·승인 경계를 여러 절에서 다시 풀어 쓰지 않는다.
-- 질문 선택은 한 번 설명하고, 현재 승인할 계약은 정형 원본에 작성한다. 입력 규격은 [질문 정본](question-records.md#schema-2-작성-입력), DB·Proto 정의는 [Chef CLI](cli.md#dbproto-정의)를 따른다.
-- 이번 작업에서 바꾸지 않는 것은 확인·질문 문서에 넣지 않는다. 꼭 필요하면 '추후' 한 줄만 쓰고, 바꾸지 않는 값을 위해 새 표·칸을 제안하지 않는다.
-- 연결된 배경·이유는 paragraph의 문장들을 한 문단으로 작성한다. 독립적인 선택·조건을 비교할 때만 list, 적용 조건과 결과는 rules, 실제 처리 순서는 steps로 작성한다. 한 줄을 맞추려고 항목을 늘리지 않는다. 승인에 필요한 조건·예외·실패 동작은 현재 본문에서 해당 규칙과 함께 표시한다. `presentation: "decision"`은 선택 이름·이유·영향을 한 문단으로 생성한다. 설명과 영향의 입력 칸을 나누었다는 이유로 화면의 줄이나 불릿을 늘리지 않는다. 근거 위치·조사 경위는 상세에 둔다.
-- 새 답이 오면 최신 답과 유효 조건을 현재 전체 명세에 반영하고, 독립 의미 검토 후 다시 발행한다.
-- 문서 전체가 대체되었다고 사람이 확인한 경우에만 대체 문서와 연결한다. 답·명세·승인 이력은 보존한다. [표시 상태 입력](question-records.md#간결한-질문확인-표시와-작성-진단)
-- 이번에 승인할 테이블의 컬럼·타입·키·제약과 요청·응답 구조는 정형 원본에 최신 한 벌로 둔다. 변경점만 보고 승인하게 만들지 않는다.
-- 정형 원본의 body와 details에 같은 계약·표를 중복 작성하지 않는다. 상세에는 정본에 없는 기술 세부·확인 근거만 둔다. 질문 정의·답 원문·날짜·대상 개정·승인 범위는 JSON 정본·`details/history/<id>.md`·기존 개정 보관에 온전히 남긴다.
-- `sfid`·`remote-config`처럼 익숙한 용어는 유지한다.
-- 확인·추론·미확인을 구분하고, 조건에 따라 달라지는 결과는 조건과 함께 쓴다. 대상은 실제 이름으로 부른다.
-- 정확한 계약은 현재 명세 한 곳에 두고 질문에는 판단에 필요한 차이만 쓴다. 같은 계약의 변경 전후 표를 누적하거나 과거 선택을 해명하는 문장을 덧붙이지 않는다. 각 문서는 해당 판단에 필요한 사실을 갖춘다. 다른 문서의 전체 설명은 복제하지 않고 필요한 영향과 정본 링크만 둔다. 이 일을 맡은 사람이면 이미 아는 내용은 쓰지 않는다.
-
-작성자는 변경된 정형 원본·산문과 판단에 필요한 승인 원문·최신 답·근거·관련 규칙 절을 대조한다. 선택 양식과 예시는 필요한 부분만 적용한다. 기계 검사는 정형 구조와 상태·이력 보존을 확인하고 의미 승인 자체를 대신하지 않는다. 보고는 결과·남은 작업을, 확인 문서는 결정·승인 조건을 중심으로 쓴다. 빈 절과 미작성 양식은 공유하지 않는다. 반환에는 대조한 경로·절, 확인 결과와 남은 판단만 짧게 적는다.
-확정 의미를 유지하는 산문·질문 갱신은 기계 검사와 작은 독립 의미 검토 1회로 확인한다. 검토 입력은 변경된 정형 원본·짧은 산문과 해당 승인 원문·근거·관련 절이다. 생성 Markdown·상세·전체 양식·예시는 중복 필수 입력이 아니다. 새 문서는 이전 파일이 없어도 승인 원문·근거·정형 입력을 비교 기준으로 삼을 수 있으며, 비교 기준 자체가 없으면 clean으로 판정하지 않는다. 질문·보고 문서라는 형식만으로 심층 검토에 넘기지 않는다. 중요한 계약·승인 의미 영향, 모순 또는 작은 검토로 판단할 수 없는 범위는 그 범위와 근거만 심층 검토로 반환한다. 생성 Markdown은 별도 AI 리뷰 대상으로 지정하지 않는다.
-지적에는 고정 id·원인·근거 경로를 붙이고, 후속 검토에서는 변경분·직전 지적·영향받는 계약을 확인한다. 미변경 본문을 다시 열려면 실제 결함이나 원문·규칙 근거를 제시한다. 미해결·새 지적·회귀를 구분하고 이전 해소 근거를 확인한다. 같은 원인·소유·자료에 대한 수정은 묶는다. 새로 발견한 참조 누락·충돌은 코디네이터가 묶음을 맞춘 뒤 작성자와 검토자에게 함께 넘긴다.
-작성자는 근거 있는 결함과 명시적 규칙 위반을 원문·현재 답에 대조해 고친 뒤 반환한다. 같은 의미의 표현·형식에 대한 Low·취향 의견은 finding이나 재파견 사유로 삼지 않는다. 관련 승인 범위를 바꾸는 수정은 다시 검토한다. 코디네이터가 나중에 문장을 고치는 방식으로 통과시키지 않는다. 기계 검사는 독립 의미 검토와 승인 판정을 대신하지 않는다.
-
-## 새 작성자에게 넘길 자료
-
-재작성은 변환 전 원문 보관본(선택지·설계), JSON 정본·생성 이력과 현재 문서·관련 질문에서 이미 받은 최신 답(정정·상태)을 함께 전달한다. 새 문서는 원문 보관본이 없음을 명시한다.
-코디네이터는 관련 원문·승인·근거·규칙의 실제 경로와 해당 절을 확정한다. 작성자에게 양식·예시 중 필요한 부분을 지정하고, 검토자에게는 변경된 정형 원본·짧은 산문과 해당 판단 자료를 준다. 새 문서는 이전 파일 대신 명시된 승인 원문·근거·정형 입력을 비교 기준으로 삼을 수 있다. 문서 id·개정·출력·상세·이력 위치도 지정한다. 프로젝트 자료는 프로젝트 안에서 참조하며 플러그인에 복사·요약·익명화하지 않는다.
-
-## 기존 문서를 함께 정리할 때
-
-먼저 파일의 역할·원문 해시·답·승인 상태를 기록한다. 완료·중단 미션도 요청 범위에 포함되면 현재 유효한 결정과 적용 범위만 공유한다.
-기존 질문 정의·답 원문·날짜·대상 개정·승인 범위는 정본과 이력에 그대로 보존하고, 현재 본문·상세는 현재 상태로 고쳐 쓴다.
-이력으로 옮길 내용은 발행 전에 보관 위치와 누락 여부를 검토한다. `mission.md`·상태 TSV, 실행 로그·스크린샷·TSV·원문 보존본은 문체를 바꾸는 대상이 아니다.
-동시에 바뀐 원문은 다시 읽어 반영한다. 확인하지 않은 과거 상태를 오늘 확인한 사실로 쓰지 않는다.
-
-## 도구의 작성 진단
-
-도구가 긴 문장, 항목 과다, 반복을 알리면 필요한 조건·예외·실패 동작을 보존하면서 구성을 다시 본다. [진단 기준](question-records.md#간결한-질문확인-표시와-작성-진단)
-
-최종 미리보기에서는 각 문장이 현재 판단이나 계약에 필요한지와 같은 내용이 여러 절에 있는지 확인한다. 같은 원인의 보완은 계약 한 곳을 고치고 관련 위치는 연결한다. 원문·답·승인·수치·필드·조건·예외 보존과 문체를 한 번의 독립 검토에서 함께 확인한다. 접기나 강제 줄바꿈으로 줄어든 화면 길이를 내용 축약으로 보고하지 않는다.
+Use fixed IDs and source evidence for findings. Follow-up review covers the changed section and its effects. Do not turn style preferences into defects. Review the final view for duplication and preserved conditions, not just fewer visible lines.

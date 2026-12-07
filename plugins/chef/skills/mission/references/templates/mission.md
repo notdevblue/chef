@@ -1,4 +1,4 @@
-# 미션 <id>
+# Mission <id>
 
 상태: 준비
 현재 단계: content
@@ -8,14 +8,14 @@
 
 ## 목표
 
-## 컨텐츠 확인
+## Content check
 
-PoC 필요: ?
+PoC needed: ?
 
-## 명세
+## Specification
 
-공유 문서의 Wiki 경로와 관련 CL·브랜치, shelve·커밋·제출 상태를 적는다. 현재 명세는 Wiki에서 갱신한다.
+Link the current specification and relevant VCS evidence.
 
-## 지시
+## Instructions
 
-확인 A·B에서 승인된 내용과 멈춤 규칙을 그대로 적는다.
+Record approved instructions and stop conditions.

@@ -9,43 +9,43 @@
     {
       "id": "investigate",
       "kind": "research",
-      "label": "조사"
+      "label": "Research"
     },
     {
       "id": "implement",
       "kind": "implement",
-      "label": "구현"
+      "label": "Implement"
     },
     {
       "id": "review",
       "kind": "review",
-      "label": "리뷰"
+      "label": "Review"
     }
   ],
   "guard": {
     "deny": [
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+submit\\b",
-        "reason": "미션 중 submit 금지. 확인 C에서 사용자가 요청할 때만"
+        "reason": "Submit requires an explicit request at Confirm C."
       },
       {
         "pattern": "vcs-wrapper(?:-tui)?(?:\\.exe)?[\"']?\\s+(?:pending\\s+submit|p4(?:\\s+-\\S+(?:\\s+\\S+)?)*\\s+submit)\\b",
-        "reason": "미션 중 submit 금지. 확인 C에서 사용자가 요청할 때만"
+        "reason": "Submit requires an explicit request at Confirm C."
       },
       {
         "pattern": "\\bqualitygate(?:\\.bat)?[\"']?\\s+submit\\b",
-        "reason": "미션 중 게이트 submit 금지(--check-only 포함). 확인 C에서 사용자가 요청할 때만"
+        "reason": "Gate submit, including --check-only, requires an explicit request at Confirm C."
       },
       {
         "pattern": "\\bcli\\.py[\"']?\\s+submit\\b",
-        "reason": "미션 중 게이트 submit 금지. 확인 C에서 사용자가 요청할 때만",
+        "reason": "Gate submit requires an explicit request at Confirm C.",
         "except": [
           "Tool[\\\\/]ProjectOps[\\\\/]python-runner\\.bat\\s+Tool[\\\\/]ProjectOps[\\\\/]cli\\.py\\s+submit\\s+[1-9]\\d*\\s+--check-only(?:[ \\t]+1?>[ \\t]*(?:[A-Za-z0-9_./:\\\\][A-Za-z0-9_./:\\\\-]*\\.stdout\\.log|\"[A-Za-z0-9_./:\\\\][A-Za-z0-9_./:\\\\ -]*\\.stdout\\.log\"|'[A-Za-z0-9_./:\\\\][A-Za-z0-9_./:\\\\ -]*\\.stdout\\.log')[ \\t]+2>[ \\t]*(?:[A-Za-z0-9_./:\\\\][A-Za-z0-9_./:\\\\-]*\\.stderr\\.log|\"[A-Za-z0-9_./:\\\\][A-Za-z0-9_./:\\\\ -]*\\.stderr\\.log\"|'[A-Za-z0-9_./:\\\\][A-Za-z0-9_./:\\\\ -]*\\.stderr\\.log'))?"
         ]
       },
       {
         "pattern": "(?:^|\\s)submit(?:\\s|$)",
-        "reason": "미션 중 submit 실행 금지. 제한된 조회·출력과 검증된 --check-only만 예외",
+        "reason": "No submit during a mission. Only scoped queries, output, and verified --check-only are exempt.",
         "except": [
           "rg(?:\\.exe)?(?:\\s+(?:-n|-i|-l|-F|--line-number|--no-heading|--fixed-strings|--no-config))*\\s+(?:[A-Za-z0-9_./:][A-Za-z0-9_./:-]*|\"[A-Za-z0-9_./:][A-Za-z0-9_./: -]*\"|'[A-Za-z0-9_./:][A-Za-z0-9_./: -]*')(?:\\s+(?:[A-Za-z0-9_./:][A-Za-z0-9_./:-]*|\"[A-Za-z0-9_./:][A-Za-z0-9_./: -]*\"|'[A-Za-z0-9_./:][A-Za-z0-9_./: -]*'))*",
           "Write-Output\\s+(?:[A-Za-z0-9_./:][A-Za-z0-9_./:-]*|\"[A-Za-z0-9_./:][A-Za-z0-9_./: -]*\"|'[A-Za-z0-9_./:][A-Za-z0-9_./: -]*')(?:\\s+(?:[A-Za-z0-9_./:][A-Za-z0-9_./:-]*|\"[A-Za-z0-9_./:][A-Za-z0-9_./: -]*\"|'[A-Za-z0-9_./:][A-Za-z0-9_./: -]*'))*",
@@ -54,59 +54,59 @@
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+obliterate\\b",
-        "reason": "depot 이력 삭제 금지"
+        "reason": "Do not delete depot history."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+populate\\b",
-        "reason": "populate 는 depot 에 바로 submit 하는 명령. 금지"
+        "reason": "Populate submits directly to the depot."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+shelve\\b.*\\s-d\\b",
-        "reason": "shelve 삭제는 사용자 확인 후"
+        "reason": "Confirm with the user before deleting a shelf."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+unshelve\\b",
-        "reason": "unshelve 는 로컬 파일을 덮어씀. 사용자 확인 후"
+        "reason": "Confirm before unshelving over local files."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+change(?:list)?\\b.*\\s-[dfi]\\b",
-        "reason": "CL 삭제·강제 수정·spec 재입력 금지(-i 는 Files 누락 위험). 설명은 qualitygate change-description 으로"
+        "reason": "Do not delete, force-edit, or reimport changelists. Use qualitygate change-description."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+revert\\b(?!(?=.*\\s-a\\b)(?=.*\\s-c\\s*(?:\\d+|\\$\\{?\\w+\\}?|\"\\$\\{?\\w+\\}?\")(?=\\s|$)))",
-        "reason": "미션 중 revert 는 변경 없는 파일 닫기(-a -c <내 CL>)만"
+        "reason": "Only revert unchanged files in your changelist (-a -c)."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+reopen\\b",
-        "reason": "다른 CL의 파일을 옮기면 그 CL이 깨진다"
+        "reason": "Do not move files out of another changelist."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+(?:sync|flush|clean)\\b",
-        "reason": "공유 워크스페이스 sync·flush·clean 은 사용자 확인 후(stale shelve 대응 포함)"
+        "reason": "Confirm before syncing, flushing, or cleaning a shared workspace."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+(?:edit|add|delete|move|integrate|integ|copy|merge|reconcile|rec|open|rename|undo|resolve)\\b(?!.*\\s-c\\s*(?:\\d+|\\$\\{?\\w+\\}?|\"\\$\\{?\\w+\\}?\")(?=\\s|$))",
-        "reason": "default CL 금지. 번호 CL(-c <CL>)에만 연다(resolve 포함)"
+        "reason": "Use a numbered changelist (-c), including for resolve."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+(?:protect|admin|lock|unlock)\\b",
-        "reason": "서버 권한·잠금 변경 금지"
+        "reason": "Do not change server permissions or locks."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+(?:client|workspace)\\b.*\\s-i\\b",
-        "reason": "워크스페이스 spec 재입력 금지"
+        "reason": "Do not reimport workspace specs."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?p4(?:\\.exe)?[\"']?(?:\\s+-\\w+(?:=\\S*)?(?:\\s+(?:\"[^\"]*\"|'[^']*'|[^-\\s]\\S*|-))?)*\\s+(?:client|workspace|user|branch|label|stream)\\b.*\\s-d\\b",
-        "reason": "워크스페이스·유저·브랜치·레이블·스트림 삭제 금지"
+        "reason": "Do not delete workspaces, users, branches, labels, or streams."
       },
       {
         "pattern": "vcs-wrapper(?:\\.exe)?[\"']?\\s+(?:pending\\s+move-files|workspace\\s+delete|git\\s+pull|admin|deploy)\\b",
-        "reason": "vcs-wrapper 의 파일 이동·워크스페이스 삭제·git pull·admin·deploy 는 사용자 확인 후"
+        "reason": "Confirm before wrapper moves, workspace deletion, git pull, admin, or deploy."
       },
       {
         "pattern": "^(?:&\\s*)?(?:[\"'][^\"']*[\\\\/]|[\"']|\\S*[\\\\/])?(?:python3?|py)(?:\\.exe)?[\"']?(?:\\s+-(?:X\\s+)?\\S+)*\\s+(?:\"[^\"]*slots\\.py\"|'[^']*slots\\.py'|\\S*slots\\.py)(?:\\s+--project(?:\\s+|=)(?:\"[^\"]*\"|'[^']*'|\\S+))?\\s+(?:create|refresh|remove|run)\\b",
-        "reason": "슬롯 조작(create·refresh·remove·run)은 미션 밖(ACTIVE 없는 세션)에서만. status 는 허용"
+        "reason": "Change slots only outside an active mission. Status is allowed."
       }
     ]
   },

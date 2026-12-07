@@ -1,174 +1,70 @@
-# 슬롯 공통 절차
+# Slots
 
-런타임 진입점을 먼저 읽고 [현재 번들의 Chef CLI](../../skills/mission/references/cli.md)를 사용한다.
+Read the runtime entrypoint and use the [bundled CLI](../../skills/mission/references/cli.md). A slot is an independent workspace on the same stream/branch; one runtime session owns one mission, with separate MCP/editor/`ACTIVE`. Configuration follows [adapter-schema.md](../../skills/mission/references/adapter-schema.md); project preparation and measured duration belong in `adapter.md`.
 
-슬롯은 같은 스트림·브랜치를 받는 별도 워크스페이스다. 슬롯 폴더에서 띄운 해당 런타임 세션 하나가 미션 하나를
-맡는다. 세션마다 MCP 연결·에디터·`ACTIVE`가 따로라 미션끼리 서로 막지 않는다.
+## Safety and invocation
 
-설정은 어댑터의 `slots`(계약은 `<plugin-root>/skills/mission/references/adapter-schema.md`의 "슬롯"), 프로젝트별 준비 단계와
-실측 시간은 `adapter.md`의 "슬롯 준비"에 있다.
+Use scripts exclusively for workspace creation/sync/copy/link/removal: they enforce identity, locking and state. On failure stop and report the summary/log (`<stateDir>/slots/<name>-<step>.out.log`); do not retry or bypass it to repair autonomously. `create`, `refresh`, `remove`, `run` require no open mission in the invoking session; read-only `status` is always allowed. Names must be declared in `slots.names`, starting alphanumeric and containing only alphanumerics, `_`, `-`.
 
-## 규칙
-
-- **스크립트만 쓴다.** 작업 공간 만들기·동기화·폴더 복사·링크·삭제를 손으로(p4, robocopy, rm 등) 치지 않는다.
-  스크립트가 슬롯인지 확인, 잠금, 상태 기록까지 한꺼번에 하므로 손으로 하면 그 보호가 빠진다.
-- 실패하면 출력에 적힌 로그 경로(`<stateDir>/slots/<이름>-<단계>.out.log`)와 요약을 사용자에게 보고하고 멈춘다.
-  스스로 고치려고 같은 명령을 반복하거나 다른 명령으로 우회하지 않는다.
-- `create`·`refresh`·`remove`·`run`은 **미션이 열려 있지 않은 세션에서만** 돌린다. 미션 중이면 가드가 막는다.
-  `status`는 읽기 전용이라 언제든 된다.
-- 슬롯 이름은 어댑터 `slots.names`에 있는 것만 받는다(영숫자로 시작, 영숫자·`_`·`-`).
-- 미션 시작·재개에는 에디터를 열지 않는다. `--editor`는 사용자가 함께 열어 달라고 명시했을 때만 붙인다.
-  검증·에셋 임포트에 필요해지면 미션 세션에서 `adapter.md`의 에디터 수명 절차로 열고, 이번 작업에서 연 것만 끝나면 정상 종료한다.
-
-## 호출
-
-```
-chef slots --runtime <런타임> <명령> [인자] [--project <메인 프로젝트 폴더>]
+```text
+chef slots --runtime <runtime> <command> [arguments] [--project <main-project>]
 ```
 
-- 어댑터 검색·병합은 공통 어댑터 계약의 해당 런타임 순서를 따른다. 다른 폴더에서 부르면 `--project`로 메인 프로젝트 폴더를 준다. 어댑터를 못 찾으면 출력의 원인을 확인하고 알린다.
-- 종료 코드 0 성공, 1 실패(요약의 `failed`), 2 사용 오류(인자·설정).
-- 슬롯 목록·상태는 메인 프로젝트의 `<stateDir>/slots.tsv`에 쌓이고, 직접 고치지 않는다.
+Follow runtime adapter discovery/merge order; use `--project` outside the main project and report discovery errors. Exit: 0 success, 1 failed summary, 2 arguments/configuration. Do not edit `<stateDir>/slots.tsv` (`name path client created synced state`, tab-separated). States: `creating`, `ready`, `failed:<step>`, `failed:refresh:<step>`; only `ready` can run.
 
-```
-name	path	client	created	synced	state
-```
+Do not launch editors at mission start/resume unless explicitly requested with `--editor`. Later verification/import follows mission editor ownership/lifetime rules. Preserve runtime trust/MCP/preparation contracts without arbitrary global configuration changes.
 
-`state`는 `creating`(만드는 중이거나 중단됨), `ready`, `failed:<단계>`(만들다 실패), `failed:refresh:<단계>`(갱신하다 실패)다.
-`ready`가 아니면 `run`은 거부한다.
+## Commands
 
-`slots.beforeRun[]`은 슬롯 잠금 안에서 부르며, 부른 때는 `{launchMode}` 값으로 구분한다.
-설정이 없으면 아무것도 하지 않고, `--dry-run`은 실행할 단계만 표시한다. 단계 형식·런타임별 설정은 어댑터 계약의 "슬롯"을 따른다.
-출력 로그는 `<stateDir>/slots/beforeRun/<이름>-beforeRun.<id>.out.log`다.
+- `status [names...]`: show workspace/folder existence, open files, ACTIVE state/stage, sync, state and notes; diagnose without repairing, including a mismatched current P4 client (environment/registry can override config).
+- `create [names...] [--jobs N] [--dry-run]`: default all declared names without folders; skip existing folder/client, deduplicate names, use preparation order and display baseline CL first. Default concurrency 2. Success → `ready`, failure → `failed:<step>`; warn if registry roots omit slots. Uses main workspace's current have; does not sync main.
+- `create <names...> --resume [--dry-run]`: require named, tool-owned, existing folder/client and non-ready state; absent TSV row is allowed. Skip creation and rerun all preparation. Dry-run checks eligibility/steps.
+- `refresh <names...> [--keep-local | --discard-local] [--main-keep-local] [--dry-run]`: reject ACTIVE. Show/reject open files unless `--keep-local`; show/reject unopened edits subject to overwrite unless explicitly preserved/discarded. Mutually exclusive preservation/discard flags. Success → `ready`; failure → `failed:refresh:<step>`, recover with refresh.
+- `run <name> <task...> [--refresh] [--editor] [--keep-local | --discard-local] [--main-keep-local] [--dry-run]`: require ready/no ACTIVE; launch selected runtime mission in the configured terminal from the slot. No quotes/newlines in task strings. `--refresh` applies refresh flags first; `--main-keep-local` requires it. `--editor` runs `slots.editor`.
+- `run <name> --resume [--editor] [--dry-run]`: require ready/ACTIVE; no task, refresh or local-change flags. Runtime entrypoint defines session/transcript/handoff options. Always use this command; hand-built terminal calls can inherit parent-session variables and lose transcripts.
+- `remove <names...> --yes [--discard-local]`: irreversible; obtain immediate user confirmation before `--yes`. Reject ACTIVE, open files, shelves, pending CLs or unrecorded new/edited/deleted files (list them). Discard unrecorded changes only with explicit approval. Reject `creating` (resume preparation first). Removes workspace/folder/TSV row. A busy folder fails as `failed:remove`; close its editor/terminal before retrying.
+- `--dry-run` performs read-only VCS queries and prints proposed commands/rejections. Grok `inject`/leader behavior follows its entrypoint.
 
-`slots.runtimeArguments`는 새 시작·재개 시 선택한 런타임 CLI에 추가할 argv 문자열 배열이다.
-공통값은 최상위 `slots`에 두고, 각 런타임은 `runtimes.<런타임>.slots.runtimeArguments`와 OS overlay에서 덮어쓸 수 있으며,
-슬롯 `run`이 템플릿 확장과 인자 전달을 맡는다.
-셸 명령으로 합치거나 별도 CLI 실행으로 우회하지 않는다. 형식·템플릿·Codex 세션 설정 예시는 어댑터 계약의 "슬롯"을 따른다.
+### Refresh preservation
 
-| `{launchMode}` | 부르는 때 |
+Churn files are excluded from unopened-edit checks then restored via `p4 sync -f <file>#have` before steps; open churn files reject. --keep-local reconciles unopened nonchurn edits via reconcile -e -c into reusable pending CL `han slot keep-local <name>`, preserving already-open files and reporting CL/count. Require refresh sync step; immediately afterward resolve -am then resolve -n. Remaining conflicts stop as failed:refresh:resolve; user resolves before refresh --keep-local.
+
+Before eligible slots, sync slots.mainClient once under <stateDir>/slots/main.lock. Fix head via `p4 changes -m1 //<stream>/...` as {baseline}; skip current main/all-rejected slots. Main clobber may overwrite unopened edits: list/reject sync-target changes except churn before **any sync/refresh**. Ask handling before --main-keep-local, which reconciles into reusable `han main keep-local` pending CL. Resolve -am/-n after main sync; conflicts stop slots. Report old have/head/count. Create uses main have without syncing.
+
+--discard-local requires approved disposal. Runtime-blocked disposal follows entrypoint manual procedure; no Chef shell exceptions in Claude/Codex/Grok. Hermes uses [one-time approval](mission.md#one-time-command-approval).
+
+## Preparation and launch
+
+`slots.beforeRun[]` executes under the slot lock; unset means no action, dry-run previews only. Logs: `<stateDir>/slots/beforeRun/<name>-beforeRun.<id>.out.log`. Follow schema step/OS/runtime overlay rules:
+
+| `{launchMode}` | Timing |
 | --- | --- |
-| `new` | `run <이름> <작업...>`. 상태·ACTIVE 검사와 `--refresh` 갱신이 끝난 뒤, 에디터·CLI 실행 전에 한 번 |
-| `resume` | `run <이름> --resume`. 상태·ACTIVE·세션 검사를 통과한 뒤, 에디터·CLI 실행 전에 한 번 |
-| `prepare` | `create`·`create --resume`·`refresh`의 준비·갱신 단계가 성공해 슬롯이 `ready`가 된 직후 슬롯마다 한 번. 실행 전에 슬롯을 직접 열어도 정의가 맞도록 한다. `run --refresh`의 갱신은 뒤이은 `new` 호출이 맡아 `prepare`로 부르지 않는다 |
+| `new` | Once after run's state/ACTIVE checks and optional refresh, before editor/CLI. |
+| `resume` | Once after state/ACTIVE/session checks, before editor/CLI. |
+| `prepare` | Once per ready slot after successful create/resumed-create/refresh; run's refresh instead uses its subsequent `new`. |
 
-`run`에서 `beforeRun`이 실패하면 실행을 멈추고 기존 `ready` 상태를 유지한다.
-`create`·`refresh`에서 실패하면 슬롯은 `ready`로 남기되 그 슬롯을 `failed`로 보고하고 종료 코드 1로 끝낸다. 다른 슬롯의 진행에는 영향이 없다.
+A beforeRun failure stops run without changing ready state. For create/refresh it leaves ready but reports that slot failed/exit 1; other slots continue. `slots.runtimeArguments` is an argv string array for start/resume; runtime/OS overlays may override it. Let run expand templates/pass argv; do not compose shell commands or launch separate CLIs.
 
-## 명령
+Create flow: status → `create <name> --dry-run` → create. Interrupted creating/failed/unrecorded slots use `create --resume`. Mission flow: choose ready/no ACTIVE → `run <name> "<task>" --refresh`; approvals A/B/C and submit belong to that slot session/unit. Avoid files opened in other workspaces during planning. Overlapping later submissions require user-confirmed sync/merge.
 
-- `status [이름...]` — 슬롯별 폴더·작업 공간 존재, 열린 파일 수, `ACTIVE`(돌고 있는 미션)와 그 상태·단계,
-  마지막 동기화, `state`, 비고를 표로 보인다. 어긋난 것은 표시만 하고 고치지 않는다. 슬롯 폴더에서 현재
-  작업 공간 이름이 슬롯 것이 아니면 비고에 경고가 붙는다(환경변수·레지스트리 `P4CLIENT`가 설정 파일을 이기는 경우).
-- `create [이름...] [--jobs N] [--dry-run]` — 슬롯을 새로 만든다. 이름이 없으면 폴더가 없는 `slots.names` 전부.
-  폴더나 작업 공간이 이미 있으면 건드리지 않고 `skipped`로 알린다. 순서는 `adapter.md`의 "슬롯 준비"이고
-  `기준 CL: <번호>`가 먼저 출력된다. 같은 이름을 여러 번 줘도 한 번만 만든다. `--jobs`는 동시에 만들 슬롯 수(기본 2).
-  끝나면 `state`가 `ready`, 실패하면 `failed:<단계>`가 된다. 성공한 뒤 레지스트리 `roots`에 슬롯 폴더가 없으면 경고한다.
-- `create <이름...> --resume [--dry-run]` — 중간에 끝난 슬롯을 이어받는다. 폴더와 작업 공간이 있고 이 도구가 만든
-  슬롯으로 확인되며 `ready`가 아닌 슬롯에 대해, 작업 공간·폴더 만들기는 건너뛰고 준비 단계 전체를 다시 돌린다.
-  `slots.tsv`에 행이 없는 슬롯도 대상이다. 이름이 필요하다. `--dry-run`은 대상 여부와 돌릴 단계만 보인다.
-- `refresh <이름...> [--keep-local | --discard-local] [--main-keep-local] [--dry-run]` — 기준 CL로 다시 동기화하고
-  `slots.refresh` 단계(보통 동기화·임포트)를 돌린다. 슬롯에 `ACTIVE` 미션이 있으면 거부한다. 열린 파일이 있으면 목록을 보이고
-  거부하며 `--keep-local`로 진행한다. 열리지 않은 채 바뀐 파일(동기화가 덮어쓸 것)이 있어도 목록을 보이고
-  거부하며 `--discard-local`(버림)이나 `--keep-local`(보관)로 진행한다. 두 옵션은 같이 못 쓴다.
-  `slots.churn`(엔진이 스스로 다시 쓰는 추적 파일)은 로컬 변경 검사에서 빠지고, 검사를 통과하면 단계 실행 전에
-  `p4 sync -f <파일>#have`로 depot 내용으로 되돌린다. 그 파일이 열려 있으면 작업물이라 거부한다.
-  `--keep-local`은 열리지 않은 채 바뀐 파일(churn 제외)을 `han slot keep-local <이름>` 설명의 보관 pending CL(없으면 만들고
-  있으면 재사용)에 `reconcile -e -c`로 열고, `slots.refresh`의 `sync` 단계가 끝난 직후 `resolve -am`을 한 뒤
-  `resolve -n`으로 남은 충돌을 본다. 충돌이 남으면 멈추고 `failed:refresh:resolve`로 두며 충돌 파일을 보인다(직접 resolve한 뒤
-  `refresh --keep-local` 다시). 열린 파일은 그대로 두고 보관 CL 번호와 연 파일 수를 출력한다. 이 옵션은 `slots.refresh`에
-  `sync` 단계가 있어야 한다. 갱신이 끝나면 `ready`, 실패하면 `failed:refresh:<단계>`이고 다시 `refresh`로 복구한다.
-  슬롯을 만지기 전에 **메인 워크스페이스(`slots.mainClient`)를 head로 먼저 sync**한다(명령 하나에 한 번, `<stateDir>/slots/main.lock`).
-  head CL을 `p4 changes -m1 //<stream>/...`로 하나 정해 그 번호로 받으므로 `{baseline}`이 head가 된다. 메인이 이미 최신이면 sync는 생략하고,
-  대상 슬롯이 전부 거부 상태면 메인도 받지 않는다. 메인은 `clobber`라 열지 않고 고친 파일을 sync가 말없이 덮으므로, 그런 파일(
-  `slots.churn` 제외)이 sync 대상에 있으면 목록을 보이고 거부하며 **메인 sync도 슬롯 갱신도 하지 않는다**. 이때는 목록을 사용자에게 보여 주고
-  어떻게 처리할지 물은 뒤에만 `--main-keep-local`을 붙인다(메인의 `han main keep-local` 보관 pending CL에 `reconcile -e -c`로 열고 진행). sync 뒤
-  `resolve -am`·`resolve -n`으로 충돌이 남으면 목록을 보이고 멈추며 슬롯은 갱신하지 않는다. 성공하면 `메인 sync: <이전 have> → <head> (파일 N개)`가 출력된다.
-  `create`는 메인을 받지 않고 메인의 현재 have를 기준으로 한다.
-  `--discard-local`은 진짜 작업물을 버려도 될 때만 쓴다. 런타임 자체 권한 검사가 이 옵션을 막으면 런타임 진입점에 따라 사용자가 직접 실행하도록 안내한다.
-  Claude·Codex·Grok의 일반 셸에는 Chef 명령 예외를 등록하지 않는다. Hermes의 기존 가드 차단은 [미션의 1회 허용 절차](mission.md#막힌-명령의-1회-허용)를 따른다.
-- `run <이름> <작업...> [--refresh] [--editor] [--keep-local | --discard-local] [--main-keep-local] [--dry-run]` — 슬롯 폴더에서
-  설정된 터미널에서 선택한 런타임의 mission 스킬로 시작한다. 기본은 Windows Terminal, POSIX 대화형 foreground다. 슬롯이 `ready`이고 `ACTIVE`가 없어야
-  한다(`--resume`은 반대). `--refresh`는 먼저 `refresh`를 하고(메인 선행 sync와 `--keep-local`·`--discard-local`·`--main-keep-local`이 그쪽에 적용된다; `--main-keep-local`은 `--refresh` 없이 못 쓴다), `--editor`는
-  `slots.editor` 명령으로 그 슬롯의 엔진 에디터를 함께 연다. 작업 문자열에는 큰따옴표와 개행을 쓸 수 없다.
-- `run <이름> --resume [--editor] [--dry-run]` — 진행 중 미션을 설정된 터미널에서 이어서 연다. 슬롯 폴더에서
-  해당 런타임의 mission 스킬을 이어서 연다. 슬롯이 `ready`이고 `ACTIVE`가 **있어야** 한다(일반 `run`과 반대).
-  작업 문자열을 받지 않고, `--refresh`·`--keep-local`·`--discard-local`·`--main-keep-local`과 같이 쓰지 못한다(진행 중 미션의 열린 파일을
-  동기화로 건드리면 안 되기 때문). `--editor`는 일반 `run`과 같다.
-  기존 세션의 런타임·기록과 새 세션 인계 옵션은 현재 런타임 진입점의 계약을 따른다.
-- `remove <이름...> --yes [--discard-local]` — 작업 공간과 폴더를 지우고 `slots.tsv`에서 뺀다. 되돌릴 수 없으니
-  **사용자에게 그 자리에서 확인받은 뒤에만 `--yes`**를 붙인다. `ACTIVE`·열린 파일·shelve·pending CL이 있으면
-  목록을 보이고 거부한다. 기록되지 않은 로컬 변경(새 파일·편집·삭제)이 있어도 목록을 보이고 거부하며, 사용자가
-  버려도 된다고 한 뒤에만 `--discard-local`을 붙인다. `creating` 슬롯은 지우지 않는다(먼저 `create --resume`).
-- Grok 전용 `inject`와 리더 모드의 계약은 Grok 슬롯 진입점을 따른다.
-- 모든 명령의 `--dry-run`은 실행할 명령과 거부 사유만 출력한다(읽기 전용 VCS 조회만 한다).
+Same-slot create/refresh/remove use `<stateDir>/slots/<name>.lock`; active-lock failure means another operation, stale process locks clean automatically. Exclusive preparation steps/TSV writes also lock across processes. Whole-workspace `reconcile -n` can exceed a minute; refresh checks edits only.
 
-## 흐름
+## Dashboard
 
-새 슬롯: `status` → `create <이름> --dry-run`으로 기준 CL과 단계를 확인 → `create <이름>`. 중간에 끊겼으면 `status`에서
-`creating`·`failed:*`·`slots.tsv 에 없음`을 보고 `create <이름> --resume`.
-
-미션 돌리기: `status`로 `ready`이고 `ACTIVE`가 없는 슬롯을 고른 뒤 `run <이름> "<작업>" --refresh`.
-여러 슬롯의 미션이 같은 파일을 건드리지 않게, 각 미션의 계획 단계는 다른 작업 공간에서 열린 파일
-(`adapter.md`의 확인 명령)을 피해 배분한다. 확인 A·B·C는 슬롯 세션마다 받고, submit은 그 슬롯 세션에서 슬롯 작업 공간의
-작업 단위로 한다. 다른 슬롯과 같은 파일을 바꿨으면 먼저 submit된 쪽이 이기고, 뒤 슬롯은 동기화·병합이 필요하다(사용자 확인 대상).
-진행 중 미션을 다시 열 때는 `run <이름> --resume`(터미널 실행 명령을 손으로 조립하지 않는다 — 부모 세션
-환경변수가 넘어가 대화 기록이 안 남음).
-
-지우기: 사용자 확인 → `remove <이름> --yes`. 폴더를 에디터·터미널이 잡고 있으면 삭제가 실패하고 `state`가
-`failed:remove`가 되니, 닫고 같은 명령을 다시 한다.
-
-## 미션 대시보드
-
-현재 프로젝트와 등록된 작업 공간의 미션 상태(진행·중단·닫힘, 답 기다리는 질문, 마일스톤 진행, 마지막 활동)를 한 화면에 보는
-읽기 전용 로컬 서버다. 공유된 ask·confirm·보고와 답 이력을 열람한다. 답과 승인은 현재 미션 대화에서 받는다.
-상태·문서 원문은 요청마다 디스크를 다시 읽고 `127.0.0.1`에만 바인드한다.
-홈·미션 상세·문서 열기가 작업 공간과 미션 저장 위치 목록을 공유한다. 목록은 서버 시작 때 준비하고 등록 설정·경로 변경 시 갱신한다.
-문서를 열 때는 해당 문서의 실제 경로·공유 여부·해시를 매번 확인한다.
-
-```
-chef dashboard --runtime <런타임> [--project <메인 프로젝트 폴더>] [--port 8765] [--open]
+```text
+chef dashboard --runtime <runtime> [--project <main-project>] [--port 8765] [--open]
 ```
 
-- 계속 떠 있는 프로세스라 **백그라운드로 실행**한다. `--open`은 브라우저를 함께 연다.
-- 포트가 이미 쓰이면 한 줄 오류와 종료 코드 2로 끝난다(`--port`로 바꿈).
-- 슬롯 설정은 선택 사항이다. 현재 프로젝트와 어댑터의 메인·등록 슬롯, 개인 레지스트리 `projects.json`의
-  exact·glob roots로 작업 공간 목록을 만든다. glob은 경로 한 단계씩 확장한다. 홈을 새로고침하면 목록에 있는 저장 위치에서
-  미션을 확인하므로, 이미 등록된 작업 공간에 새 미션을 만들어도 바로 표시할 수 있다.
-  설정 손상·읽기 실패·매치 없는 등록 경로는 오류나 화면 경고로 표시한다.
-- `ACTIVE`가 없어도 `mission.md`가 있는 미션 폴더는 전부 보인다(`진행`인데 `ACTIVE` 없으면 "세션 없음" 표시).
-- 미션이 있는 작업 공간은 데스크톱에서 2열 요약 카드로 모아 본다. 진행 미션에 답변이 필요한 작업 공간을 먼저 표시하고, 각 그룹 안에서는 기존 순서를 유지한다. 목표·지금 하는 일·다음·남은 일을 짧게 표시하고 전체 내용은 펼치거나 상세에서 확인한다. 진행 중 작업은 `units.tsv`의 모든 `doing`, 남은 작업은 `done`을 뺀 전체(진행 중 포함)다. 빈 슬롯은 아래에 작게 모은다.
-- 목표는 `mission.md`의 `## 목표` 첫 줄에 작성한 짧은 요약을 한 줄로 표시한다. 범위·조건·상세는 그 아래에 보존하고 목표를 펼쳐 확인한다.
-- 다음 후보에는 선행 작업 이름·상태와 사람 확인·금지 조건을 함께 표시한다. 선행 완료만으로 착수나 승인이 확정되지는 않는다. 의존 작업을 찾지 못하거나 자료를 읽지 못하면 미확인으로 표시하고, 마일스톤이 없으면 작업 계획 미등록으로 표시한다.
-- 답변이 필요한 슬롯은 카드 상단에서 강조하고 질문 제목과 링크를 바로 표시한다. 문항 수·미답 수와 문서의 추가 승인 대기는
-  `questions/<id>.json`의 `items[].status`·`approval.status`만으로 표시한다. 답 원문·권장안·대안의 문장으로 완료를 추정하지 않는다.
-  문항이 모두 해결되고 문서의 추가 승인 대기가 없으면 미션 전체 확인 상태가 대기여도 `내 결정`에서 뺀다. 미션 전체 A·B·C 승인은 별도다.
-  정본 누락·손상·생성본 직접 수정·등록과 표시 불일치는 미답·완료로 추정하지 않고 `기록 확인 필요`로 따로 표시한다.
-  중단·닫힘 상태에서 정형 질문을 발행한 흔적이 없는 이전 Markdown은 미션 상세의 `이전 형식의 질문 원문`에서 읽을 수 있다. 기존 정형 기록의 손상·누락은 계속 확인 대상으로 표시한다.
-  코디네이터가 `question check`로 확인하고 정본·생성본을 복구한다. 문서 링크와 열람 화면은 용도·제목을 먼저 표시하고 파일명은 보조 정보로 둔다.
-- 업무 자료 갱신 시각과 세션 마지막 활동은 구분한다. 세션은 세션 없음 → 하위 작업 중 → 입력 기다림 → 작업 중(10분 안 활동) → 조용함으로 표시하며 대화 기록 끝부분으로 판정한다. 세션 활동은 업무 진행의 근거가 아니다.
-- 상세 상단에는 현재·남은 작업 전체를 표시하고 완료 작업·원문·상태 표·세션 기록은 접어 둔다. 공유된 보고의 `## 지금`은 날짜를 붙인 최근 보고로만 표시한다. 중단·닫힘 미션은 당시 기록이다.
-- 같은 슬롯의 다른 진행 미션도 링크로 표시한다. CLI 상태가 정본이며 대시보드는 디스크 상태를 읽는 요약 화면이다.
-- 파일 링크(`/view`·raw)는 발견된 작업 공간과 명시된 `stateDir` 아래만 열고 밖은 403이다. 등록 roots의 부모 폴더 전체를 허용하지 않는다.
-- 미션 루트의 `confirm-*.md`·`ask-*.md`와 대응하는 `details/<같은 파일명>.md`는 공유 등록 없이 자동 표시한다.
-  `question publish`로 발행하고 `question answer`로 답을 기록한다. 생성 문서와 정본은 직접 고치지 않으며, 발행·답 기록 뒤와 공유 전에 `question check`를 실행한다.
-  공유 해제 뒤에도 질문과 상세를 열 수 있다. 기존 Markdown 질문은 원문·답·승인 범위를 보존해 명시적으로 전환한다.
-  자동 표시는 작성·독립 검토 완료나 승인을 뜻하지 않는다.
-  `report.md`와 그 밖의 자료는 검토 후 `document share`에 각 경로를 명시 등록하고 `document list`로 확인한다.
-  명시적으로 공유한 자료는 수정 뒤 재검토·재공유하며, 질문 이외의 링크·하위 파일은 자동 공유하지 않는다.
-  `mission.md`·상태 TSV는 진행 상태로 계속 표시한다.
-- 기존 문서의 사용자 입력과 답 이력은 보존한다. 답·승인은 현재 미션 대화에서 받고 코디네이터가 CLI로 기록한다. 대시보드가 답을 저장·전달하거나 중단된 세션을 자동 재개하지 않는다.
-- 질문 정본·답 기록 계약은 미션 스킬의 `<plugin-root>/skills/mission/references/question-records.md`를 따른다. 실행 중인 이전 세션은 새 지침을 다시 읽는다.
+Run this persistent read-only server in background; `--open` opens a browser. Verify HTTP response. Bind only `127.0.0.1`; occupied port exits 2 (choose `--port`). It reads disk each request; chat remains the answer/approval channel. It neither transmits answers nor resumes sessions.
 
-## 알아 둘 것
+Slots optional; discover current/main/declared slots and registry exact/glob roots level-by-level, refresh on config/path changes, flag broken/unreadable/unmatched registrations. Show all mission folders, including running without ACTIVE as sessionless. Opening rechecks actual path/sharing/hash; /view/raw restricts discovered workspaces/explicit stateDir, never root parents (403 outside).
 
-- 같은 슬롯에 대한 `create`·`refresh`·`remove`는 동시에 못 돈다(`<stateDir>/slots/<이름>.lock`). 잠금이 사용 중이라는
-  실패가 나오면 그 슬롯에서 다른 작업이 도는 중이다. 죽은 프로세스가 남긴 잠금은 알아서 정리된다. 임포트 같은
-  `exclusive` 단계와 `slots.tsv` 쓰기도 프로세스 간 잠금을 쓰므로 여러 세션이 동시에 `create`해도 된다.
-- 런타임별 설정·개인 지침·메모리·MCP 준비와 폴더·훅 신뢰는 해당 진입점 및 어댑터의 준비 단계를 따른다. 전역 설정은 임의로 바꾸지 않는다.
-- 기록 안 된 로컬 변경 확인(`reconcile -n`)은 슬롯 전체를 훑어 1분 넘게 걸릴 수 있다(`refresh`는 편집 확인만이라 더 짧다).
-# Hermes 실행 경로
+Decision-prioritized cards preserve group order (desktop two columns/empty slots below). Show first goal line (`## 목표`), all doing/non-done work with expandable details; next candidates show dependencies/approvals/prohibitions, never automatic authorization. Unknown dependencies/absent plans remain unknown. Status/counts use only canonical items[].status/approval.status; resolved items leave decision list independently of mission A/B/C. Corrupt/missing/mismatched records need question check/repair, never inferred completion. Legacy stopped/closed Markdown without structured history stays readable; structured corruption stays flagged.
 
-Hermes는 [전용 진입점](../../hermes/skills/slots/SKILL.md)의 `chef_slot`으로 현재 작업을 연결한다. 위 `run`의 CLI·터미널 동작은 Claude·Codex·Grok에 적용된다. Hermes의 슬롯 준비·갱신·제거 보호 조건은 동일하다.
+Session activity is separate from document progress: sessionless → subtask → input wait → active within ten minutes → quiet. Details prioritize current/remaining work, collapse history/tables, date reports and mark stopped/closed history; link other active missions. CLI is authority.
 
-`slots.terminal`은 `auto`·`foreground`·`wt`·`macos-terminal`·`gnome-terminal`·`konsole`·`tmux` 중 하나다. GUI 없는 작업에는 tmux를 명시한다. 기본 foreground는 TTY가 필요하고 대기열 자동 실행에는 사용하지 않는다. 실제 미션 진입은 세션·ACTIVE 기록으로 확인하며, 터미널 프로세스 실행 성공만으로 미션 시작·완료를 보고하지 않는다.
+Root ask/confirm/matching details display automatically even after hide, proving no review/approval. Follow [question-records.md](../../skills/mission/references/question-records.md): CLI-only publish/answer, checks afterward/before sharing, explicit legacy migration preserving source/answers/scope. Review/register other documents/assets via document share/list; re-review/re-share edits, never auto-share linked children. State telemetry stays visible. Preserve input/history; purpose/title before filenames. Older sessions reread contract.
+
+## Hermes
+
+Use native `chef_slot` from the [Hermes entrypoint](../../hermes/skills/slots/SKILL.md); protection for preparation/refresh/removal is unchanged. Terminal run behavior above applies to Claude/Codex/Grok. `slots.terminal`: `auto|foreground|wt|macos-terminal|gnome-terminal|konsole|tmux`; explicitly select tmux for headless work. Foreground requires TTY and cannot run queued automation. Confirm actual entry from session/ACTIVE records, never terminal-process success alone.

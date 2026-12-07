@@ -1,17 +1,11 @@
-# <작업 이름>: <현재 결과>
+# <Task outcome>
 
-<!-- doc-id=report revision=<rN> checked=<YYYY-MM-DD> -->
+## Current result
 
-## 지금
+<What changed and the verification that supports it.>
 
-<첫 문장에 현재 결과를 쓴다. 판단을 바꾸는 한계가 있으면 한 줄로 덧붙인다.>
+## Next step
 
-## 남은 확인
+<Remaining check, owner, and any approval needed.>
 
-<현재 판단을 바꾸는 미확인 사항만 쓴다. 다른 확인 문서에서 묻는 선택은 현재 영향과 확인 위치만 알린다. 이미 쓴 검증 결과·조건·경위는 반복하지 않는다.>
-
-## 다음 일
-
-<누가 무엇을 하면 되는지. 공유 명세 인계가 있으면 반영 상태와 남은 일을 여기에 쓴다.>
-
-[작업 내역과 검증 근거](details/report.md)
+[Technical evidence](details/report.md)

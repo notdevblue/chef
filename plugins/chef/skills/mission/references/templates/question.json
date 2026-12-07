@@ -2,23 +2,23 @@
   "schema": 2,
   "id": "ask-1",
   "revision": 1,
-  "title": "이번 작업의 진행 방향을 정할까요?",
-  "intro": "지금 답할 선행 결정과 목적을 첫 문장에 적습니다.",
+  "title": "What should we do next?",
+  "intro": "State the first decision and why it matters.",
   "items": [
     {
       "id": "1",
-      "title": "어느 방향으로 진행할까요?",
-      "body": "이번 선택에 필요한 맥락이 있으면 한 줄로 적습니다.",
+      "title": "Which approach should we take?",
+      "body": "Add context only if it affects the choice.",
       "options": [
         {
           "id": "recommended",
-          "label": "권장: 선택 이름",
-          "description": "선택 이유와 달라지는 점."
+          "label": "Recommended option",
+          "description": "Reason and effect."
         },
         {
           "id": "alternative",
-          "label": "대안: 선택 이름",
-          "impact": "이 선택에서 달라지는 점."
+          "label": "Alternative option",
+          "impact": "What changes with this option."
         }
       ],
       "status": "pending",
@@ -35,12 +35,12 @@
     {
       "id": "scope",
       "type": "list",
-      "title": "승인 범위",
+      "title": "Approval scope",
       "items": [
         {
           "id": "target",
-          "label": "적용 대상",
-          "text": "이번에 승인할 대상을 항목별로 작성합니다."
+          "label": "Applies to",
+          "text": "Name what this approval covers."
         }
       ]
     }

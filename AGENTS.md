@@ -1,42 +1,20 @@
-# 저장소 작업 지침
+# Working on Chef
 
-개발·설치·업데이트의 기준 저장소는 `https://github.com/notdevblue/chef`다. 다른 저장소의 과거 이력을 이 저장소로 가져오지 않는다.
+Use `https://github.com/notdevblue/chef` for development and releases. Do not import history from another repository.
 
-## 공개 저장소 경계
+## Public repository
 
-이 저장소는 공개 배포하는 범용 플러그인이다. 회사·고객·비공개 프로젝트 관련 자료는 코드, 문서, 예시, 테스트 데이터, 첨부 파일, 커밋 메시지, PR·이슈 본문에 두지 않는다.
+Use fictional examples built from scratch. Never publish company, customer, or private project material, even renamed or summarized. This includes instructions and feedback, tools and paths, requirements, schemas, logs, transcripts, credentials, and derived examples. The boundary also applies to commit messages, PRs, issues, and attachments.
 
-- 내부 프로젝트명, 실제 업무 요구사항·기능·오류·스키마, 사내 도구명·주소, 실제 작업 경로·호스트·봇 배치, 계정·인증정보와 원본 로그·대화 기록을 포함하지 않는다.
-- 회사 관련 지침은 절대 넣지 않는다. 업무용 프로젝트의 `AGENTS.md`·`CLAUDE.md`·규칙·가이드·어댑터를 복사하거나 요약·익명화해 공통 규칙, 스킬, 에이전트 지침, 예시로 옮기지 않는다. 회사 관련 피드백도 플러그인 반영 후보에서 제외한다.
-- 예시는 처음부터 가상의 이름과 데이터로 만든다. 실제 자료의 이름만 바꾸거나 일부를 가린 사본은 넣지 않는다.
-- 프로젝트별 값과 실행 절차는 저장소 밖의 개인 어댑터 또는 Git에서 제외된 `adapters/<이름>/`·`local.json`·`projects.json`에 둔다. 제외된 파일을 강제로 추가하지 않는다.
-- 공통 코드에는 개인 환경을 기본값으로 넣지 않는다. 기존 어댑터와 슬롯 설정을 읽고, 필요한 값이 없으면 설정을 요청한다.
-- 변경 반영 전에 대상 diff와 관련 문서·예시·테스트 데이터·커밋 메시지·PR·이슈 본문을 검토해 회사·고객·비공개 프로젝트 자료나 지침이 없는지 반드시 확인한다. 복사·요약·익명화한 내용도 제외하며, 판정이 불분명하면 반영을 멈추고 사용자에게 확인한다.
-- 커밋 전에 추적 파일과 staged diff를 확인한다. 공개 전에는 원격 브랜치·태그의 이력과 PR·이슈·첨부까지 확인하며, 삭제한 파일의 과거 내용이 남으면 공개를 완료로 보고하지 않는다.
-- 정리 전 백업과 점검 중 수집한 원본 자료는 이 저장소 밖에 비공개로 보관한다. 이전 이력을 다시 병합하거나 push해 자료를 복원하지 않는다.
+Keep local project values and procedures in an external registry or ignored adapters and `local.json`/`projects.json`. Never force-add them or use personal configuration as a shared default. Before publishing, review tracked files and the staged diff, remote branches and tags, and affected PRs, issues, and attachments. Keep audit material and backups private and outside the checkout. Stop and ask if material is unclear. Do not restore removed material through old history.
 
-## 세 런타임 동시 반영
+## Release checklist
 
-공통 미션·역할·가드 계약을 바꾸면 Claude·Codex·Grok 세 런타임에 함께 반영한다. 공통 계약에 필요한 역할·기능이 없으면 대응 기능을 만들고, 모델·설정이 결정 사항이면 사용자에게 묻는다. sandbox·native 역할 등록·Advisor처럼 런타임 자체 기능에 의존하는 설정은 해당 런타임에만 적용하고, 적용 범위와 다른 런타임의 동작을 문서에 명시한다.
+1. Apply shared mission, role, and guard changes across Claude, Codex, and Grok. Keep host-specific behavior at its runtime boundary and document it. Check Hermes when it consumes the same contract.
+2. Verify using [development checks](docs/development.md#tests). Review the branch, remote, and staged diff. Commit only this task. For bundled changes, bump the aligned plugin and marketplace versions. Leave versions alone if the payload is unchanged.
+3. Push without force and verify the remote SHA. Update Claude, Codex, and Grok using the [release commands](docs/install.md#updates). Compare selected install paths, versions, and artifacts to the pushed tree. Skip reinstall only if the payload and all installs already match.
+4. If user-level Codex Chef roles exist, copy all shipped Chef TOMLs from the pushed revision to `${CODEX_HOME:-~/.codex}/agents` and diff them. Preserve unrelated files and report obsolete Chef roles without deleting them. Do not create a registration where none exists.
+5. In `grok inspect`, verify the selected native marketplace path, eight skills, one hook, and six shipped role names and paths. Neither `chef-watch` nor `chef-handoff` should load. Follow the [migration steps](docs/install.md#grok-registration) if an old link wins. Compare the selected manifest, skills, and invoked shared scripts with the pushed revision.
+6. For dashboard changes, restart the target process and confirm an HTTP response. Tell users which open sessions need a restart, including Grok. Report SHA, push, installed versions, Grok path, checks, and any unfinished step.
 
-## 완료 절차
-
-이 플러그인 저장소의 수정 작업은 **공개 반영 전 점검 → 검증 → 커밋 → push → Claude·Codex·Grok 플러그인 업데이트 → 반영 확인**까지 기본으로 수행한다. 별도 push·업데이트 요청을 기다리지 않는다. 사용자가 보류하거나 범위를 제한하면 그 지시를 따른다.
-
-- 현재 브랜치와 설정된 원격을 확인하고 이번 작업의 변경만 커밋한다. 다른 작업의 미커밋 변경을 포함하거나 되돌리지 않는다.
-- 검증은 `README.md`의 관련 절차를 따른다. 변경 없는 입력의 유효한 검증 결과는 재사용한다.
-- 플러그인 배포 내용이 바뀌면 해당 버전을 올리고 Claude의 plugin·marketplace 버전을 맞춘다. 공통 코드 변경이면 양쪽 버전을 올린다. 저장소 지침처럼 배포 내용이 그대로인 변경에는 불필요하게 버전을 올리지 않는다.
-- 커밋을 push하고 원격 브랜치의 SHA가 일치하는지 확인한다. force push는 하지 않는다.
-- Claude는 `claude plugin marketplace update chef`와 `claude plugin update chef@chef`를 실행한다.
-- Codex는 `codex plugin marketplace upgrade chef-codex` 뒤 `codex plugin add chef@chef-codex`로 설치본을 갱신한다. add만 실행하면 기존 마켓플레이스의 구버전을 다시 설치할 수 있다.
-- Grok은 `grok plugin marketplace update chef`와 `grok plugin update chef`를 실행한다. 마켓플레이스가 없으면 `grok plugin marketplace add https://github.com/notdevblue/chef.git`로 등록하고 처음에는 `grok plugin install chef@chef --trust`를 실행한다. 기존 링크가 남아 있으면 [Grok 전환 절차](docs/install.md#grok-등록)를 따른다.
-- Codex 역할 등록이 하나라도 있으면(`$CODEX_HOME/agents`, 없으면 `~/.codex/agents/`) 이번 push 체크아웃의 `plugins/chef/codex/agents/`에 있는 chef 역할 toml 전부(새로 생긴 역할 포함)를 같게 복사하고 `diff`로 차이가 없는지 확인한다. 등록이 없으면 만들지 않는다. 그 폴더의 다른 사용자 파일은 건드리지 않고, 플러그인에 없는 `chef-` 역할 파일(옛 이름 `chef-developer-*.toml` 포함)은 지우지 않고 알린다.
-- `grok inspect`에서 native `chef`가 마켓플레이스 설치본을 선택하고 스킬 8개·훅 1개와 native 역할 6개(`chef:researcher`, `chef:dev-small`, `chef:dev-medium`, `chef:verifier`, `chef:code-reviewer`, `chef:reviewer-small`)를 읽는지 확인한다. 역할은 실제 `agents` 이름과 원본 경로로 확인한다. `chef-watch`·`chef-handoff`가 없어야 한다. 기존 링크가 마켓플레이스 설치본보다 우선하므로 선택 경로를 확인한다.
-- 선택된 native 경로의 manifest·스킬 파일과 그 파일이 부르는 공유 스크립트를 push한 커밋과 대조한다. 다른 작업의 미커밋 변경이 그 파일에 있으면 반영으로 치지 않는다.
-- 설치 버전과 캐시 파일을 실제 push한 커밋의 배포 내용과 대조한다. 다른 작업의 미커밋 변경이 있으면 커밋된 배포본을 기준으로 업데이트하며, 작성 중인 내용을 함께 설치하지 않는다.
-- 배포 내용이 그대로이고 세 런타임의 설치본이 배포 내용과 일치하면 재설치를 생략한다.
-- 대시보드 변경이면 대상 프로세스를 확인해 다시 시작하고 실제 HTTP 응답까지 확인한다. 실행 중인 Grok 세션은 스킬과 저장소 지침을 다시 읽지 않으므로 재시작을 알린다. 다른 실행 중 세션의 지침 재로드·재시작이 필요하면 알린다.
-- push·업데이트·반영 확인이 실패하면 실패 지점과 남은 작업을 보고한다. 확인하지 못한 단계를 완료로 표시하지 않는다.
-- 완료 보고에는 커밋 SHA, push 결과, 설치 버전, Grok 경로 확인, 검증 결과를 짧게 적는다.
-
-이 규칙은 이 저장소에만 적용한다. 다른 프로젝트의 제출·배포나 Perforce submit 권한을 추가하지 않는다.
+Run this checklist by default unless the user narrows or defers the work. It authorizes nothing in other projects, including Perforce submit.

@@ -2,25 +2,25 @@
   "schema": 2,
   "id": "ask-palette",
   "revision": 1,
-  "title": "어떤 팔레트를 사용할까요?",
-  "intro": "가상의 표시 도구에서 사용할 팔레트를 고릅니다.",
+  "title": "Which palette should we use?",
+  "intro": "Choose a palette for the sample display.",
   "items": [
     {
       "id": "color",
-      "title": "팔레트 선택",
-      "body": "각 선택의 표시 효과를 비교해 주세요.",
+      "title": "Palette choice",
+      "body": "Compare how the choices look.",
       "options": [
         {
           "id": "blue",
-          "label": "권장: 파란색",
-          "description": "차가운 색조",
-          "impact": "차분한 표시"
+          "label": "Recommended: Blue",
+          "description": "Cool tones",
+          "impact": "Quiet emphasis"
         },
         {
           "id": "amber",
-          "label": "대안: 호박색",
-          "description": "따뜻한 색조",
-          "impact": "강조 표시"
+          "label": "Alternative: Amber",
+          "description": "Warm tones",
+          "impact": "Strong emphasis"
         }
       ],
       "status": "pending",
@@ -32,49 +32,49 @@
     {
       "id": "scope",
       "type": "list",
-      "title": "적용 범위",
+      "title": "Scope",
       "items": [
         {
           "id": "palette",
-          "label": "팔레트",
-          "text": "가상 표시 도구의 색조에 적용합니다."
+          "label": "Palette",
+          "text": "Applies only to the sample display."
         }
       ]
     },
     {
       "id": "palette",
       "type": "fields",
-      "title": "팔레트 필드",
+      "title": "Palette fields",
       "fields": [
         {
           "name": "Id",
           "type": "string",
           "key": "primary",
-          "description": "팔레트 식별자"
+          "description": "Palette ID"
         },
         {
           "name": "Label",
           "type": "string",
-          "description": "표시 이름"
+          "description": "Display name"
         }
       ]
     },
     {
       "id": "preview",
       "type": "table",
-      "title": "표시 예",
+      "title": "Preview",
       "columns": [
-        "팔레트",
-        "표시"
+        "Palette",
+        "Appearance"
       ],
       "rows": [
         [
           "Blue",
-          "차분함"
+          "Quiet"
         ],
         [
           "Amber",
-          "강조"
+          "Emphasis"
         ]
       ]
     }

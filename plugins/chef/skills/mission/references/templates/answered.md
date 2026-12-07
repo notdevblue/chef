@@ -1,23 +1,3 @@
-이 양식은 완료 문항의 현재 선택과 유효 조건을 보여 준다. JSON 정본의 id·답·상태·승인 범위를 유지하고, 답변된 문항의 `selected`는 선택된 옵션 id를 가리킨다. 상태 머리글·전체 이력 링크는 생성 문서에 맡기며 완료 답을 재출력하지 않는다. 새 현재 명세는 정형 blocks에 두고 다른 절에서 명확하면 별도 요약은 만들지 않는다.
+# <Decided outcome>
 
----
-
-# <이미 답한 결정의 이름>
-
-<!-- doc-id=<기존 id> revision=<기존 개정> checked=<기존 확인일> -->
-
-<현재 유효한 결정과 적용 대상을 짧게 쓴다. 조건·제외 범위는 해당 절에 한 번만 쓴다.>
-
-처리됨
-
-## 현재 명세
-
-<유효한 설계 표·요청·응답 한 벌을 정형 blocks에 둔다. 다른 문서가 참조하는 절·케이스 번호를 유지한다. 상세에는 같은 표·계약을 복제하지 않는다.>
-
-[현재 명세와 승인 근거](details/<같은 파일명>.md)
-
-## 현재 결과
-
-<정형 선택 결과는 CLI가 한 줄씩 표시한다. 자유답의 현재 유효 조건은 필요한 경우 본문에 한 줄로 쓴다.>
-
-<원래 질문 정의·선택지·답 원문·날짜·대상 개정·승인 범위는 이력에 보존한다. 이 선택이 현재 명세나 승인 범위 절에 명확하면 현재 결과 절은 생략한다.>
+State the effective choice and where it applies. Keep the latest conditions in the structured source. Preserve IDs, selection, answer, and approval history. Link current detail and generated history without repeating old replies.

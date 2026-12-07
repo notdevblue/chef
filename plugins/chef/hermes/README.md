@@ -1,141 +1,46 @@
 # Hermes on macOS and Linux
 
-Chef runs inside the existing Hermes task with the native local terminal backend.
-No desktop session, terminal window, AppleScript or tmux is needed. Remote,
-container and SSH terminal backends are rejected because their paths do not
-identify the host workspace. Windows Hermes is not part of this integration;
-the existing Claude, Codex and Grok integrations remain available.
+Chef runs in the current Hermes task using the native local terminal backend. Remote/container/SSH backends cannot identify the host workspace and are rejected. Windows Hermes is unsupported.
 
 ## Installation
 
-Use Hermes with the native directory-plugin API (`plugin.yaml`, `register(ctx)`),
-`pre_tool_call` blocking hooks, `tool_request` middleware, and namespaced plugin
-skills. The integration was checked against Hermes v0.18.2. Older builds without
-these APIs must be upgraded; a skill-only installation does not apply the guards.
+Requires Python 3.11+, project tools/permissions, an adapter and Hermes directory-plugin APIs: plugin.yaml/register(ctx), blocking pre_tool_call, tool_request middleware and namespaced skills. Checked against v0.18.2; upgrade older builds. Skill-only or plugin-disabled/safe-mode sessions lack guards.
 
-Link `<checkout>/plugins/chef/hermes` to `$HERMES_HOME/plugins/chef` (the default
-home is `~/.hermes`). Inspect any existing target before changing it. In the
-Hermes config, add `chef` to `plugins.enabled`, preserving the other entries.
-Restart the CLI or gateway process after changing the installation. Do not
-enable project plugins or tool overrides for this integration.
+Inspect the target, then link `<checkout>/plugins/chef/hermes` to `$HERMES_HOME/plugins/chef` (default ~/.hermes). Add chef to plugins.enabled while preserving other entries; restart CLI/gateway. Keep the checkout available. Do not enable project plugins/tool overrides. Restricted toolset lists must explicitly allow chef on the intended surface.
 
-If the CLI or gateway uses a restricted toolset list, include the `chef` toolset
-for the intended surface. Registration does not override a disabled toolset.
-Plugin-disabled/safe-mode sessions are not guarded Chef sessions.
+Native tools: chef_slot, chef_mission, chef_worker_status, chef_delegate, request middleware and mission hooks; hosts with public child lifecycle APIs also receive chef_research_read and lifecycle hooks. Load namespaced skills with skill_view: chef:mission, chef:slots, chef:adapter-init, chef:doctor, chef:distill.
 
-The native plugin registers `chef_slot`, `chef_mission`, `chef_worker_status`, `chef_delegate`,
-request middleware and mission hooks. Hermes builds with the public subagent
-lifecycle API also get `chef_research_read` and the child lifecycle hooks. Its five
-skills are `chef:mission`, `chef:slots`, `chef:adapter-init`, `chef:doctor`,
-`chef:distill`. Namespaced skills are loaded with `skill_view`, not a flat skill
-directory. Keep the checkout available for the lifetime of the running process.
-
-Python 3.11+, local filesystem permissions, project tools and a project adapter
-are required. Use `.hermes/orchestrator/adapter.json`, or the explicit
-`HAN_ADAPTERS_DIR` registry. Hermes-specific overrides go in `runtimes.hermes`;
-machine-specific paths and commands belong in excluded `local.json`. The Hermes
-home registry fallback is `chef/adapters` under the active request profile's
-home. In a standalone CLI process it is under `$HERMES_HOME`.
-
-The native context supplies the absolute `Chef CLI Python executable` from the
-running Hermes process, including before a project adapter or slot is selected.
-Use that interpreter for Chef commands. A terminal's `python3` may resolve to an
-older system Python even when Hermes itself uses a supported virtual environment.
+Use .hermes/orchestrator/adapter.json or HAN_ADAPTERS_DIR; overrides go in runtimes.hermes, machine values in excluded local.json. The profile-home registry fallback is chef/adapters (standalone: HERMES_HOME). Use the native context's absolute `Chef CLI Python executable`, even before adapter/slot selection; terminal python3 may be older.
 
 ## Current-session work
 
-1. Load `skill_view(name="chef:mission")` and its linked shared procedure.
-2. Prepare the configured slot with the existing `skills/slots/scripts/slots.py`
-   entry point and `--runtime hermes`. The command supports `create`, `refresh`
-   and `status`; Hermes `run` directs the caller to the native tool instead of
-   opening a terminal.
-3. Call `chef_slot(project="/absolute/project", name="slot1")`. `dry_run=true`
-   only inspects; normal entry checks readiness/ownership and executes configured
-   `beforeRun` under the slot lock. It binds the trusted task's working directory.
-   It does not open ACTIVE or approve a plan.
-   The selected slot must also resolve its own adapter through a local file or
-   registry roots, with the same stateDir. Entry is rejected if its guards would
-   have no project context.
-4. Call `chef_worker_status` before opening the mission. Follow the configured
-   mission-entry checks and call `chef_mission(action="open", mission="<id>")`. For external slots,
-   the handler acquires the reservation before initialization or workspace commands.
-   Every tool invocation uses explicit task context.
-5. For the same persisted Hermes session, call `chef_slot(..., resume=true)`
-   after restart. Another live session cannot take over ACTIVE through this tool.
-   Follow the existing inspected recovery procedure for an actual ownership change.
+1. Load `skill_view(name="chef:mission")` and its shared procedure.
+2. Prepare via existing skills/slots/scripts/slots.py --runtime hermes create/refresh/status. Use native tools instead of run/terminal launch.
+3. `chef_slot(project="/absolute/project", name="slot1")` checks readiness/ownership, runs beforeRun under lock and binds trusted task cwd. dry_run only inspects. It opens neither ACTIVE nor approval. The slot must independently resolve an adapter with the same stateDir.
+4. Check chef_worker_status and mission-entry requirements, then `chef_mission(action="open", mission="<id>")`. External reservations are acquired before initialization/workspace commands. Every tool call uses explicit task context.
+5. After restart, reselect with resume=true for the same persisted session. Bindings are process-local; another live session cannot take ACTIVE through this tool. Ownership changes require inspected recovery.
 
-Slot bindings are process-local. Re-select a slot after restarting Hermes.
-Do not release ACTIVE just because a chat turn ended. Native questions and
-approval transport remain Hermes/gateway responsibilities; Chef never treats
-silence, expiry, reconnects or worker output as user approval. This plugin does
-not post messages or change Slack/channel routing.
+Do not release ACTIVE at chat-turn end. Hermes/gateway carries questions/approvals; silence, expiry, reconnects and worker output never approve. Chef does not post messages or change channel routing.
 
-## Externally managed workspaces
+## External workspaces
 
-For native Hermes, a registry adapter can declare `runtimes.hermes.externalSlots` instead of managed
-`slots`. Register the manager and each workspace as exact roots of the same adapter. In its local
-overlay set `externalSlots.root` to the allowed parent directory, `provider` to an absolute executable
-argv, and `workspaces` to a map from existing Chef slot names to `{path, data?}`. `path` is the existing
-workspace's absolute directory. Optional `data` is an object passed to the provider. The workspace
-must be inside `root`. Names follow the standard Chef slot rules and apply independently of the directory name.
-Optional `protectedCommands` are case-insensitive regular expressions for provider operations that
-the Hermes coordinator and its workers cannot run as shell commands, including through one-time overrides.
-Optional `readOnlyCommands` in the local external-slot settings lists exact argv for trusted, read-only
-terminal commands after a successful close, such as `[["/opt/example/bin/workspaces", "status"]]`.
-Use an absolute executable and explicitly list the arguments. Supply a single foreground command
-and the absolute path of the released slot or its manager in `terminal`'s `workdir`. Use literal POSIX
-shell quoting as emitted by Python's `shlex.join`. Chef checks ACTIVE, reservation journals, protected
-commands and adapter deny rules. A read in the released slot also checks availability with the provider.
+Registry adapters may use runtimes.hermes.externalSlots instead of managed slots. Register manager and workspaces as exact roots of the same adapter. Local settings specify absolute root, provider executable argv, and workspaces mapping standard slot names to {path,data?}; existing absolute workspace paths must stay inside root. Optional data is an object. Managed create/refresh/remove are unavailable.
 
-The provider runs from the manager with a schema-1 JSON request on stdin. Common fields are `action`,
-`project`, `workspace`, `name`, `stateDir`, `data` and `clean`. Actions are `status` (inventory and
-availability), `acquire` (new reservation), `check` (current reservation) and `release` (release the
-same reservation). `acquire`, `check` and `release` also receive `who` and `key`. The provider must
-verify its workspace identity and enforce the requested clean state. It returns only `{"ok":true}`
-with exit 0 for success. The `status` action confirms that the slot is unreserved even when
-`clean=false`. Acquisition must be exclusive, and any release must be atomic with the
-ownership check. Providers should avoid logging identities or returning them in responses.
+protectedCommands are case-insensitive provider-operation regexes blocked for coordinator/workers, including one-time overrides. readOnlyCommands is an exact argv allowlist after successful close, e.g. [["/opt/example/bin/workspaces","status"]]. Use an absolute executable, literal arguments, a single foreground command with shlex.join POSIX quoting, and released-slot/manager absolute terminal workdir. Chef checks ACTIVE, journals, protected commands and adapter deny rules; released-slot reads also ask the provider about availability.
 
-`chef_slot` checks availability and binds the task cwd. The native mission guard acquires the
-reservation in the `chef_mission(action="open", mission="<id>")` handler, using the gateway's originating message ID and Hermes
-session. The `chef_mission(action="close", mission="<id>")` handler returns the original reservation after worker completion, detaches that
-session's tasks from the released slot and restores their prior working directories.
-`chef_slot(..., dry_run=true)` reports `reservation: "UNLOCKED"` when the provider confirms availability.
-Guard state is
-kept outside the workspace in the Hermes profile. Existing reservations in the gateway home keep
-their journal and lock until release. If both homes have a journal for the workspace, inspect both
-before continuing. Unconfirmed transitions require operator recovery.
-The coordinator and delegated workers check reservation ownership before tool use. This is a
-cooperative reservation. The provider's own workspace rules still apply to tools used outside Chef.
-Managed create, refresh and remove are unavailable for external workspaces.
+Provider requests are schema-1 JSON on stdin: action, project, workspace, name, stateDir, data, clean; acquire/check/release also receive who/key. Actions: status (unreserved even if clean=false), exclusive acquire, ownership check, atomic ownership-checked release. Verify workspace identity/clean state; success is only {"ok":true} plus exit 0. Avoid identity logs/responses.
+
+chef_slot checks availability/binds cwd; dry_run reports reservation:"UNLOCKED" after success. Mission open acquires with gateway originating-message ID and Hermes session; close waits for workers, returns the original reservation, detaches session tasks and restores prior cwd. Guard journals live outside the workspace in the profile; existing gateway-home journals persist until release. Inspect both if both exist; uncertain transitions require operator recovery. Coordinator/workers check ownership before tools, but reservation is cooperative: provider rules still govern non-Chef tools.
 
 ## Role workers
 
-Call `chef_delegate` to dispatch a role worker after the owned mission is initialized.
-`chef_worker_status` reports the backend configured for the current workspace and the
-roles it can dispatch under `agents.allow`. The selected backend and role limits are
-checked before dispatch. No backend is silently substituted.
+After initializing the owned mission, use chef_delegate. chef_worker_status reports the selected backend and roles permitted by agents.allow; readiness/limits are checked without silent fallback. All built-ins support researcher, dev-small, dev-medium, verifier, code-reviewer, reviewer-small.
 
-An optional task-scoped request may include `unit`, `files` and `taskKind`. When the
-adapter has `taskContracts`, `unit` must identify a registered trusted unit with an
-approved exact file scope. Supplied `files` must be an exact subset of that scope;
-omitting them selects the approved unit scope. An unknown or ambiguous unit fails
-closed. This contract-aware path is currently supported only by the native Hermes
-backend. A request that needs it and selects another backend reports that backend as
-unsupported before dispatch. The legacy routing path remains for requests with no
-task-scoping fields when the adapter has no `taskContracts`; task-scoping fields
-without that contract are rejected.
+Optional unit/files/taskKind scopes require adapter taskContracts: unit must uniquely identify an approved trusted unit, and files must be an exact subset (omission selects the full approved scope). Only native Hermes supports this path; other backends fail before dispatch. Without taskContracts, only requests without scoping fields use legacy routing.
 
 ### Hermes profile backend
 
-`hermes` is the default backend and supports researcher, dev-small, dev-medium,
-verifier, code-reviewer and reviewer-small. It uses the active Hermes profile's
-model routing and credentials. You can explicitly set a model or provider for an
-individual role in the adapter or its `local.json` overlay:
-
-Set leaf delegation in the Hermes profile so role workers cannot spawn more
-workers. Disable inherited MCP toolsets so the child receives only its assigned
-Chef tools:
+Default backend hermes uses the active profile's model routing/auth. Optional workers.hermesRoles maps roles to {model,provider} routing preferences, never credentials. Requires installed lifecycle support; child tools use assigned native jobs/guards. Disable inherited MCP tools and nested delegation:
 
 ```yaml
 delegation:
@@ -143,223 +48,48 @@ delegation:
   max_spawn_depth: 1
 ```
 
-If the profile restricts enabled toolsets, allow `chef` for the parent session and
-`chef-worker-read`, `chef-worker-write` and `chef-worker-shell` for worker roles.
-Chef grants children only the role's required subset. `orchestrator_enabled: false`
-can be used instead of `max_spawn_depth: 1` to prevent nested delegation.
+orchestrator_enabled:false can replace max_spawn_depth. Restricted profiles must allow chef for parents and chef-worker-read, chef-worker-write, chef-worker-shell for children; Chef grants only each role's subset.
 
-```json
-{
-  "runtimes": {
-    "hermes": {
-      "workers": {
-        "backend": "hermes",
-        "hermesRoles": {
-          "researcher": {"model": "demo-research", "provider": "sample-cloud"}
-        }
-      }
-    }
-  }
-}
-```
+Configure under runtimes.hermes.workers, e.g. {"backend":"hermes","hermesRoles":{"researcher":{"model":"demo-research","provider":"sample-cloud"}}}.
 
-Values are passed as routing preferences to the Hermes worker API. They do not
-change credentials. Hermes worker lifecycle support must be available in the
-installed runtime. The worker's file and shell tools use the assigned native job
-and Chef guards.
+### Codex backend
 
-### Codex subscription workers
+Set workers.backend:"codex" explicitly. Committed codex/agents/chef-*.toml supplies role instructions/model/effort; absent overrides inherit Codex defaults. Install/login with codex login using ChatGPT, install/update Chef and trust /hooks. API-key-only authentication is refused; no paid API fallback. Hooks, approval and sandboxes remain enforced.
 
-Select `codex` explicitly to dispatch through Codex CLI. Available roles are
-researcher, dev-small, dev-medium, verifier,
-code-reviewer and reviewer-small. They use the committed `codex/agents/chef-*.toml`
-instructions and model/effort settings. Roles without a model override use the
-user's existing Codex default; no Hermes model or paid API fallback is selected.
+workers.codexArguments accepts -c key=value pairs for project settings (e.g. sandbox_workspace_write.network_access). Account/model/instructions, sandbox/writable roots, hook feature/trust, approval and MCP settings remain pinned; invalid keys fail before authentication. Headless workers cannot obtain session-flag hook trust. Instead workers.guardCommand fixes a trusted argv at launch, called for each guarded tool with normalized stdin (owner Hermes session, agent ID chef-codex-worker). Denial, unexpected output, failure or 8-second timeout denies the call; later adapter edits cannot drop it.
 
-```json
-{"runtimes": {"hermes": {"workers": {"backend": "codex"}}}}
-```
+Before write-capable dispatch, a read-only probe must observe matching installed SessionStart and actual denied PreToolUse. Missing/untrusted/stale hooks fail. Mission initialization must already exist; bare ACTIVE is insufficient. Probe/work consume subscription limits.
 
-Install Codex CLI and log in with `codex login` using ChatGPT. Install/update Chef
-for Codex and explicitly trust its hooks in `/hooks`. Workers enable hooks but
-never bypass hook trust, approval or sandbox controls. They pin the OpenAI
-provider to ChatGPT authentication and refuse an API-key-only login.
+Workers run synchronously with timeout, inherited mission guards and --no-daemon, independent of shared servers. Mission ownership/state writes and nested Codex multi-agent tools are blocked. Research/review use read-only sandboxes; implementation/verification use workspace-write. Protected-file before/after comparison detects opaque-helper mutations and fails without automatic restoration; it is not OS isolation. Worker text is evidence, not completion/approval/independent validation.
 
-An adapter can add project Codex settings to every worker and its probe with
-`workers.codexArguments` (`"-c", "key=value"` pairs; usually under
-`runtimes.hermes.workers`), for example `sandbox_workspace_write.network_access`.
-Chef keeps the account, model, instructions, sandbox mode and writable roots, hook
-feature, approval policy, hooks and MCP servers pinned; invalid or pinned keys fail before authentication.
-Session-flag hooks need persisted hook trust that headless workers never get, so a
-project check uses `workers.guardCommand` instead: Chef's trusted worker hook runs
-that argv for every guarded worker tool call with the normalized payload (owner
-Hermes session, agent id `chef-codex-worker`) on stdin. Any deny, unexpected output,
-failure or timeout (8 seconds) denies the call. The command is fixed in the worker
-context when the delegation starts, so an adapter the worker writes later cannot drop it.
+### Claude backend
 
-Before a write-capable worker starts, a read-only probe must observe both a
-matching installed Chef SessionStart hook and an actual denied PreToolUse call.
-Missing/untrusted/outdated hooks fail the delegation. Model work is billed under
-the user's existing subscription limits; the probe also consumes a small turn.
-The owned mission must already be initialized (`mission_state.py init`); a bare
-ACTIVE marker is rejected before any model turn is requested.
-Workers run synchronously with a timeout and inherit the parent mission's guard
-policy. Codex runs with `--no-daemon` so per-worker hook context and process
-cleanup do not depend on a pre-existing shared server. Supported
-mission-ownership and state-write operations are blocked.
-Opaque build/helper programs remain a trust boundary: protected mission files
-are compared before and after the worker, and unexpected changes fail the result
-without restoring files automatically. This is detection, not an OS filesystem
-isolation guarantee. Research/review roles use
-read-only sandboxes; implementation/verification use workspace-write. Nested
-Codex multi-agent tools are disabled. Worker return text is evidence to inspect,
-not a completed unit, approval, or independent validation by itself.
+Set workers.backend:"claude" explicitly. Installed Chef definitions supply role model/effort; workers.claudeRoles can override {model,effort}, with low/medium/high/max effort. Requires Claude Code ≥2.1.295 and logged-in account.
 
-### Claude CLI workers
+Without a snapshot, auth comes from Hermes environment, CLAUDE_CONFIG_DIR and credential store; isolated workers must resolve the same route/account. Known user/workspace auth/provider settings require an explicit private snapshot, rather than importing full settings.
 
-Select `claude` explicitly to dispatch through the installed Claude CLI. All six
-Chef roles are available. The default role model and effort come from the installed
-Chef role definitions. Optional `workers.claudeRoles` entries can set a model and
-effort for a role. Effort accepts `low`, `medium`, `high` or `max`.
+workers.claudeSettings is an absolute private JSON path accepting only env, apiKeyHelper, awsAuthRefresh, awsCredentialExport, gcpAuthRefresh, forceLoginMethod, forceLoginOrgUUID, modelOverrides. Values are strings; env/modelOverrides are string maps, forceLoginOrgUUID also accepts a string list. Login method is claudeai/console/gateway subject to CLI account policy. env cannot replace CHEF_, HERMES_, HAN_ or PYTHON variables. Reject other settings; CLI managed policy remains authoritative.
 
-```json
-{
-  "runtimes": {
-    "hermes": {
-      "workers": {
-        "backend": "claude",
-        "claudeRoles": {
-          "dev-small": {"model": "demo-coder", "effort": "medium"}
-        }
-      }
-    }
-  }
-}
-```
-
-Claude Code 2.1.295 or newer is required for fail-closed hooks. Dispatch also requires
-a logged-in CLI account. Without an explicit settings snapshot, authentication comes
-from the Hermes process environment, the selected `CLAUDE_CONFIG_DIR` and Claude's
-credential store. Chef checks that the isolated worker resolves to the same auth route
-and account. If known user or workspace settings select auth or provider routing, dispatch
-stops and asks for an explicit snapshot instead of importing full settings.
-
-Set `workers.claudeSettings` in a private adapter overlay to an absolute path to a
-private JSON file. This snapshot accepts only `env`, `apiKeyHelper`, `awsAuthRefresh`,
-`awsCredentialExport`, `gcpAuthRefresh`, `forceLoginMethod`, `forceLoginOrgUUID` and
-`modelOverrides`. Values are limited to strings, string maps for `env` and
-`modelOverrides`, and strings or a string list for `forceLoginOrgUUID`. The
-`forceLoginMethod` values are `claudeai`, `console` or `gateway`, subject to the
-configured CLI account policy. The `env` map cannot replace `CHEF_`, `HERMES_`,
-`HAN_` or `PYTHON` variables. Other settings are rejected. Claude managed policy
-remains controlled by the installed CLI.
-
-```json
-{
-  "runtimes": {
-    "hermes": {
-      "workers": {
-        "claudeSettings": "/home/example/.config/chef/claude-auth.json"
-      }
-    }
-  }
-}
-```
-
-Chef writes the selected auth fields and fixed per-phase worker permissions to a
-private temporary settings file. The auth-status check, hook probe and assigned role
-work use the same auth fields, workspace and process environment. Secrets stay out of
-command arguments.
-Each role launch disables nested agents and verifies the installed Chef hook with a
-denied Bash probe before assigned role work.
-Research and review roles have read tools only. Implementation roles can use guarded
-write tools. Verifier shell use remains subject to the assigned job guards. These
-CLI permissions and hooks are cooperative controls and do not provide OS filesystem
-isolation.
+Chef stores auth fields plus fixed phase permissions in private temporary settings, keeping secrets off argv. Auth check, hook probe and work share auth/workspace/environment. Every launch disables nested agents and proves the installed hook with a denied Bash probe. Research/review receive read tools, implementation guarded writes, verifier guarded shell; these are cooperative controls, not OS isolation.
 
 ### Named JSONL attachments
 
-Use a named attachment for a model bridge that is not one of the built-in backends.
-The bridge is a trusted local executable. Its configuration accepts only an absolute
-executable path and literal arguments. No shell expansion or placeholders are used.
-The bridge inherits the caller's authentication environment, so its owner must
-review the executable and its credential handling.
+Other bridges require an explicit workers.backend name and workers.attachments[name].command: absolute trusted executable plus literal argv, without shell expansion/placeholders. The bridge inherits caller authentication; review its executable/credential handling.
 
-```json
-{
-  "runtimes": {
-    "hermes": {
-      "workers": {
-        "backend": "demo-bridge",
-        "attachments": {
-          "demo-bridge": {"command": ["/opt/demo/bridge", "--profile", "sample"]}
-        }
-      }
-    }
-  }
-}
-```
+Schema-1 JSONL starts with status returning roles and transport:"chef-tools-v1". Delegate receives host task ID, role, prompt, workspace, timeout and allowed tool names. Unique-ID tool requests carry tool/arguments; Chef runs them through native jobs and returns matching tool_result. Finish with result; Chef sends cancel on failure/timeout. Read-only roles receive only read. Maximum message: 1 MiB; maximum calls: 1,000. Invalid/duplicate messages, timeout or lost ownership fail delegation and revoke access.
 
-The process uses schema 1 JSONL on stdin and stdout. It first answers a `status`
-request with supported Chef roles and `transport: "chef-tools-v1"`. Chef then sends
-a `delegate` request with a host-generated task ID, role, prompt, assigned workspace,
-timeout and allowed tool names. A tool request includes a unique request ID, tool
-name and arguments. Chef executes it through the same native job and sends a matching
-`tool_result` with the result or error. The bridge finishes with a `result` object.
-Chef sends `cancel` after a failed or timed-out delegation.
-Read-only roles receive only the read tool. Messages are limited to 1 MiB and a
-delegation may make at most 1,000 tool calls. Invalid messages, duplicate request
-IDs, timeout or lost job ownership fail the delegation and revoke job access.
+The executable/descendants remain trusted local programs; protocol mediation is not an OS sandbox. Claude has a built-in backend; Grok Build does not. Live provider/auth behavior needs target-environment testing.
 
-This protocol mediates tool requests. The bridge process and its descendants remain
-trusted local programs and the protocol is not an OS filesystem sandbox. The built-in
-`claude` backend supplies the supported Claude CLI integration. Grok Build CLI has
-no built-in backend. Live model execution, provider behavior and installation-specific
-authentication still require testing in the target Hermes environment.
+## Mission and project contracts
+
+Use chef_mission open/resume/close with ID, or status for selected ACTIVE/ownership. Native terminal markers are rejected; other runtimes retain theirs. Hooks validate, then handlers recheck ownership under lock after all plugins accept. Blocked close preserves ACTIVE; absent ACTIVE neither authorizes another close nor proves reservation release.
+
+workers.readOnlySources maps canonical absolute paths to SHA-256: only exact pinned text files outside workspace, no symlinks, maximum 2 MiB. No directory/external-write grants; these are trusted project configuration, never model arguments.
+
+workers.roleContracts maps role to {path,sha256,modelPolicy}. path is workspace-relative TOML with developer_instructions; modelPolicy is definition/inherit. Native dispatch loads pinned instructions, fixes model at launch and verifies the returned model. Inherited definitions cannot retain a fixed model. Hermes uses host reasoning with no child effort override; Codex model_reasoning_effort is not imported and does not block readiness. Codex/Claude backends retain their settings. chef_worker_status checks hashes/contracts before mission open.
 
 ## Limits and validation
 
-Hermes `pre_verify` is an advisory, bounded continuation hook. It is not an
-unconditional Stop veto; mission close and question-integrity checks remain
-mandatory. Native SQLite conversations are not parsed as JSONL. Distill and
-transcript commands need an explicit supported exported transcript. Hermes
-observatory metadata is explicit, not inferred from another runtime's files.
-The supervisor cannot create new Hermes sessions; current-task execution is the
-supported path. Extra GUI terminal launchers and Lab sandbox portability are
-outside this change.
+pre_verify is a bounded advisory continuation, never an unconditional Stop veto; close/question integrity remain mandatory. Distill requires explicit supported exports, not native SQLite. Observatory metadata is explicit. The supervisor cannot create new Hermes sessions; current-task execution is supported.
 
-CI runs the synthetic integration suite on macOS, Linux and Windows. Native
-PluginManager loading and hook dispatch can additionally be tested against an
-installed Hermes source in an isolated Hermes home. These checks do not prove
-live provider behavior or an external chat platform's delivery/approval flow.
-The Windows fake host/CLI checks validate the synthetic path only; they do not verify
-native Hermes worker dispatch on macOS or Linux. Native plugin loading and hook checks
-on those platforms are separate, and native worker dispatch remains unverified.
-
-## Mission transitions and project contracts
-
-Hermes uses `chef_mission` with `open`, `resume`, `close` and a mission ID. Use
-`chef_mission(action="status")` to inspect the selected workspace's ACTIVE and
-whether it belongs to this session. Shell mission markers are rejected in the
-native Hermes bridge. Claude, Codex and Grok keep their existing marker contract.
-Pre-tool hooks only validate native operations; the handler rechecks ownership
-under the mission lock and then changes state, after every plugin has accepted
-the call. A blocked close never removes ACTIVE. An absent ACTIVE alone does not
-authorize another close or prove that an external reservation was released.
-
-A trusted project can publish `workers.readOnlySources` as an object from
-canonical absolute file paths to SHA-256 hashes. Only exact listed files are
-readable outside the workspace; reads check the hash and reject symlinks,
-non-text files and files above 2 MiB. There are no directory grants or external
-write grants. These entries are project configuration, not model tool arguments.
-
-`workers.roleContracts` maps a Chef role to `{path, sha256, modelPolicy}`. `path`
-is a workspace-relative TOML with `developer_instructions`; `modelPolicy` is
-`definition` or `inherit`. Native dispatch loads the pinned body into the child
-context and applies a fixed model at launch, then verifies the returned model.
-Inherited definitions must not retain a fixed model. Native Hermes workers use
-the host's reasoning configuration, with no per-worker effort override. The
-Codex TOML field `model_reasoning_effort` is not imported into Hermes routing and
-does not block readiness. Codex and Claude backends keep their own explicit
-settings. Source hashes and role contracts are checked by
-`chef_worker_status` before opening a mission.
+CI synthetic tests run on macOS/Linux/Windows. Isolated PluginManager loading/hook dispatch may also use installed Hermes source. Synthetic Windows fake-host checks do not verify native macOS/Linux worker dispatch; loading/hooks are separate and live native worker dispatch remains unverified. These checks do not establish provider behavior or external chat delivery/approval.

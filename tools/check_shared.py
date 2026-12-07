@@ -51,7 +51,7 @@ def shared_files():
 
 def pointer_text(source, target):
     relative = os.path.relpath(source, os.path.dirname(target)).replace(os.sep, "/")
-    return f"# 공통 참조\n\n실행·작성 전에 [정본]({relative}) 전체를 읽는다. 절차·양식·예시는 정본 한곳에서 관리한다.\n"
+    return f"Read the [canonical reference]({relative}) before use.\n"
 
 
 def read_text(path):

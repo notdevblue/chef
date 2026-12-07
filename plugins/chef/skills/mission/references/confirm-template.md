@@ -1,30 +1,7 @@
-이 양식은 정형 질문 원본의 `intro`·선택지·승인 대상 blocks가 보여질 순서를 나타낸다. 상태 머리글·미답 문항·전체 이력 링크는 생성 문서에 맡긴다. legacy 산문 `body` 호환은 유지하며, 새 질문 내용은 구조화 블록으로 작성한다. 답변된 선택과 유효 조건은 정형 원본에 반영하고, 다른 절에 이미 명확하면 별도 결과 절을 만들지 않는다.
+# <What should we decide?>
 
----
+Give the decision and purpose in one sentence. In the structured question source, include only choices that affect scope or behavior. Name the recommendation, reason, and consequence of each real alternative.
 
-# <무엇을 결정할까요?>
+## Scope
 
-<!-- doc-id=<ask-n 또는 confirm-B/C> revision=<rN> checked=<YYYY-MM-DD> -->
-
-<첫 문장에 지금 답할 선행 결정과 목적을 쓴다. 이 답에 따라 달라지는 후속 질문은 다음 확인에 둔다.>
-
-답변 대기 · <YYYY-MM-DD> 확인
-
-## 결정할 것
-
-### 1. <답할 수 있는 구체적인 질문>
-
-<판단에 꼭 필요한 배경이 있으면 한 줄.>
-
-- <권장 표시와 선택 이름> — <선택 이유와 달라지는 점. 한 줄.>
-- <대안 선택 이름> — <실제 대안이 있을 때 결과·잃는 것. 한 줄.>
-
-## 승인 범위와 제외 조건
-
-<이번 결정이 적용될 범위와 제외 조건을 한 번만 쓴다. 승인할 설계는 정형 원본의 blocks에 최신 표·계약 한 벌로 둔다.>
-
-[기술 명세와 확인 근거](details/<같은 파일명>.md)
-
-## 현재 결과
-
-<답변된 문항의 selected 옵션과 현재 유효 조건을 정형 원본에 반영한다. 완료 답 원문의 '권장안대로'를 복사하지 않는다.>
+Describe what the approval covers, excluded cases, and any remaining condition. Keep the full current contract in structured blocks. The CLI renders status, unanswered items, and history. Record explicit choices using `selected`; do not copy old replies into the current view.
