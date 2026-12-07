@@ -87,11 +87,11 @@ def initial_config():
 def initialize(current):
     result = copy.deepcopy(current)
     version = user_config.version_of(result)
+    result["configVersion"] = user_config.CONFIG_VERSION
     workers = result.setdefault("workers", {})
     roles = role_entries(workers, version)
     for key in LEGACY_KEYS:
         workers.pop(key, None)
-    result["configVersion"] = user_config.CONFIG_VERSION
     if version is not None and complete_roles(roles):
         # For v1 this is a pure transpose. A removed optional stage stays removed.
         workers["roles"] = roles

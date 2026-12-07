@@ -27,9 +27,7 @@
           "model": "claude-opus-5-5",
           "effort": "high",
           "stages": {
-            "followup": {
-              "model": "claude-sonnet-5-5[1m]"
-            }
+            "followup": {"model": "claude-sonnet-5-5[1m]"}
           }
         },
         "codex": {"model": "inherit", "effort": "inherit"},

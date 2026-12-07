@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from chef.infrastructure.locking import FileLock
-from chef.infrastructure.storage import atomic_write_json, make_private_directory
+from chef.infrastructure.storage import atomic_write_text, make_private_directory
 
 MAX_BYTES = 1024 * 1024
 CONFIG_VERSION = 2
@@ -43,6 +43,23 @@ def version_of(value):
     return version
 
 
+def format_config(value):
+    """Keep short role/runtime entries together without compacting other settings."""
+    def render(item, keys):
+        level = len(keys)
+        indent = "  " * level
+        in_roles = keys[:2] == ("workers", "roles")
+        if in_roles and level in (4, 6) and isinstance(item, dict) and item.keys() <= {"model", "effort"}:
+            return json.dumps(item, ensure_ascii=False)
+        if isinstance(item, dict) and item and (not keys or keys == ("workers",) or in_roles):
+            rows = (indent + "  " + json.dumps(key, ensure_ascii=False) + ": " + render(child, (*keys, key))
+                    for key, child in item.items())
+            return "{\n" + ",\n".join(rows) + "\n" + indent + "}"
+        return json.dumps(item, ensure_ascii=False, indent=2).replace("\n", "\n" + indent)
+
+    return render(value, ()) + "\n"
+
+
 def ensure(initialize, validate, *, repair=False):
     """Publish initialization once; never replace existing choices or invalid data."""
     source = path()
@@ -72,11 +89,12 @@ def ensure(initialize, validate, *, repair=False):
         initialized = initialize(value)
         initialized["configVersion"] = CONFIG_VERSION
         validate(initialized, complete=True)
-        if len(json.dumps(initialized, ensure_ascii=False, indent=2).encode("utf-8")) + 1 > MAX_BYTES:
+        payload = format_config(initialized)
+        if len(payload.encode("utf-8")) > MAX_BYTES:
             raise ValueError("Initialized Chef global configuration exceeds 1 MiB")
         if snapshot(source)[1] != before:
             raise ValueError("Chef global configuration changed during initialization; retry")
-        atomic_write_json(source, initialized, durable=True)
+        atomic_write_text(source, payload, durable=True)
         status = "created" if before is None else "completed"
         if version_of(value) == LEGACY_VERSION:
             status = "migrated"

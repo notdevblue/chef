@@ -86,6 +86,10 @@ def assert_v1_migration_preserves_all_settings_and_only_parent_writes(monkeypatc
         states = list(pool.map(lambda _: role_settings.ensure_global()["status"], range(3)))
     assert sorted(states) == ["migrated", "ready", "ready"]
     assert user_config.read() == {"configVersion": 2, "other": [True], "workers": {**routing, "roles": roles}}
+    published = source.read_text(encoding="utf-8")
+    assert '"codex": {"model": "sample-codex-researcher", "effort": "inherit"}' in published
+    assert '"followup": {"model": "inherit"}' in published
+    assert '"profiles": {\n      "sample": {\n        "runtime": "codex"' in published
     for role, entries in roles.items():
         for runtime, config in entries.items():
             for stage in role_settings.STAGES:
@@ -120,6 +124,7 @@ def test_role_preferences_1(tmp_path, capsys):
                         assert report["initialization"] == "created" and "defaults" not in report
                         assert user_config.read()["configVersion"] == user_config.CONFIG_VERSION
                         assert set(user_config.read()["workers"]) == {"roles"}
+                        assert user_config.path().read_bytes() == role_settings.template_path().read_bytes()
                         assert report["roles"]["codex"]["dev-small"]["model"] == "gpt-6-luna"
                         assert report["roles"]["claude"]["verifier"]["effort"] == "low"
                         assert set(report["roles"]) == set(role_settings.RUNTIMES)
@@ -274,6 +279,7 @@ def test_role_preferences_3(tmp_path, capsys):
                         assert role_settings.ensure_global(repair=True)["status"] == "completed"
                         assert role_settings.resolve("codex", "dev-small")["model"] == "chosen-model"
                         assert "stages" not in user_config.read()["workers"]["roles"]["code-reviewer"]["claude"]
+                        assert '"codex": {"model": "chosen-model", "effort": "high"}' in user_config.path().read_text()
                     if case_id == 'test_invalid_or_future_global_file_is_never_replaced':
                         payload = values['payload']
                         user_config.path().write_text(payload, encoding="utf-8")
