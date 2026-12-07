@@ -14,8 +14,8 @@ from chef.infrastructure.fingerprints import execution_digest
 from chef.infrastructure.locking import FileLock, thread_lock_of
 from chef.infrastructure.paths import same_literal_path, same_path
 from chef.infrastructure.python import running_executable
-from chef.roles import bindings
-from chef.workers import admission, backends, config_cli, policy, preflight, role_settings
+from chef.roles import bindings, projection
+from chef.workers import admission, backends, policy, preflight, role_settings
 
 
 def state_directory(project):
@@ -267,8 +267,7 @@ def compile_roles(adapter, project, prepared, owner_runtime, roles=None, stage="
                 backends.parse_definition(runtime, original)
             except (OSError, ValueError, KeyError, TypeError):
                 continue  # Effective routing determines whether this definition is required.
-            config = role_settings.resolve(runtime, logical, prepared=prepared, stage=stage)
-            content = config_cli.render(runtime, original, config).encode("utf-8")
+            content = projection.project(runtime, logical, original, prepared=prepared, stage=stage).encode("utf-8")
             extension = ".toml" if runtime == "codex" else ".md"
             key = managed.digest((str(path) + "\0").encode() + content)
             target = state_directory(project) / "roles" / runtime / (key + extension)

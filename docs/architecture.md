@@ -210,4 +210,6 @@ resume은 세션과 런타임을 함께 교체하며 최초 열린 시각을 유
 
 native 역할은 호스트의 기존 도구로 직접 호출한다. 자동 서비스·계정 선택은 `chef dispatch <단위> --role <역할>`이 담당한다. 호스트 훅이 호출자와 단위를 검사해 내부 문맥을 만들고 실행 CLI가 소유권·설정·유효기간을 다시 확인한다. 코디네이터가 요청·결과 파일이나 식별자를 작성하지 않는다. 같은 호출은 기존 작업을 수집하며 `--retry`만 명시적 새 시도다.
 
+프로젝트 확장은 기본 Chef 역할에 지침·도구 제한을 추가하고 실제 호스트 이름을 정할 수 있다. 관리형 파견에는 기본 역할을 넘기고, 실제 이름은 작업 계약에서 해석한다. 확장의 네이티브 등록물을 만들 때는 `chef.roles.projection.snapshot()`으로 전역 설정을 읽고, `logical_role(runtime, base)`와 `project(runtime, logical, definition, prepared=snapshot.layers)`로 이미 합성한 역할 정의의 모델·effort를 적용한다. 이 API는 파일을 쓰지 않는다. 확장은 자신의 관리형 발행에서 `snapshot.path`와 `snapshot.source_bytes`를 재검증하고, 등록물이 바뀌면 기존 호스트의 재로드가 필요한지 구분한다. 새 네이티브 등록물에는 초기 단계 설정을 적용하며, 실행 중 단계별 설정이 다르면 기존 파견 판정이 네이티브 설정을 확인한다.
+
 프로젝트 확장은 선택된 Chef의 `chef.workers.dispatch.API_VERSION == 1`과 `check(payload, command, tool)`을 사용할 수 있다. 이 읽기 전용 API는 현재 번들의 짧은 명령과 실제 호출자·단위를 검증해 worker request를 반환하며, 파견 명령이 아니면 None을 반환한다. 요청 기록·접수·실행은 하지 않는다. 확장은 반환된 역할·파일 범위에 프로젝트 제약을 추가하며 공통 명령 파서를 다시 구현하거나 일반 CLI 전체를 허용하지 않는다. Chef는 확장이 없어도 같은 명령으로 동작한다.

@@ -3,8 +3,6 @@
 import argparse
 import json
 import os
-import re
-import tomllib
 from pathlib import Path
 
 from chef.guards.adapters import GuardOff
@@ -12,32 +10,8 @@ from chef.infrastructure import configuration, user_config
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.storage import atomic_write_text
 from chef.locations import PLUGIN_ROOT
+from chef.roles.projection import render
 from chef.workers import backends, codex_registration, role_settings
-
-
-def render(runtime, source, config):
-    """Keep role instructions intact; native headers are generated from model settings."""
-    if runtime == "codex":
-        parsed = tomllib.loads(source)
-        if all((parsed.get(field) or "inherit") == config[key]
-               for field, key in (("model", "model"), ("model_reasoning_effort", "effort"))):
-            return source
-        header, separator, body = source.partition("developer_instructions")
-        if not separator:
-            raise ValueError("Codex role has no developer_instructions")
-        for field, key in (("model", "model"), ("model_reasoning_effort", "effort")):
-            header = re.sub(r"(?m)^" + field + r"[ \t]*=.*\n?", "", header)
-            if config[key] != "inherit":
-                header = header.rstrip() + "\n" + field + " = " + json.dumps(config[key]) + "\n"
-        return header.rstrip() + "\n\n" + separator + body
-    opening, header, body = source.split("---", 2)
-    if opening.strip():
-        raise ValueError("role has invalid frontmatter")
-    for key in ("model", "effort"):
-        header, count = re.subn(r"(?m)^" + key + r":[^\n]*", lambda _: key + ": " + config[key], header)
-        if not count:
-            header = header.rstrip() + "\n" + key + ": " + config[key] + "\n"
-    return "---" + header + "---" + body
 
 
 def inspect(runtime=None, role=None, *, project=None, stage="initial"):
