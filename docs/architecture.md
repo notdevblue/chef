@@ -84,7 +84,7 @@ HealthCheck는 설정이 원본과 일치하는지만 보지 않는다. 최종 �
 
 `chef.workers.policy`는 사용자 전역 `~/.chef/config.json`과 프로젝트·요청 설정에서 `mode`, 허용 서비스 `runtimes`, 역할별 서비스 고정 `roleRouting`을 해석한다. 충돌과 형식 오류는 인증 전에 거부하며 선택된 정책·최종 허용 목록을 작업 요청에 저장한다. 후보 조회와 rate-limit 대체는 이 저장된 범위를 사용한다. 전역 설정 변경은 새 파견부터 적용하고 진행 중 작업의 범위를 바꾸지 않는다.
 
-`chef.workers.role_settings`는 `~/.chef/config.json` 한 파일만 모델·effort의 실행 권위로 사용한다. 최초 생성과 구형 파일 보완은 부모 실행 경로와 doctor가 `templates/user-config.json`으로 수행하며 worker CLI는 전역 config를 자동 초기화하지 않는다. 초기화는 공유 잠금과 원자적 저장을 사용하고 기존 값·계정·라우팅은 보존한다. 형식 오류·미지원 configVersion은 덮어쓰지 않고 실패한다. 프로젝트 역할 헤더는 지침과 native 제약 확인에만 사용한다. 선택한 모델·effort를 요청에 고정해 supervisor와 대체 후보가 재사용한다. `config show`는 공통 파일과 native 차이를 보여 주며 Codex sync-native는 기존 등록 헤더만 전역 파일에 맞춘다.
+`chef.workers.role_settings`는 `~/.chef/config.json`의 `workers.roles.<역할>.<런타임>`만 모델·effort의 실행 기준으로 사용한다. 부모 실행 경로와 doctor는 최초 생성·누락 보완에 `templates/user-config.json`을 사용한다. 완성된 v1 설정은 템플릿을 읽지 않고 역할 중심 v2로 옮긴다. 초기화와 이전은 공유 잠금과 원자적 저장을 사용하며 기존 모델·단계·계정·라우팅을 보존한다. worker CLI는 파일을 초기화하거나 이전하지 않고, native 역할 발행용 조회는 기존 v1을 메모리에서만 변환한다. 형식 오류·미지원 configVersion은 덮어쓰지 않고 실패한다. 프로젝트 역할 헤더는 지침과 native 제약 확인에만 사용한다. 선택한 모델·effort를 요청에 고정해 supervisor와 대체 후보가 재사용한다. `config show`는 공통 파일과 native 차이를 보여 주며 Codex sync-native는 기존 등록 헤더만 전역 파일에 맞춘다.
 
 `chef.workers.profiles`는 개인 설정의 다중 계정을 등록하고 접수 시 로그인 공간과 우선순위를 고정한다.
 `chef.runtimes.accounts`는 각 CLI의 로그인 공간 환경변수와 관찰 계정 ID 해시를 담당한다. 후보는

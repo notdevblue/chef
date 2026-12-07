@@ -182,14 +182,14 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
                         doctor.check_global_config(report)
                         assert levels(report, "global-config") == ["OK"]
                         value = json.loads(path.read_text(encoding="utf-8"))
-                        value["workers"]["codexRoles"]["dev-small"]["model"] = "chosen-model"
-                        del value["workers"]["codexRoles"]["dev-small"]["effort"]
+                        value["workers"]["roles"]["dev-small"]["codex"]["model"] = "chosen-model"
+                        del value["workers"]["roles"]["dev-small"]["codex"]["effort"]
                         path.write_text(json.dumps(value), encoding="utf-8")
                         report = doctor.Report()
                         doctor.check_global_config(report)
                         assert levels(report, "global-config") == ["OK"]
                         assert "completed" in next(row["text"] for row in report.rows if row["area"] == "global-config")
-                        assert user_config.read()["workers"]["codexRoles"]["dev-small"] == {"model": "chosen-model", "effort": "high"}
+                        assert user_config.read()["workers"]["roles"]["dev-small"]["codex"] == {"model": "chosen-model", "effort": "high"}
                     if case_id == 'test_doctor_reports_invalid_config_without_resetting_it':
                         from chef.infrastructure import user_config
 

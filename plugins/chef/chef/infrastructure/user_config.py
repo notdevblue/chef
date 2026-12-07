@@ -7,7 +7,8 @@ from chef.infrastructure.locking import FileLock
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 
 MAX_BYTES = 1024 * 1024
-CONFIG_VERSION = 1
+CONFIG_VERSION = 2
+LEGACY_VERSION = 1
 
 
 def path():
@@ -35,19 +36,24 @@ def read():
     return snapshot(path())[0]
 
 
+def version_of(value):
+    version = value.get("configVersion")
+    if "configVersion" in value and (type(version) is not int or version not in (LEGACY_VERSION, CONFIG_VERSION)):
+        raise ValueError(f"Unsupported Chef configVersion: {version!r}; check {path()} and the installed Chef version")
+    return version
+
+
 def ensure(initialize, validate, *, repair=False):
     """Publish initialization once; never replace existing choices or invalid data."""
     source = path()
 
     def ready(value):
-        version = value.get("configVersion")
-        if version is not None and (type(version) is not int or version != CONFIG_VERSION):
-            raise ValueError(f"Unsupported Chef configVersion: {version!r}; update Chef before reading {source}")
+        version = version_of(value)
         validate(value, complete=False)
-        if version == CONFIG_VERSION:
+        if version is not None:
             try:
                 validate(value, complete=True)
-                return True
+                return version == CONFIG_VERSION
             except ValueError:
                 if not repair:
                     raise
@@ -71,4 +77,7 @@ def ensure(initialize, validate, *, repair=False):
         if snapshot(source)[1] != before:
             raise ValueError("Chef global configuration changed during initialization; retry")
         atomic_write_json(source, initialized, durable=True)
-        return {"status": "created" if before is None else "completed", "path": str(source), "config": initialized}
+        status = "created" if before is None else "completed"
+        if version_of(value) == LEGACY_VERSION:
+            status = "migrated"
+        return {"status": status, "path": str(source), "config": initialized}

@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from chef.infrastructure import user_config
+from chef.roles import projection
 from chef.workers import backends, config_cli, role_settings
+from tests.support import scenario
 
 
 def make_isolated_preferences(monkeypatch, tmp_path):
@@ -53,13 +55,51 @@ def test_initialization_is_serialized_across_concurrent_runtime_starts():
     assert sum(row["status"] == "created" for row in results) == 1
     assert all(row["config"] == results[0]["config"] for row in results)
 
-from tests.support import scenario
+
+def assert_v1_migration_preserves_all_settings_and_only_parent_writes(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    roles = role_settings.initial_config()["workers"]["roles"]
+    del roles["code-reviewer"]["claude"]["stages"]  # Absence is an existing choice.
+    for role, entries in roles.items():
+        for runtime, config in entries.items():
+            config["model"] = f"sample-{runtime}-{role}"
+    roles["researcher"]["grok"]["model"] = "inherit"
+    roles["dev-small"]["codex"]["stages"] = {
+        "initial": {"effort": "xhigh"}, "followup": {"model": "inherit"},
+        "escalated": {"model": "sample-escalation", "effort": "max"},
+    }
+    routing = {"mode": "auto", "runtimes": ["codex", "grok"],
+               "roleRouting": {"researcher": {"runtime": "grok"}},
+               "profiles": {"sample": {"runtime": "codex"}}}
+    source = user_config.path()
+    source.write_text(json.dumps({"configVersion": 1, "other": [True], "workers": {
+        **routing, **{runtime + "Roles": {role: roles[role][runtime] for role in roles}
+                      for runtime in role_settings.RUNTIMES}}}), encoding="utf-8")
+    before = source.read_bytes()
+    monkeypatch.setattr(role_settings, "initial_config", lambda: pytest.fail("v1 migration read the template"))
+
+    projected = projection.snapshot()
+    assert projected.source_bytes == before == source.read_bytes()
+    assert not source.with_suffix(".lock").exists()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        states = list(pool.map(lambda _: role_settings.ensure_global()["status"], range(3)))
+    assert sorted(states) == ["migrated", "ready", "ready"]
+    assert user_config.read() == {"configVersion": 2, "other": [True], "workers": {**routing, "roles": roles}}
+    for role, entries in roles.items():
+        for runtime, config in entries.items():
+            for stage in role_settings.STAGES:
+                expected = {**config, **config.get("stages", {}).get(stage, {})}
+                result = role_settings.resolve(runtime, role, stage=stage)
+                assert result == role_settings.resolve(runtime, role, stage=stage, prepared=projected.layers)
+                assert (result["model"], result["effort"]) == (expected["model"], expected["effort"])
 
 
 def test_role_preferences_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
         ('test_no_user_file_creates_one_complete_global_configuration', [{}]),
+        ('test_v1_migration_preserves_all_settings_and_only_parent_writes', [{}]),
         ('test_partial_preferences_preserve_other_fields_and_other_worker_settings', [{}]),
         ('test_project_models_and_role_definition_models_cannot_override_the_global_file', [{}]),
         ('test_followup_stage_and_higher_base_setting_precedence', [{}]),
@@ -78,13 +118,16 @@ def test_role_preferences_1(tmp_path, capsys):
                         report = config_cli.inspect()
                         assert user_config.path().is_file()
                         assert report["initialization"] == "created" and "defaults" not in report
-                        assert user_config.read()["configVersion"] == 1
+                        assert user_config.read()["configVersion"] == user_config.CONFIG_VERSION
+                        assert set(user_config.read()["workers"]) == {"roles"}
                         assert report["roles"]["codex"]["dev-small"]["model"] == "gpt-6-luna"
                         assert report["roles"]["claude"]["verifier"]["effort"] == "low"
                         assert set(report["roles"]) == set(role_settings.RUNTIMES)
                         for rows in report["roles"].values():
                             assert set(rows) == set(role_settings.ROLES)
                             assert all(not row["nativeSyncRequired"] for row in rows.values())
+                    if case_id == 'test_v1_migration_preserves_all_settings_and_only_parent_writes':
+                        assert_v1_migration_preserves_all_settings_and_only_parent_writes(monkeypatch)
                     if case_id == 'test_partial_preferences_preserve_other_fields_and_other_worker_settings':
                         save({"mode": "native", "profiles": {"example": {"runtime": "codex"}},
                               "codexRoles": {"dev-small": {"effort": "medium"}}})
@@ -96,12 +139,14 @@ def test_role_preferences_1(tmp_path, capsys):
                         save({"codexRoles": {"dev-small": {"model": "personal-model", "effort": "medium"}}})
                         result = role_settings.resolve("codex", "dev-small",
                             definition={"model": "project-model", "effort": "high", "path": "project-role.toml"},
-                            project={"codexRoles": {"dev-small": {"effort": "low"}}})
+                            project={"roles": {"dev-small": {"codex": {"effort": "low"}}}})
                         assert (result["model"], result["effort"]) == ("personal-model", "medium")
                         assert result["sources"] == {"model": str(user_config.path()), "effort": str(user_config.path())}
                         with pytest.raises(ValueError, match="only in"):
                             role_settings.resolve("codex", "dev-small",
-                                request={"codexRoles": {"dev-small": {"model": "requested-model"}}})
+                                request={"roles": {"dev-small": {"codex": {"model": "requested-model"}}}})
+                        with pytest.raises(ValueError, match="only in"):
+                            role_settings.layers(request={"codexRoles": {}})
                     if case_id == 'test_followup_stage_and_higher_base_setting_precedence':
                         initial = role_settings.resolve("claude", "code-reviewer")
                         followup = role_settings.resolve("claude", "code-reviewer", stage="followup")
@@ -137,7 +182,7 @@ def test_role_preferences_2(tmp_path, capsys):
                     make_isolated_preferences(monkeypatch, tmp_path)
                     if case_id == 'test_explicit_inherit_does_not_send_literal_inherit_to_cli':
                         runtime = values['runtime']
-                        save({runtime + "Roles": {"dev-small": {"model": "inherit", "effort": "inherit"}}})
+                        save({"roles": {"dev-small": {runtime: {"model": "inherit", "effort": "inherit"}}}})
                         config = backends.role_config(runtime, "dev-small")
                         config["session"] = "00000000-0000-0000-0000-000000000001"
                         argv = backends.command(runtime, "fictional-cli", "dev-small", config, str(tmp_path), tmp_path, {})
@@ -145,7 +190,7 @@ def test_role_preferences_2(tmp_path, capsys):
                         assert not any(value.startswith("model_reasoning_effort=") for value in argv)
                     if case_id == 'test_incompatible_native_definition_uses_same_service_cli':
                         runtime = values['runtime']
-                        save({runtime + "Roles": {"dev-small": {"model": "preferred-model"}}})
+                        save({"roles": {"dev-small": {runtime: {"model": "preferred-model"}}}})
                         auth = []
                         monkeypatch.setattr(backends, "auth", lambda name, *args: auth.append(name))
                         rows = backends.candidates({}, str(tmp_path), "dev-small", native=runtime,
@@ -160,7 +205,7 @@ def test_role_preferences_2(tmp_path, capsys):
                         target = directory / "chef-dev-small.toml"
                         source = (backends.PLUGIN_ROOT / "codex/agents" / target.name).read_text(encoding="utf-8")
                         target.write_text(source, encoding="utf-8")
-                        save({"codexRoles": {"dev-small": {"model": "preferred-model", "effort": "medium"}}})
+                        save({"roles": {"dev-small": {"codex": {"model": "preferred-model", "effort": "medium"}}}})
                         result = config_cli.sync_codex()
                         assert result["reloadRequired"]
                         assert backends.read_definition("codex", target)["instructions"] == backends.read_definition(
@@ -187,7 +232,13 @@ def test_role_preferences_3(tmp_path, capsys):
     rows = [
         ('test_upgrades_preserve_chosen_values_and_unknown_preferences', [{}]),
         ('test_incomplete_initialized_file_requires_doctor_and_preserves_values', [{}]),
-        ('test_invalid_or_future_global_file_is_never_replaced', [{'payload': payload} for payload in ['not json', '{"configVersion":2,"workers":{}}', '{"workers":{"codexRoles":{"dev-small":{"effort":"typo"}}}}']]),
+        ('test_invalid_or_future_global_file_is_never_replaced', [{'payload': payload} for payload in [
+            'not json', '{"configVersion":999,"workers":{}}', '{"configVersion":null}',
+            '{"workers":{"roles":{},"codexRoles":{}}}', '{"configVersion":2,"workers":{"codexRoles":{}}}',
+            '{"workers":{"roles":{"dev-small":{"unknown":{}}}}}',
+            '{"workers":{"roles":{"dev-small":{"grok":{"effort":"xhigh"}}}}}',
+            '{"workers":{"codexRoles":{"dev-small":{"effort":"typo"}}}}',
+        ]]),
         ('test_custom_role_definition_keeps_instructions_and_not_its_model', [{}]),
         ('test_worker_can_inspect_preferences_but_cannot_sync_native_registrations', [{}]),
     ]
@@ -205,16 +256,16 @@ def test_role_preferences_3(tmp_path, capsys):
                               "codexRoles": {"dev-small": {"effort": "medium"}}})
                         role_settings.ensure_global()
                         before = user_config.path().read_bytes()
-                        monkeypatch.setattr(role_settings, "initial_config", lambda: {"workers": {"codexRoles": {"dev-small": {
-                            "model": "different-version-model", "effort": "low"}}}})
+                        monkeypatch.setattr(role_settings, "initial_config", lambda: pytest.fail("template read during upgrade"))
                         assert role_settings.ensure_global()["status"] == "ready"
                         assert user_config.path().read_bytes() == before
                         assert role_settings.resolve("codex", "dev-small")["effort"] == "medium"
                     if case_id == 'test_incomplete_initialized_file_requires_doctor_and_preserves_values':
                         role_settings.ensure_global()
                         value = user_config.read()
-                        value["workers"]["codexRoles"]["dev-small"]["model"] = "chosen-model"
-                        del value["workers"]["codexRoles"]["dev-small"]["effort"]
+                        value["workers"]["roles"]["dev-small"]["codex"]["model"] = "chosen-model"
+                        del value["workers"]["roles"]["dev-small"]["codex"]["effort"]
+                        del value["workers"]["roles"]["code-reviewer"]["claude"]["stages"]
                         user_config.path().write_text(json.dumps(value), encoding="utf-8")
                         before = user_config.path().read_bytes()
                         with pytest.raises(ValueError, match="doctor"):
@@ -222,6 +273,7 @@ def test_role_preferences_3(tmp_path, capsys):
                         assert user_config.path().read_bytes() == before
                         assert role_settings.ensure_global(repair=True)["status"] == "completed"
                         assert role_settings.resolve("codex", "dev-small")["model"] == "chosen-model"
+                        assert "stages" not in user_config.read()["workers"]["roles"]["code-reviewer"]["claude"]
                     if case_id == 'test_invalid_or_future_global_file_is_never_replaced':
                         payload = values['payload']
                         user_config.path().write_text(payload, encoding="utf-8")
@@ -265,7 +317,7 @@ def test_role_preferences_4(tmp_path, capsys):
                         directory.mkdir(parents=True)
                         target = directory / "chef-dev-small.toml"
                         target.write_text((backends.PLUGIN_ROOT / "codex/agents" / target.name).read_text(encoding="utf-8"), encoding="utf-8")
-                        save({"codexRoles": {"dev-small": {"model": "preferred-model"}}})
+                        save({"roles": {"dev-small": {"codex": {"model": "preferred-model"}}}})
                         config_cli.sync_codex()
                         monkeypatch.setattr(backends, "auth", lambda *args: "fictional-cli")
                         row = backends.candidates({}, str(tmp_path), "dev-small", native="codex", allowed_runtimes=["codex"])[0]

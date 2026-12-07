@@ -16,5 +16,6 @@ def test_first_session_load_initializes_the_shared_global_file(tmp_path, monkeyp
     assert session_rules.decide(SUBAGENT, runtime) == {}
     assert not path.exists()
     assert session_rules.decide({"hook_event_name": "SessionStart"}, runtime) == {}
-    assert user_config.read()["configVersion"] == 1
-    assert all(len(user_config.read()["workers"][name + "Roles"]) == 6 for name in ("claude", "codex", "grok"))
+    assert user_config.read()["configVersion"] == user_config.CONFIG_VERSION
+    roles = user_config.read()["workers"]["roles"]
+    assert len(roles) == 6 and all(set(entries) == {"claude", "codex", "grok"} for entries in roles.values())

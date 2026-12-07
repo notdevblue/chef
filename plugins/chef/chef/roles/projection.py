@@ -28,11 +28,7 @@ def snapshot():
     """Resolve defaults without initializing or writing the user configuration."""
     path = user_config.path()
     current, raw = user_config.snapshot(path)
-    version = current.get("configVersion")
-    if version is not None and (type(version) is not int or version != user_config.CONFIG_VERSION):
-        raise ValueError(f"Unsupported Chef configVersion: {version!r}")
-    role_settings.validate_config(current, complete=version is not None)
-    resolved = current if version is not None else role_settings.initialize(current)
+    resolved = role_settings.read_only_config(current)
     return Preferences(path, raw, ((str(path), resolved["workers"]),))
 
 

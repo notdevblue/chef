@@ -9,6 +9,8 @@ from chef.locations import PLUGIN_ROOT
 RUNTIMES = ("claude", "codex", "grok")
 ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "reviewer-small")
 STAGES = ("initial", "followup", "escalated")
+LEGACY_KEYS = tuple(runtime + "Roles" for runtime in RUNTIMES)
+FIELDS = ("model", "effort")
 EFFORTS = {
     "claude": {"inherit", "low", "medium", "high", "max"},
     "codex": {"inherit", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"},
@@ -20,25 +22,28 @@ def template_path():
     return PLUGIN_ROOT / "templates/user-config.json"
 
 
-def validate(workers):
+def role_entries(workers, version):
     if not isinstance(workers, dict):
         raise ValueError("workers must be an object")
-    for runtime in RUNTIMES:
-        name = runtime + "Roles"
-        if name not in workers:
-            continue
-        roles = workers[name]
+    legacy = version == user_config.LEGACY_VERSION or any(key in workers for key in LEGACY_KEYS)
+    if legacy and ("roles" in workers or version == user_config.CONFIG_VERSION):
+        raise ValueError("Do not mix workers.roles and legacy per-runtime role settings or config versions")
+    if not legacy:
+        return workers.get("roles", {})
+    entries = {}
+    for runtime, key in zip(RUNTIMES, LEGACY_KEYS):
+        roles = workers.get(key, {})
         if not isinstance(roles, dict) or set(roles) - set(ROLES):
-            raise ValueError(f"workers.{name} must map canonical Chef role names to settings")
+            raise ValueError(f"workers.{key} must map canonical Chef role names to settings")
         for role, config in roles.items():
-            validate_role(runtime, config, f"workers.{name}.{role}")
-    return workers
+            entries.setdefault(role, {})[runtime] = config
+    return {role: entries[role] for role in ROLES if role in entries}
 
 
 def validate_role(runtime, config, label, *, stage=False):
     if not isinstance(config, dict) or set(config) - ({"model", "effort"} if stage else {"model", "effort", "stages"}):
         raise ValueError(f"{label} accepts model, effort and optional stages only")
-    for name in ("model", "effort"):
+    for name in FIELDS:
         if name in config:
             value = config[name]
             if (not isinstance(value, str) or not value.strip() or value != value.strip()
@@ -54,13 +59,23 @@ def validate_role(runtime, config, label, *, stage=False):
             validate_role(runtime, value, f"{label}.stages.{name}", stage=True)
 
 
+def complete_roles(roles):
+    return set(roles) == set(ROLES) and all(
+        set(entries) == set(RUNTIMES) and all(all(key in config for key in FIELDS) for config in entries.values())
+        for entries in roles.values())
+
+
 def validate_config(value, *, complete=True):
-    workers = validate(value.get("workers", {}))
-    if complete:
-        for runtime in RUNTIMES:
-            roles = workers.get(runtime + "Roles", {})
-            if set(roles) != set(ROLES) or any(not {"model", "effort"} <= set(config) for config in roles.values()):
-                raise ValueError(f"Global {runtime} model settings are incomplete; run chef doctor")
+    roles = role_entries(value.get("workers", {}), user_config.version_of(value))
+    if not isinstance(roles, dict) or set(roles) - set(ROLES):
+        raise ValueError("workers.roles must map canonical Chef role names to settings")
+    for role, entries in roles.items():
+        if not isinstance(entries, dict) or set(entries) - set(RUNTIMES):
+            raise ValueError(f"workers.roles.{role} must map Claude, Codex and Grok runtime names to settings")
+        for runtime, config in entries.items():
+            validate_role(runtime, config, f"workers.roles.{role}.{runtime}")
+    if complete and not complete_roles(roles):
+        raise ValueError("Global role settings are incomplete; run chef doctor")
 
 
 def initial_config():
@@ -70,26 +85,37 @@ def initial_config():
 
 
 def initialize(current):
-    def fill(existing, defaults):
-        result = copy.deepcopy(existing)
-        for key, value in defaults.items():
-            if key not in result:
-                result[key] = copy.deepcopy(value)
-            elif isinstance(value, dict) and isinstance(result[key], dict):
-                result[key] = fill(result[key], value)
+    result = copy.deepcopy(current)
+    version = user_config.version_of(result)
+    workers = result.setdefault("workers", {})
+    roles = role_entries(workers, version)
+    for key in LEGACY_KEYS:
+        workers.pop(key, None)
+    result["configVersion"] = user_config.CONFIG_VERSION
+    if version is not None and complete_roles(roles):
+        # For v1 this is a pure transpose. A removed optional stage stays removed.
+        workers["roles"] = roles
         return result
 
-    result = fill(current, initial_config())
-    # A legacy base override masked lower-layer stage defaults. Preserve that
-    # choice when making those formerly implicit values explicit in one file.
-    for runtime in RUNTIMES:
-        for role, previous in current.get("workers", {}).get(runtime + "Roles", {}).items():
-            selected = result["workers"][runtime + "Roles"][role]
-            for stage, config in selected.get("stages", {}).items():
-                for key in ("model", "effort"):
-                    if key in previous and key in config and key not in previous.get("stages", {}).get(stage, {}):
-                        config[key] = previous[key]
+    defaults = initial_config()["workers"]["roles"]
+    workers["roles"] = defaults
+    for role, entries in roles.items():
+        for runtime, selected in entries.items():
+            fallback = defaults[role][runtime]
+            if version is None:
+                # Before v1, a base override masked lower-layer stage defaults.
+                for stage, fields in fallback.get("stages", {}).items():
+                    target = selected.setdefault("stages", {}).setdefault(stage, {})
+                    for key, value in fields.items():
+                        target.setdefault(key, selected.get(key, value))
+            defaults[role][runtime] = {**{key: fallback[key] for key in FIELDS}, **selected}
     return result
+
+
+def read_only_config(current):
+    version = user_config.version_of(current)
+    validate_config(current, complete=version is not None)
+    return current if version == user_config.CONFIG_VERSION else initialize(current)
 
 
 def ensure_global(*, repair=False):
@@ -97,7 +123,7 @@ def ensure_global(*, repair=False):
 
 
 def layers(project=None, request=None):
-    if request and any(runtime + "Roles" in request for runtime in RUNTIMES):
+    if request and any(key in request for key in ("roles", *LEGACY_KEYS)):
         raise ValueError(f"Set model and effort only in {user_config.path()}, not worker requests")
     value = ensure_global()["config"]
     return [(str(user_config.path()), value["workers"])]
@@ -109,9 +135,9 @@ def resolve(runtime, role, *, project=None, request=None, definition=None, stage
     selected = layers(project, request) if prepared is None else prepared
     result = {"sources": {}}
     for source, workers in selected:
-        config = workers[runtime + "Roles"][role]
+        config = workers["roles"][role][runtime]
         for values, origin in ((config, source), (config.get("stages", {}).get(stage, {}), source + ":stages." + stage)):
-            for key in ("model", "effort"):
+            for key in FIELDS:
                 if key in values:
                     result[key] = values[key]
                     result["sources"][key] = origin

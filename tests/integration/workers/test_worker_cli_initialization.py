@@ -45,7 +45,13 @@ def snapshot(folder):
 def test_worker_inspection_validates_existing_config_without_global_writes(project, monkeypatch, command):
     root, source = project
     source.parent.mkdir(parents=True)
-    source.write_text(json.dumps(role_settings.initial_config()), encoding="utf-8")
+    config = role_settings.initial_config()
+    if command == "query":
+        roles = config["workers"]["roles"]
+        config = {"configVersion": 1, "workers": {
+            runtime + "Roles": {role: entries[runtime] for role, entries in roles.items()}
+            for runtime in role_settings.RUNTIMES}}
+    source.write_text(json.dumps(config), encoding="utf-8")
     before = snapshot(source.parent.parent)
     workspace_before = snapshot(root)
     monkeypatch.setattr(role_settings, "ensure_global", lambda **_: pytest.fail("worker initialized global configuration"))
@@ -81,7 +87,7 @@ def test_worker_missing_or_incomplete_config_requires_parent_without_creating_lo
     _, source = project
     if state != "missing":
         source.parent.mkdir(parents=True)
-        source.write_text('{"configVersion":1,"workers":{}}' if state == "incomplete" else "{invalid", encoding="utf-8")
+        source.write_text(json.dumps({"configVersion": user_config.CONFIG_VERSION, "workers": {}}) if state == "incomplete" else "{invalid", encoding="utf-8")
     before = snapshot(source.parent.parent)
     monkeypatch.setattr(role_settings, "ensure_global", lambda **_: pytest.fail("worker attempted repair"))
     assert unified.main(argv) == 1

@@ -1,33 +1,45 @@
 {
-  "configVersion": 1,
+  "configVersion": 2,
   "workers": {
-    "codexRoles": {
-      "researcher": {"model": "inherit", "effort": "inherit"},
-      "dev-small": {"model": "gpt-6-luna", "effort": "high"},
-      "dev-medium": {"model": "gpt-6.1-sol", "effort": "high"},
-      "verifier": {"model": "gpt-6-luna", "effort": "high"},
-      "code-reviewer": {"model": "inherit", "effort": "inherit"},
-      "reviewer-small": {"model": "gpt-6.1-terra", "effort": "high"}
-    },
-    "claudeRoles": {
-      "researcher": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"},
-      "dev-small": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"},
-      "dev-medium": {"model": "claude-sonnet-5-5[1m]", "effort": "high"},
-      "verifier": {"model": "claude-sonnet-5-5[1m]", "effort": "low"},
-      "code-reviewer": {
-        "model": "claude-opus-5-5",
-        "effort": "high",
-        "stages": {"followup": {"model": "claude-sonnet-5-5[1m]"}}
+    "roles": {
+      "researcher": {
+        "claude": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"},
+        "codex": {"model": "inherit", "effort": "inherit"},
+        "grok": {"model": "inherit", "effort": "medium"}
       },
-      "reviewer-small": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"}
-    },
-    "grokRoles": {
-      "researcher": {"model": "inherit", "effort": "medium"},
-      "dev-small": {"model": "inherit", "effort": "medium"},
-      "dev-medium": {"model": "inherit", "effort": "high"},
-      "verifier": {"model": "inherit", "effort": "low"},
-      "code-reviewer": {"model": "inherit", "effort": "high"},
-      "reviewer-small": {"model": "inherit", "effort": "medium"}
+      "dev-small": {
+        "claude": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"},
+        "codex": {"model": "gpt-6-luna", "effort": "high"},
+        "grok": {"model": "inherit", "effort": "medium"}
+      },
+      "dev-medium": {
+        "claude": {"model": "claude-sonnet-5-5[1m]", "effort": "high"},
+        "codex": {"model": "gpt-6.1-sol", "effort": "high"},
+        "grok": {"model": "inherit", "effort": "high"}
+      },
+      "verifier": {
+        "claude": {"model": "claude-sonnet-5-5[1m]", "effort": "low"},
+        "codex": {"model": "gpt-6-luna", "effort": "high"},
+        "grok": {"model": "inherit", "effort": "low"}
+      },
+      "code-reviewer": {
+        "claude": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "stages": {
+            "followup": {
+              "model": "claude-sonnet-5-5[1m]"
+            }
+          }
+        },
+        "codex": {"model": "inherit", "effort": "inherit"},
+        "grok": {"model": "inherit", "effort": "high"}
+      },
+      "reviewer-small": {
+        "claude": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"},
+        "codex": {"model": "gpt-6.1-terra", "effort": "high"},
+        "grok": {"model": "inherit", "effort": "medium"}
+      }
     }
   }
 }

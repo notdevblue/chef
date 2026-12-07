@@ -105,7 +105,7 @@ def test_worker_admission_failure_1(tmp_path, capsys):
                     if case_id == 'test_routing_and_model_selection_use_one_global_snapshot':
                         project.global_config.parent.mkdir(parents=True, exist_ok=True)
                         project.global_config.write_text(json.dumps({"workers": {"mode": "codex",
-                            "codexRoles": {"dev-medium": {"model": "snapshot-model", "effort": "high"}}}}))
+                            "roles": {"dev-medium": {"codex": {"model": "snapshot-model", "effort": "high"}}}}}))
                         original = controller.policy.resolve
 
                         def change_after_routing(*args, **kwargs):
@@ -114,7 +114,7 @@ def test_worker_admission_failure_1(tmp_path, capsys):
                                 return result
                             value = json.loads(project.global_config.read_text())
                             value["workers"]["mode"] = "claude"
-                            value["workers"]["codexRoles"]["dev-medium"]["model"] = "later-model"
+                            value["workers"]["roles"]["dev-medium"]["codex"]["model"] = "later-model"
                             project.global_config.write_text(json.dumps(value))
                             return result
 

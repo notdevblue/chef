@@ -112,8 +112,7 @@ def main(argv=None):
         try:
             if os.environ.get("CHEF_WORKER_CONTEXT"):
                 value, before = user_config.snapshot(user_config.path())
-                if (before is None or type(value.get("configVersion")) is not int
-                        or value["configVersion"] != user_config.CONFIG_VERSION):
+                if before is None or user_config.version_of(value) is None:
                     raise ValueError("the parent must initialize the global Chef configuration")
                 role_settings.validate_config(value, complete=True)
             else:

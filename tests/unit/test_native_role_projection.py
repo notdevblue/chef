@@ -20,7 +20,7 @@ def test_project_extension_uses_global_settings_without_replacing_role_body(tmp_
     assert initial.source_bytes is None and not config.exists()
 
     data = role_settings.initial_config()
-    data["workers"][runtime + "Roles"]["dev-medium"] = {
+    data["workers"]["roles"]["dev-medium"][runtime] = {
         "model": "alternate-model", "effort": effort,
         "stages": {"followup": {"model": "followup-model"}},
     }
@@ -52,7 +52,7 @@ def test_project_alias_uses_one_policy_for_native_and_guarded_cli(tmp_path, monk
     source = source.replace('name = "chef:dev-medium"', 'name = "sample-builder"')
     source = source.replace("AGENTS.md", "PROJECT-RULES.md", 1)
     settings = role_settings.initial_config()["workers"]
-    settings["codexRoles"]["dev-medium"] = {"model": "alternate-model", "effort": "xhigh"}
+    settings["roles"]["dev-medium"]["codex"] = {"model": "alternate-model", "effort": "xhigh"}
     prepared = [("global", settings)]
     path = tmp_path / "sample-builder.toml"
     path.write_text(source, encoding="utf-8")

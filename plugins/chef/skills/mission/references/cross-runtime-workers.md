@@ -152,30 +152,37 @@ chef dispatch U1 --role researcher --retry
 
 Claude·Codex·Grok의 모델·effort 실행 기준은 **`~/.chef/config.json` 한 파일**이다. 각 설치본의 설정이나 역할 헤더를 기본값으로 겹쳐 읽지 않는다. `templates/user-config.json`은 최초 생성·구형 파일의 일회 보완·doctor의 누락 복구용 템플릿이며, 이미 완성된 전역 파일을 읽을 때는 열지 않는다. native 헤더도 이 템플릿에서 생성한 등록 기준일 뿐 최종 모델을 정하지 않는다.
 
-첫 세션 로드, Chef CLI의 실제 명령 실행 또는 doctor 점검에서 파일이 없으면 생성한다. 기존 구형 파일은 계정·서비스 선택과 사용자 모델·effort를 보존하면서 누락된 값만 채우고 `configVersion: 1`을 기록한다. 세 런타임의 동시 초기화는 같은 잠금과 원자적 저장을 사용해 완성된 파일 하나만 발행한다. 플러그인 업데이트는 이미 저장한 모델·effort를 덮어쓰지 않는다.
+첫 세션 로드, Chef CLI의 실제 명령 실행 또는 doctor 점검에서 파일이 없으면 생성한다. `configVersion: 1`의 런타임별 역할 표는 Claude·Codex·Grok 공통으로 `configVersion: 2`의 `workers.roles`로 자동 이전한다. 저장된 모델·effort·단계값(단계 생략 포함)과 계정·라우팅은 그대로 보존하고 이전 키만 제거한다. 버전이 없는 기존 파일은 종전처럼 누락된 값만 채운다. 세 런타임은 같은 잠금과 원자적 저장을 사용한다. 이전 버전과 함께 쓰거나 되돌려야 한다면 [업데이트와 복원](../../../../../docs/install.md#업데이트)을 참고한다.
 
-전역 파일에는 다음 구조로 여섯 역할의 모델·effort를 세 런타임 모두 명시한다. 아래는 일부 필드 예시이며 실제 파일은 초기화기가 완성한다.
+전역 파일의 `workers.roles.<역할>.<런타임>`에 모델과 effort를 명시한다. 한 역할 아래에서 Claude·Codex·Grok 설정을 모두 편집하며, 다른 역할이나 런타임으로부터 기본값을 가져오지 않는다. 아래는 두 역할만 발췌한 예시다.
 
 ```json
 {
-  "configVersion": 1,
+  "configVersion": 2,
   "workers": {
-    "codexRoles": {"dev-small": {"model": "gpt-6-luna", "effort": "high"}},
-    "claudeRoles": {
+    "roles": {
+      "dev-small": {
+        "claude": {"model": "claude-sonnet-5-5[1m]", "effort": "medium"},
+        "codex": {"model": "gpt-6-luna", "effort": "high"},
+        "grok": {"model": "inherit", "effort": "medium"}
+      },
       "code-reviewer": {
-        "model": "claude-opus-5-5",
-        "effort": "high",
-        "stages": {"followup": {"model": "claude-sonnet-5-5[1m]"}}
+        "claude": {
+          "model": "claude-opus-5-5",
+          "effort": "high",
+          "stages": {"followup": {"model": "claude-sonnet-5-5[1m]"}}
+        },
+        "codex": {"model": "inherit", "effort": "inherit"},
+        "grok": {"model": "inherit", "effort": "high"}
       }
-    },
-    "grokRoles": {"verifier": {"model": "inherit", "effort": "low"}}
+    }
   }
 }
 ```
 
-역할 키는 `researcher`, `dev-small`, `dev-medium`, `verifier`, `code-reviewer`, `reviewer-small`이다. `stages`는 `initial`, `followup`, `escalated`의 선택 override이며 해당 단계의 필드가 없으면 같은 파일의 역할 기본값을 사용한다. 예를 들어 Claude 심층 리뷰의 followup 모델은 전역 파일에 Sonnet으로 명시한다. 모델을 모든 단계에서 바꾸려면 해당 stage도 함께 수정하거나 삭제한다.
+역할 키는 `researcher`, `dev-small`, `dev-medium`, `verifier`, `code-reviewer`, `reviewer-small`이다. 각 역할·런타임의 `stages`는 `initial`, `followup`, `escalated`의 선택 override이며 해당 단계의 필드가 없으면 같은 역할·런타임의 기본값을 사용한다. 예를 들어 Claude 심층 리뷰의 followup 모델은 `workers.roles.code-reviewer.claude.stages.followup.model`에 둔다. 모델을 모든 단계에서 바꾸려면 해당 stage도 함께 수정하거나 삭제한다.
 
-프로젝트 `workers.codexRoles`·`claudeRoles`·`grokRoles`, 역할 정의 헤더의 모델·effort와 기존 `rolePolicy.model`은 공통 라우터의 모델 선택에 사용하지 않는다. 요청에 런타임별 모델 설정을 넘기면 전역 파일에서 수정하라는 오류를 반환한다. 프로젝트 어댑터는 역할 이름·지침·도구·가드·서비스 라우팅을 계속 정하며 `rolePolicy.subagents`도 유지한다. 역할별 모델을 찾을 때는 전역 파일만 읽는다.
+프로젝트의 `workers.roles`와 구형 모델 키, 역할 정의 헤더의 모델·effort와 기존 `rolePolicy.model`은 공통 라우터의 모델 선택에 사용하지 않는다. 요청에 이 모델 설정을 넘기면 전역 파일에서 수정하라는 오류를 반환한다. 프로젝트 어댑터는 역할 이름·지침·도구·가드·서비스 라우팅을 계속 정하며 `rolePolicy.subagents`도 유지한다. `workers.roleRouting`은 모델과 별도로 어느 서비스에 보낼지 정한다.
 
 `"inherit"`는 native 역할 또는 외부 CLI의 상속 동작을 선택한다. 외부 CLI에서는 model·effort 옵션을 생략해 해당 CLI 설정을 사용하며 다른 서비스 코디네이터의 모델을 상속하지 않는다. 빈 문자열·null·잘못된 effort·손상된 JSON·지원하지 않는 configVersion은 오류다. 이를 설치본 기본값이나 다른 모델로 숨기지 않는다.
 
@@ -190,7 +197,7 @@ python <plugin-root>/chef_cli.py doctor --runtime codex
 python <plugin-root>/chef_cli.py config sync-native --runtime codex
 ```
 
-show는 전역 파일 경로·생성/보완 여부, model·effort·필드 출처, native 등록 차이를 반환한다. 프로젝트 역할 정의가 특정 서비스에 없으면 전역 모델은 보여 주고 해당 역할의 nativeError만 표시한다. 파견 결과의 route도 선택값과 출처를 보관한다.
+show는 전역 파일 경로·생성/이전/보완 여부, model·effort·필드 출처, native 등록 차이를 반환한다. 프로젝트 역할 정의가 특정 서비스에 없으면 전역 모델은 보여 주고 해당 역할의 nativeError만 표시한다. 파견 결과의 route도 선택값과 출처를 보관한다.
 
 doctor는 전역 파일의 생성·누락 항목 보완과 형식·모델·effort·native 등록 차이를 점검한다. 이미 선택한 값을 바꾸거나 손상된 파일을 초기값으로 덮어쓰지 않는다. 완성된 파일에서 필수 항목을 지웠으면 실제 파견은 중단하고 doctor로 복구한다. 전역 config 외의 ACTIVE·어댑터·다른 사용자 파일은 자동 수정하지 않는다.
 
