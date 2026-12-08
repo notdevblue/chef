@@ -2,6 +2,8 @@
 
 Use the [dispatcher reference](../plugins/chef/skills/mission/references/cross-runtime-workers.md) for commands, routing, accounts, and model settings. Hermes has a [separate backend contract](../plugins/chef/hermes/README.md).
 
+Managed Codex `dev-small` and `dev-medium` workers inherit the selected Codex configuration's sandbox and approval policies. Chef still requires trusted writer hooks and enforces worker context and scope. Chef does not grant full access itself. On Linux, sandboxed shell queries may fail because the worker cannot see the host supervisor's PID. This inheritance change does not apply to read-only or verifier roles, Hermes, Claude, or Grok.
+
 ## Scoped reads
 
 Read workers can access the workspace and exact absolute external files pinned by SHA-256 in `workers.readOnlySources`. Native tools follow the same scope. Use supported literal queries instead of shell composition.

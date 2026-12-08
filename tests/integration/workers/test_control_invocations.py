@@ -27,7 +27,7 @@ from chef.workers import context, read_operations, verification
 from tests.integration.workers.control_setup import WORKER_READ_COMMANDS, owner_arguments, wrong_selector, read_arguments, worker, command, payload
 
 
-def test_codex_verifier_sandbox_grants_only_its_validated_project_cache(worker, tmp_path, monkeypatch):
+def test_codex_sandbox_options_preserve_role_policy_and_verifier_cache_scope(worker, tmp_path, monkeypatch):
     import copy
     from pathlib import Path
     from chef.verification import execution
@@ -50,12 +50,15 @@ def test_codex_verifier_sandbox_grants_only_its_validated_project_cache(worker, 
     argv = backends.command(*args, worker_data=worker)
     assert argv[argv.index("--sandbox") + 1] == "workspace-write"
     assert [argv[index + 1] for index, value in enumerate(argv) if value == "--add-dir"] == [str(expected)]
-    for role in ("researcher", "dev-medium"):
+    for role in ("researcher", "code-reviewer", "reviewer-small"):
         argv = backends.command("codex", "fixture-cli", role, config, worker["cwd"], tmp_path, {},
                                 worker_data=worker)
         assert "--add-dir" not in argv
+        assert argv[argv.index("--sandbox") + 1] == "read-only"
     supervised = {**worker, "owner": {**worker["owner"], "supervisedVerification": True}}
-    assert "--add-dir" not in backends.command(*args, worker_data=supervised)
+    argv = backends.command(*args, worker_data=supervised)
+    assert "--add-dir" not in argv
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
     with pytest.raises(ValueError, match="sandbox project differs"):
         verification.writable_directories(worker, str(other))
     with pytest.raises(ValueError, match="sandbox project differs"):
@@ -73,6 +76,18 @@ def test_codex_verifier_sandbox_grants_only_its_validated_project_cache(worker, 
     assert "--add-dir" not in backends.command(*args, worker_data=missing)
     with pytest.raises(ValueError):
         verification.writable_directories(missing, worker["cwd"])
+
+    for role in ("dev-small", "dev-medium"):
+        for resume in (False, True):
+            argv = backends.command("codex", "fixture-cli", role, {**config, "resume": resume}, worker["cwd"],
+                                    tmp_path, {}, worker_data=worker)
+            assert "--sandbox" not in argv and "--dangerously-bypass-approvals-and-sandbox" not in argv
+            assert "--add-dir" not in argv
+            assert not any(value.startswith("sandbox_mode=") for value in argv)
+            assert argv[argv.index("--enable") + 1] == "hooks"
+            assert argv[argv.index("--disable") + 1] == "multi_agent"
+            assert any(value.startswith("shell_environment_policy.set.CHEF_WORKER_CONTEXT=") for value in argv)
+            assert (argv[-3:-1] == ["resume", "fixture"]) == resume
 
 
 def test_cross_cache_verifier_uses_the_validated_issuer_authority(worker, tmp_path, monkeypatch):

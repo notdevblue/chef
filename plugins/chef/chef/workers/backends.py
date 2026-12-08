@@ -440,9 +440,15 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
         return argv + ["--resume" if config.get("resume") else "--session-id", config["session"]]
     if runtime == "codex":
         argv = [executable, "--no-daemon", "exec", "--json", "--color", "never", "--enable", "hooks",
-                "--disable", "multi_agent", "--sandbox", "read-only" if supervised or role in context.READ_ONLY else "workspace-write",
+                "--disable", "multi_agent",
                 "--skip-git-repo-check", "-C", cwd, "-c", 'model_provider="openai"',
                 "-c", 'forced_login_method="chatgpt"', "-c", "developer_instructions=" + json.dumps(config["instructions"])]
+        # Guarded implementation workers inherit the selected Codex policy.
+        # Forcing a Linux PID namespace hides the supervisor from scoped queries.
+        if supervised or role in context.READ_ONLY:
+            argv.extend(("--sandbox", "read-only"))
+        elif role not in ("dev-small", "dev-medium"):
+            argv.extend(("--sandbox", "workspace-write"))
         if not supervised and role == "verifier" and worker_data and worker_data.get("owner", {}).get("verification"):
             from chef.workers.verification import writable_directories
 
