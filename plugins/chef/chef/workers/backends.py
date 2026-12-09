@@ -151,7 +151,10 @@ def role_config(runtime, role, settings=None):
             "have, ignores, filelog, annotate, dirs) require the registered project read-query provider; print -o is forbidden. "
             "Do not read through python -c, arbitrary interpreter scripts, shell substitutions, redirection or write pipelines. "
             "If a required operation is denied, report the exact command and reason without retrying a wrapper.")
-    config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
+    # A proposal worker returns JSON. The supervisor already holds the preimage
+    # hashes and applies the edit, so this worker is not told to run a shell query.
+    if not (runtime == "grok" and role in ("dev-small", "dev-medium")):
+        config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
     return config
 
 
@@ -249,7 +252,7 @@ def tools_for(role):
 
 def grok_tools(role, *, supervised=False):
     tools = ["Read", "Grep", "Glob"]
-    if not supervised and role not in context.READ_ONLY:
+    if not supervised and role not in context.READ_ONLY and role not in ("dev-small", "dev-medium"):
         tools.append("Bash")
     return tools
 
@@ -293,9 +296,6 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
                     item["capabilities"] = list(item["tools"])
                 elif runtime == "grok":
                     item["tools"] = grok_tools(role_name(role), supervised=bound_verification and role_name(role) == "verifier")
-                    if role_name(role) in ("dev-small", "dev-medium"):
-                        # Structured edit proposals are applied by the supervisor.
-                        item["tools"].extend(("Write", "Edit", "Delete"))
                     item["capabilities"] = list(item["tools"])
                 if bound_verification and role_name(role) == "verifier":
                     item["tools"] = [tool for tool in item["tools"] if tool not in ("Bash", "PowerShell")]

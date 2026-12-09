@@ -25,13 +25,19 @@ def test_worker_denial_uses_only_the_supported_permission_shape(runtime, monkeyp
         "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Scoped edit denied"}}
 
 
-def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_path, monkeypatch):
+def test_grok_proposal_worker_reads_without_a_shell(tmp_path, monkeypatch):
     config = {"instructions": "Read the orchard handbook.", "model": "inherit", "effort": "inherit", "session": "sample"}
     tail = (config, str(tmp_path), tmp_path, {})
-    argv = backends.command("grok", "grok", "dev-small", *tail)
-    assert "Bash" in argv[argv.index("--tools") + 1].split(",")
-    assert "Bash" not in argv[argv.index("--disallowed-tools") + 1].split(",")
-    assert not any(value == "--allow" and argv[index + 1] == "Bash" for index, value in enumerate(argv))
+    shell_queries = backends.read_operations.instructions()
+    for role in ("dev-small", "dev-medium"):
+        argv = backends.command("grok", "grok", role, *tail)
+        assert argv[argv.index("--tools") + 1].split(",") == ["Read", "Grep", "Glob"]
+        assert "Bash" in argv[argv.index("--disallowed-tools") + 1].split(",")
+        assert not any(value == "--allow" and argv[index + 1] == "Bash" for index, value in enumerate(argv))
+        assert shell_queries not in backends.role_config("grok", role)["instructions"]
+    assert shell_queries in backends.role_config("claude", "dev-small")["instructions"]
+    verifier = backends.command("grok", "grok", "verifier", *tail)
+    assert "Bash" in verifier[verifier.index("--tools") + 1].split(",")
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
     assert "--json-schema" in argv, "Grok still returns scoped edit proposals"
     for role, owner in (("researcher", {}), ("verifier", {"supervisedVerification": True})):
