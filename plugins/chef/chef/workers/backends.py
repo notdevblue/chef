@@ -637,6 +637,17 @@ class ImplementationChanged(ValueError):
     """The contained execution already returned before this check failed."""
 
 
+class SessionUnacknowledged(ValueError):
+    """The process ended without a recorded native session."""
+
+    code = "session_unacknowledged"
+
+    def __init__(self, message, *, completed=None):
+        super().__init__(message)
+        self.exit_code = getattr(completed, "returncode", None)
+        self.stderr = ((getattr(completed, "stderr", "") or "").strip())[-1500:]
+
+
 def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, context_dir,
         cancelled=None, on_start=None):
     settings = settings or {}
@@ -786,7 +797,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             message = "worker task hooks did not acknowledge SessionStart"
             if runtime in ("codex", "grok"):
                 message += f"; review /hooks in this project using the selected {runtime} account"
-            raise ValueError(message) from error
+            raise SessionUnacknowledged(message, completed=completed) from error
         if result.get("session_id") and result["session_id"] != worker_session:
             raise ValueError("worker output differs from the observed native session")
         result["session_id"] = worker_session

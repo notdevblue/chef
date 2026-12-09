@@ -10,7 +10,7 @@ import pytest
 
 from chef.guards import mission
 from chef.locations import PLUGIN_ROOT
-from chef.workers import backends, context, identity
+from chef.workers import backends, context, controller, identity
 
 
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
@@ -236,8 +236,13 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
                 return SimpleNamespace(returncode=0, stderr="fixture-warning", stdout="")
 
             monkeypatch.setattr(backends.process, "run", warned_without_session)
-            with pytest.raises(ValueError):
+            with pytest.raises(backends.SessionUnacknowledged) as missing:
                 backends.run(*args, **{**kwargs, "context_dir": tmp_path / "warned-none"})
+            assert missing.value.code == "session_unacknowledged"
+            assert missing.value.exit_code == 0 and "fixture-warning" in missing.value.stderr
+            stored = controller.inspection_payload(missing.value)
+            assert stored["ok"] is False and stored["errorCode"] == "session_unacknowledged"
+            assert stored["exit_code"] == 0 and "fixture-warning" in stored["stderr"]
 
             def failed(argv, prompt, *, env, **kwargs):
                 return SimpleNamespace(returncode=2, stderr="fixture-cli-down", stdout="")

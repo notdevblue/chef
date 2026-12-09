@@ -104,8 +104,11 @@ def _reservation(data):
     home = Path(os.path.normcase(os.path.realpath(lease["store"])))
     if home not in admission.known_stores(data["cwd"]):
         raise ValueError("worker reservation store is not bound to the workspace")
-    store = Store(home)
-    record = store.get(lease["key"], reconcile=False)
+    # The worker hook may be inside a sandbox that can read this store but cannot
+    # create ~/.chef/workers/registry.lock.gate. Verification is a read.
+    store = Store(home, create=False)
+    found = store.inspect_records(required=True, key=lease["key"])
+    record = found[0] if found else None
     if (not record or record.get("token") != lease["token"] or record.get("status") != "running"
             or record.get("pid") != data["pid"] or not process_owner_alive(record)
             or record.get("route", {}).get("runtime") != data["backend"]):
