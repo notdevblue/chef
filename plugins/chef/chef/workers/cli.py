@@ -42,12 +42,6 @@ def error_payload(error):
         payload["errorCode"] = code
     if getattr(error, "retry_after", None) is not None:
         payload["retryAfter"] = error.retry_after
-    exit_code = getattr(error, "exit_code", None)
-    if type(exit_code) is int:
-        payload["exit_code"] = exit_code
-    stderr = getattr(error, "stderr", None)
-    if isinstance(stderr, str) and stderr:
-        payload["stderr"] = stderr
     unavailable = getattr(error, "unavailable", None)
     if isinstance(unavailable, list) and unavailable:
         payload["unavailable"] = unavailable
@@ -81,7 +75,7 @@ def summary(value, store, *, expose_token=False, public_read=False):
         if not result_path.exists():
             atomic_write_json(result_path, result, create_parents=True)
         output["details"] = str(result_path)
-        compact = {name: result[name] for name in ("ok", "errorCode", "retryAfter", "session_id", "exit_code", "stderr") if name in result}
+        compact = {name: result[name] for name in ("ok", "errorCode", "retryAfter", "session_id", "exit_code") if name in result}
         if isinstance(result.get("unavailable"), list) and result["unavailable"]:
             compact["unavailable"] = result["unavailable"]
         truncated = False

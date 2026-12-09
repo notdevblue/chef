@@ -564,7 +564,7 @@ def _reserve_dispatch(store, request, candidates, previous, owner, submission, s
             try:
                 (launch or launch_supervisor)(store, record, directory)
             except BaseException as error:
-                store.finish(record["key"], record["token"], inspection_payload(error), status="needs-inspection")
+                store.finish(record["key"], record["token"], {"ok": False, "error": str(error)}, status="needs-inspection")
                 raise
     return {**record, "native": native, "actualRole": request["actualRole"], "brief": request["prompt"] if native else None}
 
@@ -613,21 +613,6 @@ def finalize_review(store, record):
         recorded = {"status": "blocked", "error": str(error)}
     atomic_write_json(attempt_directory(store, record) / "review-record.json", recorded, durable=True)
     return {**record, "reviewRecord": recorded}
-
-
-def inspection_payload(error):
-    """Keep a coded failure and its process tail on a needs-inspection result."""
-    payload = {"ok": False, "error": str(error)}
-    code = getattr(error, "code", None)
-    if isinstance(code, str) and code:
-        payload["errorCode"] = code
-    exit_code = getattr(error, "exit_code", None)
-    if type(exit_code) is int:
-        payload["exit_code"] = exit_code
-    stderr = getattr(error, "stderr", None)
-    if isinstance(stderr, str) and stderr:
-        payload["stderr"] = stderr
-    return payload
 
 
 def supervise(key, token, *, store=None):
@@ -749,7 +734,7 @@ def supervise(key, token, *, store=None):
             state = "needs-inspection"
         finished = store.finish(key, token, result, status=state)
     except BaseException as error:
-        store.finish(key, token, inspection_payload(error), status="needs-inspection")
+        store.finish(key, token, {"ok": False, "error": str(error)}, status="needs-inspection")
         raise
     if finished["status"] == "completed" and request.get("recordReview"):
         return finalize_review(store, finished)

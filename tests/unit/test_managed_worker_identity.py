@@ -130,11 +130,11 @@ def test_sandboxed_session_start_reads_a_read_only_worker_store(tmp_path, monkey
     monkeypatch.setattr(controller, "ownership", lambda request: ({}, owner))
     home.chmod(0o555)
     try:
-        recorded = context.normalize({"hook_event_name": "SessionStart", "session_id": "reported-session",
+        recorded = context.normalize({"hook_event_name": "SessionStart", "session_id": "launched-session",
                                       "cwd": str(root)}, "grok")
-        assert recorded["chef_worker_session"] == "reported-session"
-        assert identity.observed_session(data) == "reported-session"
-        assert root in identity.session_path(data).resolve().parents
+        marker = Path(data["contextPath"]).parent / identity.SESSION_FILE
+        assert recorded["chef_worker_session"] == "launched-session"
+        assert marker.is_file() and identity.observed_session(data) == "launched-session"
     finally:
         home.chmod(0o700)
 

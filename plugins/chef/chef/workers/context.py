@@ -61,20 +61,6 @@ def normalize(payload, runtime):
         return payload
     if data["backend"] != runtime:
         raise ValueError("worker hook runtime differs from assigned backend")
-    if payload.get("hook_event_name") == "SessionStart" and data["phase"] == "work":
-        from chef.workers.identity import remember_session, verify_reservation
-
-        # Record the session before tool-cwd checks. A SessionStart whose cwd
-        # does not match the workspace must not skip the acknowledgement.
-        # Grok may report a different id than --session-id. Record that id; the
-        # supervisor still requires the model result to name the same session.
-        session = payload.get("session_id")
-        if (data.get("expectedSession") and session != data["expectedSession"]
-                and data.get("backend") != "grok"):
-            raise ValueError("native SessionStart differs from the launched worker session")
-        if data["owner"].get("lease"):
-            verify_reservation(data)
-        remember_session(data, session)
     input_control = not ambient_shell(payload, data)
     cwd = os.path.realpath(payload.get("cwd") or data["cwd"])
     if input_control and not same_path(cwd, data["cwd"]) and not inside_real_root(data["cwd"], cwd):
@@ -86,6 +72,17 @@ def normalize(payload, runtime):
                 target = os.path.realpath(os.path.join(cwd, inputs[key]))
                 if not same_path(target, data["cwd"]) and not inside_real_root(data["cwd"], target):
                     raise ValueError("worker tool working directory escaped its workspace")
+    if payload.get("hook_event_name") == "SessionStart" and data["phase"] == "work":
+        from chef.workers.identity import remember_session, verify_reservation
+
+        # The native listener reports its actual session inside the already
+        # bound job. An expected ID is available for Claude/Grok and resumed Codex.
+        session = payload.get("session_id")
+        if data.get("expectedSession") and session != data["expectedSession"]:
+            raise ValueError("native SessionStart differs from the launched worker session")
+        if data["owner"].get("lease"):
+            verify_reservation(data)
+        remember_session(data, session)
     owner = data["owner"]
     actor, session = "chef-" + data["backend"] + "-worker", None
     if owner.get("lease"):

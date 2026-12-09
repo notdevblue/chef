@@ -31,13 +31,9 @@ def normalize_payload(payload, runtime=""):
             if target not in result and source in result:
                 result[target] = result[source]
         if "hook_event_name" not in result:
-            raw = str(result.get("hookEventName") or "")
-            # PascalCase names such as SessionStart must stay intact. title()
-            # would turn them into Sessionstart and skip the session record.
-            if "_" not in raw and raw[:1].isupper():
-                result["hook_event_name"] = raw
-            else:
-                result["hook_event_name"] = "".join(part.title() for part in raw.split("_"))
+            result["hook_event_name"] = "".join(
+                part.title() for part in str(result.get("hookEventName", "")).split("_")
+            )
         if not result.get("cwd"):
             result["cwd"] = result.get("workspaceRoot") or os.environ.get("GROK_WORKSPACE_ROOT", "")
         if not result.get("session_id"):

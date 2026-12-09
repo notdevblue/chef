@@ -152,11 +152,6 @@ def role_config(runtime, role, settings=None):
             "Do not read through python -c, arbitrary interpreter scripts, shell substitutions, redirection or write pipelines. "
             "If a required operation is denied, report the exact command and reason without retrying a wrapper.")
     config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
-    if runtime == "grok":
-        config["instructions"] += (
-            "\nOn Grok, read file contents with the Read tool. When a shell query is required, copy the "
-            "executable and script paths exactly, without adding quotation marks, and use that form only "
-            "for exists, search, and a registered project provider.")
     return config
 
 
@@ -513,21 +508,6 @@ def startup_failure(completed):
     return failure
 
 
-def _remove_grok_session_record(data):
-    """Drop the workspace session file after the supervisor has read it."""
-    from chef.workers.identity import session_path
-
-    recorded = session_path(data)
-    if recorded.is_file() and not recorded.is_symlink():
-        recorded.unlink()
-    sessions = recorded.parent
-    base = sessions.parent
-    if sessions.name == "worker-sessions" and sessions.is_dir() and not sessions.is_symlink() and not any(sessions.iterdir()):
-        sessions.rmdir()
-    if base.name == ".chef" and base.is_dir() and not base.is_symlink() and not any(base.iterdir()):
-        base.rmdir()
-
-
 _EDIT_SCHEMA_MARKER = "\nJSON Schema for the edit proposal: "
 
 
@@ -584,10 +564,8 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
     if os.name != "nt":
         argv.extend(("--sandbox", "read-only" if supervised or role in context.READ_ONLY else "workspace"))
     for tool in tools:
-        if tool != "Bash":  # A bare Bash allow is a catch-all and is not granted.
+        if tool != "Bash":  # Shell remains subject to the host's own permission choices.
             argv.extend(("--allow", tool))
-    if "Bash" in tools:
-        argv.extend(("--allow", read_operations.grok_query_allow()))
     argv.extend(("--deny", "MCPTool(*)"))
     denied = ["PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "spawn_subagent"]
     if "Bash" not in tools:
@@ -642,17 +620,6 @@ def run_registered_verification(data, *, duration, directory, cancelled=None, on
 
 class ImplementationChanged(ValueError):
     """The contained execution already returned before this check failed."""
-
-
-class SessionUnacknowledged(ValueError):
-    """The process ended without a recorded native session."""
-
-    code = "session_unacknowledged"
-
-    def __init__(self, message, *, completed=None):
-        super().__init__(message)
-        self.exit_code = getattr(completed, "returncode", None)
-        self.stderr = ((getattr(completed, "stderr", "") or "").strip())[-1500:]
 
 
 def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, context_dir,
@@ -804,7 +771,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             message = "worker task hooks did not acknowledge SessionStart"
             if runtime in ("codex", "grok"):
                 message += f"; review /hooks in this project using the selected {runtime} account"
-            raise SessionUnacknowledged(message, completed=completed) from error
+            raise ValueError(message) from error
         if result.get("session_id") and result["session_id"] != worker_session:
             raise ValueError("worker output differs from the observed native session")
         result["session_id"] = worker_session
@@ -827,7 +794,5 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
     finally:
         data["revoked"] = True
         context_path.write_text(json.dumps(data), encoding="utf-8")
-        if runtime == "grok":
-            _remove_grok_session_record(data)
         if temporary:
             temporary.cleanup()

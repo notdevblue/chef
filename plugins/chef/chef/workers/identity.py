@@ -32,26 +32,9 @@ def attempt_actor(data):
         (lease["key"] + "\0" + lease["token"] + "\0" + data["backend"]).encode()).hexdigest()
 
 
-def session_path(data):
-    """Where this attempt's native session is recorded.
-
-    Claude and Codex hooks can write next to their context file. Grok's
-    workspace sandbox can write the project directory and may refuse to create
-    a file in the supervisor's private temp directory, so the hook records the
-    session inside the workspace instead.
-    """
-    if data.get("backend") == "grok":
-        lease = (data.get("owner") or {}).get("lease") or {}
-        key = lease.get("key")
-        if not isinstance(key, str) or not KEY.fullmatch(key):
-            key = hashlib.sha256(os.path.normcase(str(data.get("contextPath", ""))).encode()).hexdigest()
-        return Path(data["cwd"]) / ".chef" / "worker-sessions" / (key + ".json")
-    return Path(data["contextPath"]).parent / SESSION_FILE
-
-
 def observed_session(data):
-    path = session_path(data)
-    if path.is_symlink() or path.parent.is_symlink():
+    path = Path(data["contextPath"]).parent / SESSION_FILE
+    if path.is_symlink():
         raise ValueError("worker session observation cannot follow a symbolic link")
     with path.open("rb") as stream:
         raw = stream.read(1025)
@@ -67,17 +50,13 @@ def observed_session(data):
 def remember_session(data, session):
     if not isinstance(session, str) or not SESSION.fullmatch(session):
         raise ValueError("native hook did not report a valid worker session")
-    path = session_path(data)
-    base = Path(data["cwd"]) / ".chef" if data.get("backend") == "grok" else path.parent
-    if path.is_symlink() or path.parent.is_symlink() or base.is_symlink():
-        raise ValueError("worker session observation cannot follow a symbolic link")
-    if path.exists():
+    path = Path(data["contextPath"]).parent / SESSION_FILE
+    if path.exists() or path.is_symlink():
         if observed_session(data) != session:
             raise ValueError("worker native session changed during the attempt")
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_json(path, {"actor": attempt_actor(data), "backend": data["backend"],
-                             "session": session}, durable=True)
+    else:
+        atomic_write_json(path, {"actor": attempt_actor(data), "backend": data["backend"],
+                                 "session": session}, durable=True)
 
 
 def _attempt_path(lease):

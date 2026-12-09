@@ -10,7 +10,7 @@ import pytest
 
 from chef.guards import mission
 from chef.locations import PLUGIN_ROOT
-from chef.workers import backends, context, controller, identity
+from chef.workers import backends, context, identity
 
 
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
@@ -31,20 +31,12 @@ def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_p
     argv = backends.command("grok", "grok", "dev-small", *tail)
     assert "Bash" in argv[argv.index("--tools") + 1].split(",")
     assert "Bash" not in argv[argv.index("--disallowed-tools") + 1].split(",")
-    allows = [argv[index + 1] for index, value in enumerate(argv) if value == "--allow"]
-    rule = backends.read_operations.grok_query_allow()
-    assert rule in allows and "Bash" not in allows
-    assert rule.startswith("Bash(*") and "* query *)" in rule and "chef_cli.py" in rule
+    assert not any(value == "--allow" and argv[index + 1] == "Bash" for index, value in enumerate(argv))
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
-    script = backends.read_operations.shell_token(backends.read_operations.SCRIPT)
-    assert script == str(backends.read_operations.SCRIPT)
-    assert script + " query " in backends.read_operations.instructions()
-    assert backends.read_operations.shell_token("/tmp/a b/python") == '"/tmp/a b/python"'
     assert "--json-schema" in argv, "Grok still returns scoped edit proposals"
     for role, owner in (("researcher", {}), ("verifier", {"supervisedVerification": True})):
         read = backends.command("grok", "grok", role, *tail, worker_data={"owner": owner})
         assert "Bash" not in read[read.index("--tools") + 1].split(",")
-        assert rule not in [read[index + 1] for index, value in enumerate(read) if value == "--allow"]
     assert "--json-schema" not in backends.command("grok", "grok", "dev-small", *tail, json_schema=False)
     home = tmp_path / "grok-home"
     home.mkdir()
@@ -79,21 +71,13 @@ def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_p
     def accept(argv, _prompt, *, env, **kwargs):
         data = json.loads(Path(env[context.ENV]).read_text(encoding="utf-8"))
         session = data["expectedSession"]
-        other = {**data, "contextPath": data["contextPath"] + ".other", "expectedSession": "launched-session"}
-        with monkeypatch.context() as patched:
-            patched.setattr(context, "read", lambda: other)
-            context.normalize({"hook_event_name": "SessionStart", "session_id": "reported-session",
-                               "cwd": other["cwd"]}, "grok")
-        assert identity.observed_session(other) == "reported-session"
-        identity.session_path(other).unlink()
         with monkeypatch.context() as hook:
             hook.setenv(context.ENV, env[context.ENV])
             context.normalize({"hook_event_name": "SessionStart", "session_id": session, "cwd": str(workspace)}, "grok")
         proposal = {"summary": "counted", "changes": [{
             "path": "fruit.txt", "beforeSha256": backends.edits.file_hash(fruit), "content": "two\n"}]}
-        recorded = identity.session_path(data)
-        assert recorded.is_file() and workspace.resolve() in recorded.resolve().parents
-        assert identity.observed_session(data) == session
+        recorded = Path(data["contextPath"]).parent / identity.SESSION_FILE
+        assert recorded.is_file() and identity.observed_session(data) == session
         text = "```json\n" + json.dumps(proposal) + "\n```"
         row = {"type": "result", "subtype": "success", "result": text, "session_id": session}
         return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(row))
@@ -244,13 +228,8 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
                 return SimpleNamespace(returncode=0, stderr="fixture-warning", stdout="")
 
             monkeypatch.setattr(backends.process, "run", warned_without_session)
-            with pytest.raises(backends.SessionUnacknowledged) as missing:
+            with pytest.raises(ValueError):
                 backends.run(*args, **{**kwargs, "context_dir": tmp_path / "warned-none"})
-            assert missing.value.code == "session_unacknowledged"
-            assert missing.value.exit_code == 0 and "fixture-warning" in missing.value.stderr
-            stored = controller.inspection_payload(missing.value)
-            assert stored["ok"] is False and stored["errorCode"] == "session_unacknowledged"
-            assert stored["exit_code"] == 0 and "fixture-warning" in stored["stderr"]
 
             def failed(argv, prompt, *, env, **kwargs):
                 return SimpleNamespace(returncode=2, stderr="fixture-cli-down", stdout="")

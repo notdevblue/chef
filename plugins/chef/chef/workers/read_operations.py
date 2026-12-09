@@ -22,23 +22,6 @@ SCRIPT = PLUGIN_ROOT / "chef_cli.py"
 MAX_BYTES = 1024 * 1024
 MAX_LINES = 1000
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
-_PLAIN_SHELL_TOKEN = re.compile(r"[A-Za-z0-9._/+@%=,-]+\Z")
-
-
-def shell_token(path):
-    """Leave a path unquoted when it cannot change shell or permission tokenization."""
-    text = str(path)
-    if _PLAIN_SHELL_TOKEN.fullmatch(text):
-        return text
-    return '"' + text + '"'
-
-
-def grok_query_allow():
-    """The dontAsk rule that matches this install's unquoted Chef query command."""
-    name = SCRIPT.name
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
-        raise ValueError("query entry point name cannot be used in a Grok allow rule")
-    return "Bash(*" + name + "* query *)"
 
 
 def fingerprint(path):
@@ -504,8 +487,8 @@ def capabilities(tools, query_names=(), *, structured=True):
 def instructions(query_names=()):
     if any(not isinstance(name, str) or not IDENTIFIER.fullmatch(name) for name in query_names):
         raise ValueError("invalid read-only query provider identifier")
-    executable = shell_token(executable_path(sys.executable))
-    script = shell_token(SCRIPT)
+    executable = '"' + str(executable_path(sys.executable)) + '"'
+    script = '"' + str(SCRIPT) + '"'
     return ("\nBounded UTF-8 queries are available through one literal shell invocation: "
             + executable + " " + script + " query read --path <file> [--start 1 --limit 200]. "
             "Use query exists --path <file> for optional files and query search --path <file> --text <literal> "
