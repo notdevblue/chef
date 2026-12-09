@@ -152,6 +152,11 @@ def role_config(runtime, role, settings=None):
             "Do not read through python -c, arbitrary interpreter scripts, shell substitutions, redirection or write pipelines. "
             "If a required operation is denied, report the exact command and reason without retrying a wrapper.")
     config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
+    if runtime == "grok":
+        config["instructions"] += (
+            "\nOn Grok, read file contents with the Read tool. When a shell query is required, copy the "
+            "executable and script paths exactly, without adding quotation marks, and use that form only "
+            "for exists, search, and a registered project provider.")
     return config
 
 
@@ -579,8 +584,10 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
     if os.name != "nt":
         argv.extend(("--sandbox", "read-only" if supervised or role in context.READ_ONLY else "workspace"))
     for tool in tools:
-        if tool != "Bash":  # Shell remains subject to the host's own permission choices.
+        if tool != "Bash":  # A bare Bash allow is a catch-all and is not granted.
             argv.extend(("--allow", tool))
+    if "Bash" in tools:
+        argv.extend(("--allow", read_operations.grok_query_allow()))
     argv.extend(("--deny", "MCPTool(*)"))
     denied = ["PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "spawn_subagent"]
     if "Bash" not in tools:

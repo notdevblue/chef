@@ -31,12 +31,20 @@ def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_p
     argv = backends.command("grok", "grok", "dev-small", *tail)
     assert "Bash" in argv[argv.index("--tools") + 1].split(",")
     assert "Bash" not in argv[argv.index("--disallowed-tools") + 1].split(",")
-    assert not any(value == "--allow" and argv[index + 1] == "Bash" for index, value in enumerate(argv))
+    allows = [argv[index + 1] for index, value in enumerate(argv) if value == "--allow"]
+    rule = backends.read_operations.grok_query_allow()
+    assert rule in allows and "Bash" not in allows
+    assert rule.startswith("Bash(*") and "* query *)" in rule and "chef_cli.py" in rule
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    script = backends.read_operations.shell_token(backends.read_operations.SCRIPT)
+    assert script == str(backends.read_operations.SCRIPT)
+    assert script + " query " in backends.read_operations.instructions()
+    assert backends.read_operations.shell_token("/tmp/a b/python") == '"/tmp/a b/python"'
     assert "--json-schema" in argv, "Grok still returns scoped edit proposals"
     for role, owner in (("researcher", {}), ("verifier", {"supervisedVerification": True})):
         read = backends.command("grok", "grok", role, *tail, worker_data={"owner": owner})
         assert "Bash" not in read[read.index("--tools") + 1].split(",")
+        assert rule not in [read[index + 1] for index, value in enumerate(read) if value == "--allow"]
     assert "--json-schema" not in backends.command("grok", "grok", "dev-small", *tail, json_schema=False)
     home = tmp_path / "grok-home"
     home.mkdir()
