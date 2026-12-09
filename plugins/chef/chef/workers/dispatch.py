@@ -241,7 +241,7 @@ def main(argv=None):
     from chef.infrastructure.errors import UsageError
     from chef.mission.contracts import StateError
     from chef.verification.contracts import VerificationError
-    from chef.workers.cli import summary
+    from chef.workers.cli import error_payload, summary
 
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--help" in argv or "-h" in argv:
@@ -257,5 +257,5 @@ def main(argv=None):
         return int(job["status"] in ("failed", "cancelled", "needs-inspection")
                    or job.get("reviewRecord", {}).get("status") in ("blocked", "interrupted"))
     except (OSError, ValueError, RuntimeError, GuardOff, UsageError, StateError, VerificationError) as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False))
+        print(json.dumps(error_payload(error), ensure_ascii=False))
         return 1

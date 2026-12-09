@@ -41,7 +41,7 @@ chef dispatch U1 --role researcher --retry
 
 Run standalone from the project with the current bundle. Repeat the base call to collect, not duplicate. Use `--prompt` for additional instructions, `--file` for approved write files, and `--input-path` for additional read inputs. Inspect `worker.runtime`, `worker.profile`, and `worker.reason`. Use reconcile only after checking stopped processes and partial changes. Retry only terminal attempts. Keep `worker.py` key/token APIs for existing automation, not new coordinator calls.
 
-Managed verifier uses the registered plan and returns a real receipt. Independent review is bound to the current passing verification and recorded automatically. Normal shell permission stays with the host. Read scopes and structured write checks still apply. Codex managed editing requires trusted SessionStart and PreToolUse in the workspace; Grok applies structured proposals through the supervisor. See [scoped reads](../../../../../docs/cross-runtime-workers.md#scoped-reads).
+Managed verifier uses the registered plan and returns a real receipt. Independent review is bound to the current passing verification and recorded automatically. Normal shell permission stays with the host. Read scopes and structured write checks still apply. Codex managed editing requires trusted SessionStart and PreToolUse in the workspace; Grok applies structured proposals through the supervisor. API-key and xAI logins still pass `--json-schema`. A Cursor-managed Grok login cannot, so the same schema is requested in the prompt and validated before any edit is applied. A worker process that exits before SessionStart reports its error code and stderr tail. See [scoped reads](../../../../../docs/cross-runtime-workers.md#scoped-reads).
 
 ## Role models
 

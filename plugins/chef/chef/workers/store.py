@@ -230,7 +230,7 @@ class Store:
                 failure = routing.unavailable_failure(available)
                 if failure is not None:
                     from chef.workers.role_settings import RoutingError
-                    raise RoutingError(failure["errorCode"], failure.get("retryAfter")) from unavailable
+                    raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
                 raise
             selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route)
                             and item.get("available") is True)
@@ -274,13 +274,15 @@ class Store:
         for candidate in candidates:
             runtime = candidate.get("runtime")
             health = state["serviceHealth"].get(self._health_key(runtime, candidate.get("accountKey") or candidate.get("profile")), {})
-            available = (candidate.get("available") is True and runtime not in exclude
-                         and routing.candidate_key(candidate) not in exclude
-                         and health.get("retryAfter", 0) <= clock)
-            backed_off = health.get("retryAfter", 0) > clock
-            result.append({**candidate, "available": available,
-                           **({"unavailableReason": "observed account rate-limit backoff",
-                               "retryAfter": health["retryAfter"]} if backed_off else {})})
+            selectable = candidate.get("available") is True
+            backed_off = selectable and health.get("retryAfter", 0) > clock
+            available = (selectable and runtime not in exclude
+                         and routing.candidate_key(candidate) not in exclude and not backed_off)
+            overlaid = {**candidate, "available": available}
+            if backed_off:
+                overlaid.update(unavailableReason="observed account rate-limit backoff",
+                                retryAfter=health["retryAfter"])
+            result.append(overlaid)
         return result
 
     def _health_key(self, runtime, profile=None):
@@ -360,7 +362,7 @@ class Store:
                 failure = routing.unavailable_failure(available)
                 if failure is not None:
                     from chef.workers.role_settings import RoutingError
-                    raise RoutingError(failure["errorCode"], failure.get("retryAfter")) from unavailable
+                    raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
                 raise
             selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route))
             route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})

@@ -6,7 +6,7 @@ import pytest
 from chef.cli import doctor
 from chef.guards import subagents
 from chef.infrastructure import user_config
-from chef.workers import config_cli, policy, role_settings, routing
+from chef.workers import config_cli, dispatch, policy, role_settings, routing
 from chef.workers.store import Store
 
 
@@ -142,7 +142,7 @@ def test_smaller_role_priority_wins_until_that_tier_is_unavailable():
     assert continued["runtime"] == "codex" and continued["fresh"] is False
 
 
-def test_route_keeps_account_priority_beside_role_priority(tmp_path):
+def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch, capsys):
     store = Store(tmp_path / "workers")
     request = {"project": str(tmp_path), "mission": "m", "unit": "U", "role": "dev-small",
                "inputDigest": "digest", "ownerRuntime": "claude", "ownerSession": "owner"}
@@ -156,6 +156,32 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path):
         store.reserve({**request, "unit": "limited"}, [_service(runtime, available=False)
                                                        for runtime in role_settings.RUNTIMES])
     assert caught.value.code == "rate_limited" and caught.value.retry_after == 40
+    expiries = [store.note_rate_limit(runtime, {"errorCode": "rate_limited"})["retryAfter"]
+                for runtime in ("claude", "grok")]
+    missing = {"runtime": "codex", "available": False, "roles": ["dev-small"], "tools": [],
+               "error": "codex CLI is not on PATH", "rolePriority": 100}
+    with pytest.raises(role_settings.RoutingError) as mixed:
+        store.reserve({**request, "unit": "mixed"}, [_service("claude"), _service("grok"), missing])
+    assert mixed.value.code == "rate_limited" and mixed.value.retry_after == min(expiries)
+    assert mixed.value.unavailable == [{"runtime": "codex", "reason": "codex CLI is not on PATH"}]
+    expiries.append(store.note_rate_limit("codex", {"errorCode": "rate_limited"})["retryAfter"])
+    with pytest.raises(role_settings.RoutingError) as health_limited:
+        store.reserve({**request, "unit": "health"}, [_service(runtime) for runtime in role_settings.RUNTIMES])
+    assert health_limited.value.code == "rate_limited" and health_limited.value.retry_after == min(expiries)
+    assert health_limited.value.unavailable is None
+    profile_at = store.note_rate_limit("grok", {"errorCode": "rate_limited"}, profile="grove")["retryAfter"]
+    with pytest.raises(role_settings.RoutingError) as profiled:
+        store.reserve({**request, "unit": "profiled"}, [_service("grok", profile="grove")])
+    assert profiled.value.code == "rate_limited" and profiled.value.retry_after == profile_at
+
+    def deny(_argv):
+        raise role_settings.RoutingError("rate_limited", min(expiries), mixed.value.unavailable)
+
+    monkeypatch.setattr(dispatch, "execute", deny)
+    assert dispatch.main(["U9", "--role", "dev-small"]) == 1
+    reported = json.loads(capsys.readouterr().out)
+    assert reported["errorCode"] == "rate_limited" and reported["retryAfter"] == min(expiries)
+    assert reported["unavailable"][0]["runtime"] == "codex"
 
 
 def test_local_layer_overrides_one_key_and_a_lower_stage(tmp_path, monkeypatch):

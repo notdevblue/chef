@@ -3,6 +3,7 @@
 import io
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -24,7 +25,7 @@ def test_worker_denial_uses_only_the_supported_permission_shape(runtime, monkeyp
         "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Scoped edit denied"}}
 
 
-def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_path):
+def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_path, monkeypatch):
     config = {"instructions": "Read the orchard handbook.", "model": "inherit", "effort": "inherit", "session": "sample"}
     tail = (config, str(tmp_path), tmp_path, {})
     argv = backends.command("grok", "grok", "dev-small", *tail)
@@ -36,6 +37,78 @@ def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_p
     for role, owner in (("researcher", {}), ("verifier", {"supervisedVerification": True})):
         read = backends.command("grok", "grok", role, *tail, worker_data={"owner": owner})
         assert "Bash" not in read[read.index("--tools") + 1].split(",")
+    assert "--json-schema" not in backends.command("grok", "grok", "dev-small", *tail, json_schema=False)
+    home = tmp_path / "grok-home"
+    home.mkdir()
+    auth = home / "auth.json"
+
+    def write_auth(issuer, mode="oidc"):
+        auth.write_text(json.dumps({"login": {"auth_mode": mode, "oidc_issuer": issuer, "key": "secret-token"}}),
+                        encoding="utf-8")
+
+    write_auth("https://cursor.com")
+    assert backends.grok_cursor_managed({"GROK_HOME": str(home)}) is True
+    write_auth("https://auth.x.ai")
+    assert backends.grok_cursor_managed({"GROK_HOME": str(home)}) is False
+    write_auth("https://cursor.com", mode="api_key")
+    assert backends.grok_cursor_managed({"GROK_HOME": str(home)}) is False
+    write_auth("https://cursor.com")
+    workspace = tmp_path / "orchard"
+    state = workspace / "state"
+    state.mkdir(parents=True)
+    fruit = workspace / "fruit.txt"
+    fruit.write_text("one\n", encoding="utf-8")
+    (state / "ACTIVE").write_text(json.dumps({"id": "fixture", "session": "owner", "runtime": "claude"}), encoding="utf-8")
+    monkeypatch.setenv("GROK_HOME", str(home))
+    monkeypatch.delenv("GROK_AUTH_PATH", raising=False)
+    monkeypatch.setattr(backends, "auth", lambda *_: "grok")
+    monkeypatch.setattr(backends, "role_config", lambda *_: {
+        "instructions": "Read the orchard handbook.", "model": "inherit", "effort": "inherit"})
+    monkeypatch.setattr(backends.observations, "collect", lambda *a, **k: {})
+    monkeypatch.setattr(backends.edits, "authorize", lambda *a, **k: None)
+    owner = {"runtime": "claude", "session": "owner", "mission": "fixture", "state": str(state), "files": ["fruit.txt"]}
+
+    def accept(argv, _prompt, *, env, **kwargs):
+        data = json.loads(Path(env[context.ENV]).read_text(encoding="utf-8"))
+        session = data["expectedSession"]
+        with monkeypatch.context() as hook:
+            hook.setenv(context.ENV, env[context.ENV])
+            context.normalize({"hook_event_name": "SessionStart", "session_id": session, "cwd": str(workspace)}, "grok")
+        proposal = {"summary": "counted", "changes": [{
+            "path": "fruit.txt", "beforeSha256": backends.edits.file_hash(fruit), "content": "two\n"}]}
+        text = "```json\n" + json.dumps(proposal) + "\n```"
+        row = {"type": "result", "subtype": "success", "result": text, "session_id": session}
+        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(row))
+
+    calls = []
+
+    def cursor_login(argv, prompt, *, env, **kwargs):
+        calls.append(Path(argv[argv.index("--prompt-file") + 1]).read_text(encoding="utf-8"))
+        assert "--json-schema" not in argv
+        return accept(argv, prompt, env=env)
+
+    monkeypatch.setattr(backends.process, "run", cursor_login)
+    ran = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
+                       context_dir=tmp_path / "cursor-attempt", timeout=10)
+    assert ran["ok"] is True and ran["result"] == "counted" and fruit.read_text(encoding="utf-8") == "two\n"
+    schema = json.dumps(backends.edits.SCHEMA, separators=(",", ":"))
+    assert len(calls) == 1 and schema in calls[0]
+
+    write_auth("https://auth.x.ai")
+    fruit.write_text("one\n", encoding="utf-8")
+    rejected = []
+
+    def reject_then_accept(argv, prompt, *, env, **kwargs):
+        rejected.append(list(argv))
+        if "--json-schema" in argv:
+            return SimpleNamespace(returncode=2, stdout="", stderr="outputSchema (--json-schema) does not apply to Cursor-managed inference")
+        return accept(argv, prompt, env=env)
+
+    monkeypatch.setattr(backends.process, "run", reject_then_accept)
+    retried = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
+                           context_dir=tmp_path / "retry-attempt", timeout=10)
+    assert retried["ok"] is True and fruit.read_text(encoding="utf-8") == "two\n"
+    assert "--json-schema" in rejected[0] and "--json-schema" not in rejected[1] and len(rejected) == 2
 
 
 def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_path, monkeypatch):
@@ -148,6 +221,14 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
         error = "did not acknowledge SessionStart" if event == "none" else "output differs"
         with pytest.raises(ValueError, match=error):
             backends.run(*args, **kwargs)
+        if runtime == "grok" and event == "none":
+            def failed(argv, prompt, *, env, **kwargs):
+                return SimpleNamespace(returncode=2, stderr="fixture-cli-down", stdout="")
+
+            monkeypatch.setattr(backends.process, "run", failed)
+            failed_result = backends.run(*args, **{**kwargs, "context_dir": tmp_path / "failed-attempt"})
+            assert failed_result["ok"] is False and failed_result["errorCode"] == "worker_startup_failed"
+            assert failed_result["exit_code"] == 2 and "fixture-cli-down" in failed_result["error"]
     assert len(calls) == 1
     assert "Read the orchard handbook." in " ".join(calls[0])
 

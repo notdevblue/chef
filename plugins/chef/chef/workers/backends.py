@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import tomllib
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -426,7 +427,89 @@ def claude_worker_settings(path, tools, cwd, settings):
     return owned_tools
 
 
-def command(runtime, executable, role, config, cwd, directory, settings, *, worker_data=None):
+def grok_auth_file(env):
+    override = env.get("GROK_AUTH_PATH") if isinstance(env, dict) else None
+    if isinstance(override, str) and override.strip():
+        return Path(override)
+    home = env.get("GROK_HOME") if isinstance(env, dict) else None
+    root = Path(home) if isinstance(home, str) and home.strip() else Path.home() / ".grok"
+    return root / "auth.json"
+
+
+def _auth_host(value):
+    if not isinstance(value, str) or not value or any(char in value for char in "\x00\r\n") or len(value) > 300:
+        return ""
+    return (urllib.parse.urlparse(value).hostname or "").lower().rstrip(".")
+
+
+def grok_cursor_managed(env):
+    """True when the stored Grok login is only Cursor-managed inference.
+
+    A mixed or unreadable auth file keeps the native schema flag. The worker
+    still retries once if that flag is rejected before a session starts.
+    The credential file is not copied into errors or results.
+    """
+    path = grok_auth_file(env or {})
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    if len(raw) > 1024 * 1024:
+        return False
+    try:
+        store = json.loads(raw)
+    except ValueError:
+        return False
+    if isinstance(store, dict) and ("oidc_issuer" in store or "auth_mode" in store or "issuer" in store):
+        entries = [store]
+    elif isinstance(store, dict):
+        entries = [row for row in store.values() if isinstance(row, dict)]
+    else:
+        return False
+    cursor = other = False
+    for entry in entries:
+        issuer = entry.get("oidc_issuer") or entry.get("oidcIssuer") or entry.get("issuer")
+        mode = str(entry.get("auth_mode") or entry.get("authMode") or "")
+        host = _auth_host(issuer)
+        if mode in ("api_key", "ApiKey", "web_login", "WebLogin"):
+            other = True
+        elif host == "cursor.com" or host.endswith(".cursor.com"):
+            cursor = True
+        elif host or mode:
+            other = True
+    return cursor and not other
+
+
+def cursor_schema_rejected(completed):
+    text = (getattr(completed, "stderr", "") or "") + "\n" + (getattr(completed, "stdout", "") or "")
+    return "Cursor-managed inference" in text and ("outputSchema" in text or "--json-schema" in text)
+
+
+def startup_failure(completed):
+    """A process that exits before SessionStart keeps its own cause."""
+    stderr = (getattr(completed, "stderr", "") or "").strip()
+    if getattr(completed, "returncode", 0) == 0 and not stderr:
+        return None
+    text = stderr or (getattr(completed, "stdout", "") or "").strip()
+    failure = {"ok": False, "exit_code": completed.returncode,
+               "errorCode": "structured_output_unsupported" if cursor_schema_rejected(completed) else "worker_startup_failed"}
+    if text:
+        failure["error"] = text[-1500:]
+    return failure
+
+
+_EDIT_SCHEMA_MARKER = "\nJSON Schema for the edit proposal: "
+
+
+def append_edit_schema(prompt):
+    if _EDIT_SCHEMA_MARKER in prompt:
+        return prompt
+    return prompt + _EDIT_SCHEMA_MARKER + json.dumps(edits.SCHEMA, separators=(",", ":"))
+
+
+def command(runtime, executable, role, config, cwd, directory, settings, *, worker_data=None, json_schema=None):
     supervised = bool(worker_data and worker_data.get("owner", {}).get("supervisedVerification"))
     if runtime == "claude":
         tools = [tool for tool in tools_for(role) if tool not in ("apply_patch", "PowerShell")]
@@ -480,8 +563,8 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
     if "Bash" not in tools:
         denied.append("Bash")
     argv.extend(("--disallowed-tools", ",".join(denied)))
-    if role in ("dev-small", "dev-medium"):
-        argv.extend(("--json-schema", json.dumps(edits.SCHEMA)))
+    if role in ("dev-small", "dev-medium") and json_schema is not False:
+        argv.extend(("--json-schema", json.dumps(edits.SCHEMA if json_schema is None else json_schema)))
     if config["model"] not in ("", "inherit"):
         argv.extend(("--model", config["model"]))
     if config["effort"] not in ("", "inherit"):
@@ -582,18 +665,22 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
     active_path = Path(owner["state"]) / "ACTIVE"
     protected = active_path.read_bytes()
     before = edits.snapshot(cwd, owner.get("files", [])) if runtime == "grok" else {}
+    schema_state = {"native": runtime == "grok" and role in ("dev-small", "dev-medium") and not grok_cursor_managed(env)}
     if runtime == "grok" and role in ("dev-small", "dev-medium"):
         prompt += ("\nReturn one JSON object with summary and changes. Each change has path, beforeSha256, "
                    "and complete UTF-8 content. Use content:null to delete an existing assigned file. "
                    "Renames require a deletion and creation with both exact assigned paths. "
                    "The parent applies validated edit proposals. "
                    "Use only these exact assigned files and preimage hashes: " + json.dumps(before))
+        if not schema_state["native"]:
+            prompt = append_edit_schema(prompt)
 
     def execute(text):
         if role_policy(role_config(runtime, role, settings)) != policy:
             raise ValueError("worker role policy changed before execution")
         (directory / "prompt.txt").write_text(text, encoding="utf-8")
-        argv = command(runtime, executable, role, config, cwd, directory, settings, worker_data=data)
+        argv = command(runtime, executable, role, config, cwd, directory, settings, worker_data=data,
+                       json_schema=edits.SCHEMA if schema_state["native"] else False)
         def should_stop():
             blocker = directory / "blocked.json"
             repeated = blocker.exists() and json.loads(blocker.read_text(encoding="utf-8")).get("count", 0) >= 2
@@ -628,17 +715,30 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             prompt += ("\nChef already executed this unit's registered verification. Do not execute it again. "
                        "Summarize the interpreter-owned evidence without changing its outcome: "
                        + json.dumps(evidence, ensure_ascii=False))
-        try:
-            completed = execute(prompt)
-        except process.Cancelled:
-            blocker = directory / "blocked.json"
-            if not blocker.exists():
-                raise
-            blocked = json.loads(blocker.read_text(encoding="utf-8"))
-            return {"ok": False, "runtime": runtime, "errorCode": "guard_blocked", "error": blocked["reason"],
-                    "blocked": blocked, "result": "Stopped after repeated guard denials; inspect the recorded command and scope.",
-                    **({"verification": evidence} if evidence is not None else {})}
-        result = parse_result(runtime, completed, role, final_message=bool(owner.get("structuredReview")))
+        from chef.workers.identity import observed_session
+
+        completed = result = None
+        for _schema_attempt in range(2):
+            try:
+                completed = execute(prompt)
+            except process.Cancelled:
+                blocker = directory / "blocked.json"
+                if not blocker.exists():
+                    raise
+                blocked = json.loads(blocker.read_text(encoding="utf-8"))
+                return {"ok": False, "runtime": runtime, "errorCode": "guard_blocked", "error": blocked["reason"],
+                        "blocked": blocked, "result": "Stopped after repeated guard denials; inspect the recorded command and scope.",
+                        **({"verification": evidence} if evidence is not None else {})}
+            result = parse_result(runtime, completed, role, final_message=bool(owner.get("structuredReview")))
+            if not (schema_state["native"] and cursor_schema_rejected(completed)):
+                break
+            try:
+                observed_session(data)
+            except FileNotFoundError:
+                schema_state["native"] = False
+                prompt = append_edit_schema(prompt)
+                continue
+            break
         if evidence is not None:
             result["verification"] = evidence
             if evidence["status"] != "pass" and result.get("ok") is True:
@@ -647,8 +747,6 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             raise process.Cancelled("worker cancelled before accepting result")
         if role_policy(role_config(runtime, role, settings)) != policy:
             raise ValueError("worker role policy changed before accepting result")
-        from chef.workers.identity import observed_session
-
         try:
             worker_session = observed_session(data)
         except FileNotFoundError as error:
@@ -659,6 +757,9 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
                        and all(event.get("type") in ("error", "turn.failed") for event in events(completed.stdout)))
             if prework:
                 raise RateLimited(runtime, {**result, "runtime": runtime}) from error
+            failure = startup_failure(completed)
+            if failure is not None:
+                return {**failure, "runtime": runtime}
             message = "worker task hooks did not acknowledge SessionStart"
             if runtime in ("codex", "grok"):
                 message += f"; review /hooks in this project using the selected {runtime} account"

@@ -194,14 +194,32 @@ def _narrow_role_tier(rows):
 
 
 def unavailable_failure(candidates):
-    """Report a local backoff only when every candidate is waiting one out."""
+    """Rate-limit only when every usable candidate is in local backoff.
+
+    An enabled runtime that cannot run for another reason, such as a missing
+    CLI, stays out of that decision and is reported separately. Auth and CLI
+    failures remain the result when nothing usable is backed off.
+    """
     rows = [row for row in candidates if isinstance(row, dict)]
     if not rows or any(row.get("available") is True for row in rows):
         return None
-    if any(row.get("unavailableReason") != "observed account rate-limit backoff" for row in rows):
+    usable = [row for row in rows if row.get("unavailableReason") == "observed account rate-limit backoff"]
+    if not usable:
         return None
-    retries = [row["retryAfter"] for row in rows if type(row.get("retryAfter")) in (int, float)]
+    retries = [row["retryAfter"] for row in usable if type(row.get("retryAfter")) in (int, float)]
     failure = {"errorCode": "rate_limited"}
     if retries:
         failure["retryAfter"] = min(retries)
+    blocked = [row for row in rows if row not in usable]
+    if blocked:
+        failure["unavailable"] = [_unavailable_row(row) for row in blocked]
     return failure
+
+
+def _unavailable_row(row):
+    item = {"runtime": row.get("runtime")}
+    if isinstance(row.get("profile"), str) and row["profile"]:
+        item["profile"] = row["profile"]
+    reason = row.get("error") or row.get("unavailableReason") or "unavailable"
+    item["reason"] = str(reason)[:300]
+    return item
