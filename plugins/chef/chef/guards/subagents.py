@@ -129,6 +129,42 @@ def deny_reason(name, patterns, adapter, runtime="claude"):
     )
 
 
+def host_preference_denial(payload, located):
+    """Refuse a native Chef role when this host runtime is disabled for it.
+
+    The pre-tool hook has no mission stage, so the check uses the initial row.
+    A worse priority still allows the spawn when the host runtime is enabled.
+    """
+    runtime = payload.get("han_runtime")
+    if runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker"):
+        return None
+    name, unreadable = requested_type(payload)
+    if unreadable or not name:
+        return None
+    if runtime == "grok":
+        name = GROK_REVIEW_NAMES.get(name, name)
+    token = name if name.startswith("chef:") else "chef:" + name
+    from chef.roles import projection
+    from chef.workers import role_settings
+
+    try:
+        logical = projection.logical_role(runtime, token)
+    except ValueError:
+        return None
+    try:
+        prepared = role_settings.layers(
+            located.project if located else None,
+            runtime=runtime,
+            adapter_path=str(located.adapter_path) if located else None,
+        )
+        row = role_settings.resolve(runtime, logical, prepared=prepared, stage="initial")
+    except role_settings.RoutingError as error:
+        return error.code
+    if row.get("enabled") is False:
+        return "runtime_disabled"
+    return None
+
+
 def decide(payload):
     payload = normalize_payload(payload)
     if payload.get("han_hermes_worker"):
@@ -141,6 +177,10 @@ def decide(payload):
     if not is_spawn_tool(runtime, payload.get("tool_name")):
         return outcome
     located = mission_guard.locate_adapter(payload)
+    denial = host_preference_denial(payload, located)
+    if denial:
+        outcome.deny = denial
+        return outcome
     if not located:
         return outcome
     problems = []

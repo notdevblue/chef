@@ -220,16 +220,24 @@ class Store:
                     self._write(state)
                 return {**self._hydrate(copy.deepcopy(state["jobs"][key])), "created": False}
             available = self._healthy_candidates(state, candidates)
-            route = routing.select(available, role=request["role"],
-                required_tools=request.get("requiredTools", ()), jobs=list(state["jobs"].values()),
-                quality=state["quality"], previous=previous or request.get("previous"),
-                independent=independent or request.get("independent", False), cursor=state["cursor"],
-                condition=request.get("condition", ""))
+            try:
+                route = routing.select(available, role=request["role"],
+                    required_tools=request.get("requiredTools", ()), jobs=list(state["jobs"].values()),
+                    quality=state["quality"], previous=previous or request.get("previous"),
+                    independent=independent or request.get("independent", False), cursor=state["cursor"],
+                    condition=request.get("condition", ""))
+            except ValueError as unavailable:
+                failure = routing.unavailable_failure(available)
+                if failure is not None:
+                    from chef.workers.role_settings import RoutingError
+                    raise RoutingError(failure["errorCode"], failure.get("retryAfter")) from unavailable
+                raise
             selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route)
                             and item.get("available") is True)
             route["policy"] = selected.get("policy", "")
             route["model"] = selected.get("model")
             route["effort"] = selected.get("effort")
+            route["rolePriority"] = selected.get("rolePriority", 100)
             for name in ("sources", "nativeSyncRequired", "executionReason"):
                 if name in selected:
                     route[name] = selected[name]
@@ -269,9 +277,10 @@ class Store:
             available = (candidate.get("available") is True and runtime not in exclude
                          and routing.candidate_key(candidate) not in exclude
                          and health.get("retryAfter", 0) <= clock)
+            backed_off = health.get("retryAfter", 0) > clock
             result.append({**candidate, "available": available,
-                           **({"unavailableReason": "observed account rate-limit backoff"}
-                              if health.get("retryAfter", 0) > clock else {})})
+                           **({"unavailableReason": "observed account rate-limit backoff",
+                               "retryAfter": health["retryAfter"]} if backed_off else {})})
         return result
 
     def _health_key(self, runtime, profile=None):
@@ -346,11 +355,16 @@ class Store:
                     required_tools=request.get("requiredTools", ()), jobs=list(state["jobs"].values()),
                     quality=state["quality"], independent=True, cursor=state["cursor"],
                     condition=request.get("condition", ""))
-            except ValueError:
+            except ValueError as unavailable:
                 self._write(state)
+                failure = routing.unavailable_failure(available)
+                if failure is not None:
+                    from chef.workers.role_settings import RoutingError
+                    raise RoutingError(failure["errorCode"], failure.get("retryAfter")) from unavailable
                 raise
             selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route))
             route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})
+            route["rolePriority"] = selected.get("rolePriority", 100)
             for field in ("sources", "nativeSyncRequired", "executionReason"):
                 if field in selected:
                     route[field] = copy.deepcopy(selected[field])

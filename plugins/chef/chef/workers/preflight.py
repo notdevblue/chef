@@ -6,7 +6,7 @@ Project-specific generators and repair authorities are outside this module.
 
 from chef.guards import subagents
 from chef.infrastructure import user_config
-from chef.workers import backends, policy
+from chef.workers import backends, policy, role_settings
 
 
 def definition(runtime, role, settings):
@@ -17,7 +17,8 @@ def definition(runtime, role, settings):
     return str(path)
 
 
-def inspect(adapter, owner_runtime, *, project=None, global_workers=None, roles=None, request=None):
+def inspect(adapter, owner_runtime, *, project=None, global_workers=None, roles=None, request=None,
+            prepared=None, stage="initial"):
     """Report required routes separately from unused definitions in one config snapshot."""
     if global_workers is None:
         global_workers = user_config.read().get("workers", {})
@@ -39,6 +40,8 @@ def inspect(adapter, owner_runtime, *, project=None, global_workers=None, roles=
             rows.append({"level": "OK", "text": actual + ": excluded by agents.allow; definitions not checked"})
             continue
         resolved = policy.resolve(request or {}, workers, owner_runtime=owner_runtime, role=role, global_workers=global_workers)
+        if prepared is not None:
+            resolved, _ = role_settings.enabled_policy(resolved, role, prepared, stage)
         if "profiles" in resolved:
             targets = list(dict.fromkeys(resolved["profiles"][name]["runtime"] for name in resolved["allowedProfiles"]))
         else:

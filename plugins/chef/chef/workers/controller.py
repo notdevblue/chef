@@ -303,7 +303,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
             raise ValueError("worker files cannot include mission control state")
         if any(part.casefold() in (".git", ".claude", ".codex", ".grok", ".chef") for part in Path(name).parts):
             raise ValueError("worker files cannot include executable policy or repository metadata")
-    prepared = role_settings.layers(settings, request)
+    prepared = role_settings.layers(project, request, runtime=owner["runtime"])
     from chef.health import service as health
 
     health_result = health.run(project, owner["runtime"], adapter=adapter, repair=True,
@@ -320,8 +320,10 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     request["resolvedRoleDefinitions"] = health_result.get("roleDefinitions", {})
     request["nativeReloadRequired"] = health_result.get("reloadRequired", False)
     request["healthWatch"] = health_result.get("_watch", {})
-    resolved = policy.resolve(request, settings, owner_runtime=owner["runtime"], role=request["role"],
-                              global_workers=prepared[0][1])
+    resolved, role_table = role_settings.enabled_policy(
+        policy.resolve(request, settings, owner_runtime=owner["runtime"], role=request["role"],
+                       global_workers=prepared[0][1]),
+        request["role"], prepared, stage)
     request["mode"] = resolved["mode"]
     request["allowedRuntimes"] = resolved["allowedRuntimes"]
     request["routingPolicy"] = {name: resolved[name] for name in ("runtimes", "roleRouting")}
@@ -333,10 +335,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
         request["routingPolicy"]["allowedProfiles"] = resolved["allowedProfiles"]
     request["unitContract"] = owner["unitContract"]
     request["explicitRolePreferences"] = {target: True for target in request["allowedRuntimes"]}
-    request["resolvedRoleSettings"] = {}
-    for target in request["allowedRuntimes"]:
-        request["resolvedRoleSettings"][target] = role_settings.resolve(
-            target, request["role"], stage=stage, prepared=prepared)
+    request["resolvedRoleSettings"] = role_table
     request["before"] = input_snapshot(project, request["inputPaths"])
     request["beforeFiles"] = snapshot(project, request["files"])
     request["implementation"] = implementation_digest()
@@ -385,6 +384,9 @@ def available_candidates(adapter, request, owner):
                                     bound_verification=bool(request.get("managedExecution") and request.get("verification")))
     candidates = [candidate for candidate in candidates if candidate["runtime"] in allowed]
     for candidate in candidates:
+        row = request.get("resolvedRoleSettings", {}).get(candidate["runtime"], {})
+        if type(row.get("priority")) is int:
+            candidate["rolePriority"] = row["priority"]
         candidate.setdefault("roles", [request["role"]])
         candidate.setdefault("tools", candidate.get("capabilities", []))
         if candidate.get("native", candidate["runtime"] == native_runtime):
@@ -705,8 +707,11 @@ def supervise(key, token, *, store=None):
                 try:
                     record = store.reroute(key, token, candidates, failure, exclude=tried)
                 except ValueError as unavailable:
-                    return store.finish(key, token, {"ok": False, "errorCode": error.evidence.get("errorCode", "rate_limited"),
-                                                    "error": str(unavailable), "lastFailure": error.evidence})
+                    result = {"ok": False, "errorCode": error.evidence.get("errorCode", "rate_limited"),
+                              "error": str(unavailable), "lastFailure": error.evidence}
+                    if getattr(unavailable, "retry_after", None) is not None:
+                        result["retryAfter"] = unavailable.retry_after
+                    return store.finish(key, token, result)
                 owner.pop("resumeSession", None)
                 if profiles.is_native(record["route"], request, owner):
                     atomic_write_json(directory / "native.json", {"mode": "native", "owner": owner,

@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 from chef.infrastructure import user_config
 from chef.locations import PLUGIN_ROOT
@@ -11,6 +12,8 @@ ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "
 STAGES = ("initial", "followup", "escalated")
 LEGACY_KEYS = tuple(runtime + "Roles" for runtime in RUNTIMES)
 FIELDS = ("model", "effort")
+PREFERENCE_FIELDS = ("enabled", "priority")
+OVERLAY_FIELDS = FIELDS + PREFERENCE_FIELDS
 EFFORTS = {
     "claude": {"inherit", "low", "medium", "high", "max"},
     "codex": {"inherit", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"},
@@ -18,8 +21,22 @@ EFFORTS = {
 }
 
 
+class RoutingError(ValueError):
+    def __init__(self, code, retry_after=None):
+        super().__init__(code)
+        self.code = code
+        self.retry_after = retry_after
+
+
 def template_path():
     return PLUGIN_ROOT / "templates/user-config.json"
+
+
+def fragment_row(workers, role, runtime):
+    roles = workers.get("roles") if isinstance(workers, dict) else None
+    entries = roles.get(role) if isinstance(roles, dict) else None
+    config = entries.get(runtime) if isinstance(entries, dict) else None
+    return config if isinstance(config, dict) else {}
 
 
 def role_entries(workers, version):
@@ -40,9 +57,20 @@ def role_entries(workers, version):
     return {role: entries[role] for role in ROLES if role in entries}
 
 
+def validate_preference(config):
+    if "enabled" in config and type(config["enabled"]) is not bool:
+        raise RoutingError("routing_invalid")
+    priority = config.get("priority", 100)
+    if "priority" in config and (type(priority) is not int or not 0 <= priority <= 1000000):
+        raise RoutingError("routing_invalid")
+
+
 def validate_role(runtime, config, label, *, stage=False):
-    if not isinstance(config, dict) or set(config) - ({"model", "effort"} if stage else {"model", "effort", "stages"}):
-        raise ValueError(f"{label} accepts model, effort and optional stages only")
+    allowed = set(OVERLAY_FIELDS) if stage else set(OVERLAY_FIELDS) | {"stages"}
+    if not isinstance(config, dict) or set(config) - allowed:
+        fields = "model, effort, enabled and priority" if stage else "model, effort, enabled, priority and optional stages"
+        raise ValueError(f"{label} accepts {fields} only")
+    validate_preference(config)
     for name in FIELDS:
         if name in config:
             value = config[name]
@@ -122,25 +150,112 @@ def ensure_global(*, repair=False):
     return user_config.ensure(initialize, validate_config, repair=repair)
 
 
-def layers(project=None, request=None):
+def validate_preference_fragment(workers):
+    if not isinstance(workers, dict) or "roles" not in workers:
+        return
+    roles = workers["roles"]
+    if not isinstance(roles, dict) or set(roles) - set(ROLES):
+        raise RoutingError("routing_invalid")
+    for entries in roles.values():
+        if not isinstance(entries, dict) or set(entries) - set(RUNTIMES):
+            raise RoutingError("routing_invalid")
+        for config in entries.values():
+            if not isinstance(config, dict) or set(config) - {"enabled", "priority", "stages"}:
+                raise RoutingError("routing_invalid")
+            validate_preference(config)
+            stages = config.get("stages", {})
+            if "stages" in config and (not isinstance(stages, dict) or set(stages) - set(STAGES)):
+                raise RoutingError("routing_invalid")
+            for value in stages.values() if isinstance(stages, dict) else ():
+                if not isinstance(value, dict) or set(value) - {"enabled", "priority"}:
+                    raise RoutingError("routing_invalid")
+                validate_preference(value)
+
+
+def _file_layer(path, runtime, source_name):
+    from chef.guards.adapters import file_overlay
+
+    text = path.read_text(encoding="utf-8-sig")
+    value = json.loads(text)
+    if not isinstance(value, dict):
+        raise RoutingError("routing_invalid")
+    overlaid = file_overlay(value, runtime, source_name)
+    workers = overlaid.get("workers", {})
+    if not isinstance(workers, dict):
+        raise RoutingError("routing_invalid")
+    validate_preference_fragment(workers)
+    return str(path), workers
+
+
+def layers(project=None, request=None, *, runtime=None, adapter_path=None):
     if request and any(key in request for key in ("roles", *LEGACY_KEYS)):
         raise ValueError(f"Set model and effort only in {user_config.path()}, not worker requests")
     value = ensure_global()["config"]
-    return [(str(user_config.path()), value["workers"])]
+    selected = [(str(user_config.path()), value["workers"])]
+    if not isinstance(project, str) or runtime not in RUNTIMES:
+        return selected
+    path = adapter_path
+    if path is None:
+        from chef.infrastructure import configuration
+        from chef.infrastructure.errors import UsageError
+
+        try:
+            path = configuration.locate(project, runtime).adapter_path
+        except (OSError, UsageError):
+            return selected
+    adapter = Path(path)
+    if adapter.is_file():
+        selected.append(_file_layer(adapter, runtime, "adapter.json"))
+    local = adapter.parent / "local.json"
+    if local.is_file():
+        selected.append(_file_layer(local, runtime, "local.json"))
+    return selected
 
 
 def resolve(runtime, role, *, project=None, request=None, definition=None, stage="initial", prepared=None):
     if runtime not in RUNTIMES or role not in ROLES or stage not in STAGES:
         raise ValueError("invalid runtime, role or model-selection stage")
-    selected = layers(project, request) if prepared is None else prepared
+    selected = layers(project, request, runtime=runtime) if prepared is None else prepared
     result = {"sources": {}}
-    for source, workers in selected:
-        config = workers["roles"][role][runtime]
-        for values, origin in ((config, source), (config.get("stages", {}).get(stage, {}), source + ":stages." + stage)):
-            for key in FIELDS:
+    for index, (source, workers) in enumerate(selected):
+        config = workers["roles"][role][runtime] if index == 0 else fragment_row(workers, role, runtime)
+        stage_row = config.get("stages", {}).get(stage, {}) if isinstance(config.get("stages", {}), dict) else {}
+        for values, origin in ((config, source), (stage_row, source + ":stages." + stage)):
+            if not isinstance(values, dict):
+                continue
+            for key in OVERLAY_FIELDS:
                 if key in values:
                     result[key] = values[key]
                     result["sources"][key] = origin
+    if "enabled" not in result:
+        result["enabled"] = True
+        result["sources"]["enabled"] = "default"
+    if "priority" not in result:
+        result["priority"] = 100
+        result["sources"]["priority"] = "default"
     if not {"model", "effort"} <= set(result):
         raise ValueError("Global role settings are incomplete; run chef doctor")
     return result
+
+
+def enabled_policy(resolved, role, prepared, stage):
+    """Drop disabled runtimes from an already resolved service policy."""
+    table = {runtime: resolve(runtime, role, stage=stage, prepared=prepared) for runtime in RUNTIMES}
+    if not any(row["enabled"] for row in table.values()):
+        raise RoutingError("routing_invalid")
+    pinned = resolved.get("roleRouting", {}).get(role, {}).get("runtime", "auto")
+    if pinned not in ("auto", None) and not table[pinned]["enabled"]:
+        raise RoutingError("routing_conflict")
+    allowed = list(resolved["allowedRuntimes"])
+    if resolved.get("mode") != "auto" and len(allowed) == 1 and not table[allowed[0]]["enabled"]:
+        raise RoutingError("routing_conflict")
+    allowed = [runtime for runtime in allowed if table[runtime]["enabled"]]
+    if not allowed:
+        raise RoutingError("routing_conflict")
+    result = {**resolved, "allowedRuntimes": allowed}
+    if "profiles" in resolved:
+        names = [name for name in resolved["allowedProfiles"] if resolved["profiles"][name]["runtime"] in allowed]
+        if not names:
+            raise RoutingError("routing_conflict")
+        result["allowedProfiles"] = names
+    return result, table

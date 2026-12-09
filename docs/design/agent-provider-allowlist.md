@@ -1,6 +1,6 @@
 # 역할 런타임의 enabled와 priority
 
-상태: 설계만 다룬다. 이 문서는 동작을 바꾸지 않는다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.18이고 `configVersion`은 2다.
 
 이전 초안의 `workers.roleRouting.<역할>.allowedRuntimes`는 넣지 않는다. 켜기/끄기와 순위는 역할 모델 표 안의 런타임 행에 둔다. 표의 위치는 `plugins/chef/templates/user-config.json`과 같은 `workers.roles.<역할>.<런타임>`이다.
 
@@ -172,7 +172,7 @@ Codex는 전역 행 그대로다. 켜져 있고 `priority`는 생략된 100이�
 
 구현 범위에 스폰 거부를 포함한다. `chef.guards.subagents.decide`는 Claude, Codex, Grok에서 `logical_role`로 역할을 정한다. `dev-small-long`은 `dev-small`이고, `dev-medium-long`과 `verifier-long`도 같은 표의 행을 본다.
 
-그 단계의 호스트 런타임이 `enabled: false`이면 스폰을 거부한다. 판정 코드는 `runtime_disabled`이다. 훅이 보여 주는 문장은 그 코드에서 만들고, 테스트는 문장을 비교하지 않는다. 호스트가 켜져 있으면 `priority` 수가 더 커도 네이티브 호출을 허용한다. 키가 없으면 거부하지 않는다. Hermes 스폰에는 이 규칙을 적용하지 않는다.
+그 단계의 호스트 런타임이 `enabled: false`이면 스폰을 거부한다. 판정 코드는 `runtime_disabled`이다. 훅이 보여 주는 문장은 그 코드에서 만들고, 테스트는 문장을 비교하지 않는다. 프리툴 훅에는 미션 단계가 없으므로 스폰 판정은 `initial` 행을 본다. 호스트가 켜져 있으면 `priority` 수가 더 커도 네이티브 호출을 허용한다. 키가 없으면 거부하지 않는다. Hermes 스폰에는 이 규칙을 적용하지 않는다. 설정이 `routing_invalid`이면 그 코드로 거부한다.
 
 `mode: native`인데 호스트가 꺼져 있으면 디스패치도 스폰도 거절한다. 코디네이터 런타임 자체는 바뀌지 않는다.
 
@@ -213,7 +213,9 @@ onboard는 이 `resolve` 결과를 그대로 보여 주면 된다.
 - `plugins/chef/chef/workers/store.py`: 재선택도 같은 티어 규칙을 쓴다. 백오프 계산은 유지한다.
 - `plugins/chef/chef/workers/cli.py`: 상태에 `roleRuntimes`와 `route.rolePriority`. `route.priority`는 계정 값으로 남긴다.
 - `plugins/chef/chef/workers/config_cli.py`: 행에 `enabled`, `priority`, 키별 `sources`.
-- `plugins/chef/chef/guards/subagents.py`: 호스트 런타임이 꺼져 있으면 스폰 거부.
+- `plugins/chef/chef/guards/subagents.py`: 호스트 런타임이 꺼져 있으면 스폰 거부. 단계는 `initial`이다.
+- `plugins/chef/chef/health/service.py`, `plugins/chef/chef/workers/preflight.py`: doctor와 정의 검사가 같은 켜진 런타임만 요구한다. 꺼진 런타임의 정의가 없어도 그것만으로 FAIL이 아니다.
+- `plugins/chef/chef/cli/onboard.py`: 같은 행의 `enabled`, `priority`, `sources`를 보여 준다.
 - `plugins/chef/skills/mission/references/cross-runtime-workers.md`: 역할 모델 절에 두 키, 층, 티어.
 - `plugins/chef/skills/mission/references/adapter-schema.md`: `workers.roles`에 이 키만 프로젝트에서 덮어쓸 수 있음.
 - `plugins/chef/shared/skills/adapter-init.md`: 확인할 때 역할별 켜짐과 순위를 같이 보여 주기.
@@ -281,11 +283,11 @@ Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포�
 - `explicitRolePreferences`는 후보 런타임의 `true` 표시로 남는다. 순위 수를 넣지 않는다.
 - 네이티브 헤더는 모델과 effort만 계속 투영한다. 끄기는 헤더를 지우지 않는다.
 
-## 열린 질문
+## 닫힌 질문
 
-1. 네이티브 스폰 거부를 첫 구현에 포함할지. 제안은 포함한다. 디스패치만 막으면, 꺼진 호스트의 역할 도구가 그대로 실행된다. 범위를 나누면 스폰 거부가 첫 후속이다.
-2. 출처를 어떻게 보여 줄지. 이전의 역할 객체 통째 교체와 "가려짐" 표시는 이 모양에서 빠진다. 제안은 모델과 같이 키마다 `sources`에 이긴 경로 또는 `default`만 두는 것이다. 진 아래층 경로는 보여 주지 않는다.
-3. 호스트가 켜져 있으면 `priority` 수가 더 커도 네이티브 스폰을 허용할지. 제안은 허용하는 것이다. 더 작은 티어가 있어도 호스트가 켜져 있으면 지금의 네이티브 경로를 유지한다.
+1. 네이티브 스폰 거부는 첫 구현에 포함했다. 코드는 `runtime_disabled`다.
+2. `config show`와 상태의 `roleRuntimes`는 키마다 이긴 출처만 보여 준다. 없으면 `default`다. 진 아래층은 보여 주지 않는다.
+3. 호스트 런타임이 켜져 있으면 `priority`가 더 커도 네이티브 스폰을 허용한다.
 
 ## 구현 뒤 확인
 

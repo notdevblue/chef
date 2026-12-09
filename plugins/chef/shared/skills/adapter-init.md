@@ -8,7 +8,7 @@ Claude/Codex/Grok: selected installation's `chef_cli.py onboard --runtime <runti
 
 Reuse existing choices; confirm:
 
-- Services: current/multiple; show default accounts/six roles' models/effort. Confirm allowlist/review pins/profiles; save agreed workers.mode/runtimes/roleRouting only. After setup check `onboard --runtime <runtime> --dispatch managed --project .`.
+- Services: current/multiple; show default accounts and, for each of the six roles, model, effort, enabled, and priority. Confirm allowlist/review pins/profiles; save agreed workers.mode/runtimes/roleRouting, and only enabled/priority under workers.roles. After setup check `onboard --runtime <runtime> --dispatch managed --project .`.
 - Location: default private registry `<registry>/<name>/` plus project in projects.json roots, or entrypoint-defined team repository folder. Follow runtime registry discovery; no writes before location approval.
 - Slots: parent slots.root/count (recommend 2–3), available disk (workspace-sized each). Add `<root>/*` to roots; extend slots.names/create later. Slots are private-adapter-only; machine root/client/mainClient go in local.json (local.example.json).
 

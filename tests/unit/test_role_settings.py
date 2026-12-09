@@ -146,7 +146,11 @@ def test_role_preferences_1(tmp_path, capsys):
                             definition={"model": "project-model", "effort": "high", "path": "project-role.toml"},
                             project={"roles": {"dev-small": {"codex": {"effort": "low"}}}})
                         assert (result["model"], result["effort"]) == ("personal-model", "medium")
-                        assert result["sources"] == {"model": str(user_config.path()), "effort": str(user_config.path())}
+                        assert result["sources"]["model"] == str(user_config.path())
+                        assert result["sources"]["effort"] == str(user_config.path())
+                        assert result["enabled"] is True and result["priority"] == 100
+                        assert result["sources"]["enabled"] == "default"
+                        assert result["sources"]["priority"] == "default"
                         with pytest.raises(ValueError, match="only in"):
                             role_settings.resolve("codex", "dev-small",
                                 request={"roles": {"dev-small": {"codex": {"model": "requested-model"}}}})
@@ -228,7 +232,8 @@ def test_role_preferences_2(tmp_path, capsys):
                         for runtime in role_settings.RUNTIMES:
                             for role in role_settings.ROLES:
                                 result = role_settings.resolve(runtime, role)
-                                assert all(source.startswith(str(user_config.path())) for source in result["sources"].values())
+                                assert all(source == "default" or source.startswith(str(user_config.path()))
+                                           for source in result["sources"].values())
                         assert user_config.path().read_bytes() == before
 
 

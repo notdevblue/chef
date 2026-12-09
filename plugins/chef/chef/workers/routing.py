@@ -78,6 +78,7 @@ def select(candidates, *, role, required_tools=(), jobs=(), quality=(), previous
             return {"runtime": original["runtime"], "profile": original["profile"],
                     "priority": original.get("priority", 100),
                     "reason": "continue the eligible original account", "fresh": False}
+    eligible = _narrow_role_tier(eligible)
     priority = min(row.get("priority", 100) for row in eligible)
     tier = [row for row in eligible if row.get("priority", 100) == priority]
     # Collapse observed account aliases and duplicate directory bindings.
@@ -145,6 +146,8 @@ def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(),
         previous_runtime = previous.get("runtime") if isinstance(previous, dict) else previous
         if previous_runtime in eligible:
             return {"runtime": previous_runtime, "reason": "continue the eligible original worker", "fresh": False}
+    best = min(_role_priority(row) for row in eligible.values())
+    eligible = {runtime: row for runtime, row in eligible.items() if _role_priority(row) == best}
     if len(eligible) == 1:
         return {"runtime": next(iter(eligible)), "reason": "only candidate with required capabilities", "fresh": True}
 
@@ -178,3 +181,27 @@ def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(),
     order = RUNTIMES[cursor % len(RUNTIMES):] + RUNTIMES[:cursor % len(RUNTIMES)]
     chosen = next(runtime for runtime in order if runtime in tied)
     return {"runtime": chosen, "reason": "least observed active work; rotating equal candidates", "fresh": True}
+
+
+def _role_priority(row):
+    value = row.get("rolePriority", 100)
+    return value if type(value) is int else 100
+
+
+def _narrow_role_tier(rows):
+    best = min(_role_priority(row) for row in rows)
+    return [row for row in rows if _role_priority(row) == best]
+
+
+def unavailable_failure(candidates):
+    """Report a local backoff only when every candidate is waiting one out."""
+    rows = [row for row in candidates if isinstance(row, dict)]
+    if not rows or any(row.get("available") is True for row in rows):
+        return None
+    if any(row.get("unavailableReason") != "observed account rate-limit backoff" for row in rows):
+        return None
+    retries = [row["retryAfter"] for row in rows if type(row.get("retryAfter")) in (int, float)]
+    failure = {"errorCode": "rate_limited"}
+    if retries:
+        failure["retryAfter"] = min(retries)
+    return failure
