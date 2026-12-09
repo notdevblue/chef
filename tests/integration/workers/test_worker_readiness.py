@@ -10,7 +10,7 @@ import pytest
 
 from chef.guards import mission
 from chef.locations import PLUGIN_ROOT
-from chef.workers import backends, context
+from chef.workers import backends, context, identity
 
 
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
@@ -71,11 +71,21 @@ def test_grok_exposes_ordinary_shell_without_overriding_native_permissions(tmp_p
     def accept(argv, _prompt, *, env, **kwargs):
         data = json.loads(Path(env[context.ENV]).read_text(encoding="utf-8"))
         session = data["expectedSession"]
+        other = {**data, "contextPath": data["contextPath"] + ".other", "expectedSession": "launched-session"}
+        with monkeypatch.context() as patched:
+            patched.setattr(context, "read", lambda: other)
+            context.normalize({"hook_event_name": "SessionStart", "session_id": "reported-session",
+                               "cwd": other["cwd"]}, "grok")
+        assert identity.observed_session(other) == "reported-session"
+        identity.session_path(other).unlink()
         with monkeypatch.context() as hook:
             hook.setenv(context.ENV, env[context.ENV])
             context.normalize({"hook_event_name": "SessionStart", "session_id": session, "cwd": str(workspace)}, "grok")
         proposal = {"summary": "counted", "changes": [{
             "path": "fruit.txt", "beforeSha256": backends.edits.file_hash(fruit), "content": "two\n"}]}
+        recorded = identity.session_path(data)
+        assert recorded.is_file() and workspace.resolve() in recorded.resolve().parents
+        assert identity.observed_session(data) == session
         text = "```json\n" + json.dumps(proposal) + "\n```"
         row = {"type": "result", "subtype": "success", "result": text, "session_id": session}
         return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(row))
@@ -222,6 +232,13 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
         with pytest.raises(ValueError, match=error):
             backends.run(*args, **kwargs)
         if runtime == "grok" and event == "none":
+            def warned_without_session(argv, prompt, *, env, **kwargs):
+                return SimpleNamespace(returncode=0, stderr="fixture-warning", stdout="")
+
+            monkeypatch.setattr(backends.process, "run", warned_without_session)
+            with pytest.raises(ValueError):
+                backends.run(*args, **{**kwargs, "context_dir": tmp_path / "warned-none"})
+
             def failed(argv, prompt, *, env, **kwargs):
                 return SimpleNamespace(returncode=2, stderr="fixture-cli-down", stdout="")
 
@@ -229,6 +246,21 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
             failed_result = backends.run(*args, **{**kwargs, "context_dir": tmp_path / "failed-attempt"})
             assert failed_result["ok"] is False and failed_result["errorCode"] == "worker_startup_failed"
             assert failed_result["exit_code"] == 2 and "fixture-cli-down" in failed_result["error"]
+
+            def warned(argv, prompt, *, env, **kwargs):
+                contents = Path(env[context.ENV]).read_text(encoding="utf-8")
+                data = json.loads(contents)
+                session = data["expectedSession"]
+                with monkeypatch.context() as hook:
+                    hook.setenv(context.ENV, env[context.ENV])
+                    context.normalize({"hook_event_name": "SessionStart", "session_id": session,
+                                       "cwd": str(workspace)}, runtime)
+                row = {"type": "result", "subtype": "success", "result": "I am ready", "session_id": session}
+                return SimpleNamespace(returncode=0, stderr="fixture-warning", stdout=json.dumps(row))
+
+            monkeypatch.setattr(backends.process, "run", warned)
+            warned_result = backends.run(*args, **{**kwargs, "context_dir": tmp_path / "warned-attempt"})
+            assert warned_result["ok"] is True and "errorCode" not in warned_result
     assert len(calls) == 1
     assert "Read the orchard handbook." in " ".join(calls[0])
 

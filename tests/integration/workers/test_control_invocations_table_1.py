@@ -244,6 +244,12 @@ def test_owner_control_3(tmp_path, capsys):
                                       "tool_name": "Bash", "tool_input": {"command": value, "shell": "bash"}}
                         normalized = hooks.normalize_payload(native, runtime)
                         assert "unsupported shell syntax" in context.denial(normalized)
+                        if runtime == "grok":
+                            from chef.workers import identity
+                            started = hooks.normalize_payload(
+                                {"hookEventName": "SessionStart", "sessionId": "child", "cwd": worker["cwd"]}, "grok")
+                            assert started["hook_event_name"] == "SessionStart"
+                            assert identity.observed_session(worker) == "child"
                     if case_id == 'test_worker_denial_emits_only_valid_native_pretool_fields':
                         runtime = values['runtime']
                         worker["backend"] = runtime

@@ -488,16 +488,39 @@ def cursor_schema_rejected(completed):
 
 
 def startup_failure(completed):
-    """A process that exits before SessionStart keeps its own cause."""
+    """A process that exits before SessionStart keeps its own cause.
+
+    A zero exit may still print tool warnings on stderr. Those warnings are
+    not a startup failure and must not discard a completed result.
+    """
+    if completed is None:
+        return None
+    code = getattr(completed, "returncode", 0)
+    rejected = cursor_schema_rejected(completed)
     stderr = (getattr(completed, "stderr", "") or "").strip()
-    if getattr(completed, "returncode", 0) == 0 and not stderr:
+    if code == 0 and not rejected:
         return None
     text = stderr or (getattr(completed, "stdout", "") or "").strip()
-    failure = {"ok": False, "exit_code": completed.returncode,
-               "errorCode": "structured_output_unsupported" if cursor_schema_rejected(completed) else "worker_startup_failed"}
+    failure = {"ok": False, "exit_code": code,
+               "errorCode": "structured_output_unsupported" if rejected else "worker_startup_failed"}
     if text:
         failure["error"] = text[-1500:]
     return failure
+
+
+def _remove_grok_session_record(data):
+    """Drop the workspace session file after the supervisor has read it."""
+    from chef.workers.identity import session_path
+
+    recorded = session_path(data)
+    if recorded.is_file() and not recorded.is_symlink():
+        recorded.unlink()
+    sessions = recorded.parent
+    base = sessions.parent
+    if sessions.name == "worker-sessions" and sessions.is_dir() and not sessions.is_symlink() and not any(sessions.iterdir()):
+        sessions.rmdir()
+    if base.name == ".chef" and base.is_dir() and not base.is_symlink() and not any(base.iterdir()):
+        base.rmdir()
 
 
 _EDIT_SCHEMA_MARKER = "\nJSON Schema for the edit proposal: "
@@ -786,5 +809,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
     finally:
         data["revoked"] = True
         context_path.write_text(json.dumps(data), encoding="utf-8")
+        if runtime == "grok":
+            _remove_grok_session_record(data)
         if temporary:
             temporary.cleanup()
