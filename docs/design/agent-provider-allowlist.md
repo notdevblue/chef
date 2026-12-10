@@ -1,6 +1,6 @@
 # 역할 런타임의 enabled와 priority
 
-상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.18이고 `configVersion`은 2다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.25이고 `configVersion`은 2다.
 
 이전 초안의 `workers.roleRouting.<역할>.allowedRuntimes`는 넣지 않는다. 켜기/끄기와 순위는 역할 모델 표 안의 런타임 행에 둔다. 표의 위치는 `plugins/chef/templates/user-config.json`과 같은 `workers.roles.<역할>.<런타임>`이다.
 
@@ -154,11 +154,11 @@ Codex는 전역 행 그대로다. 켜져 있고 `priority`는 생략된 100이�
 
 가장 작은 티어만 레이트 리밋이어도 실패하지 않는다. 더 큰 수의 티어가 켜져 있고 백오프 밖이면 그 티어로 간다. 끈 런타임은 그 티어도 아니다.
 
-켜진 티어가 모두 백오프이거나, 시작 전 레이트 리밋 뒤 더 내려갈 티어가 없으면 그때 실패한다. 코드는 `rate_limited`이고, 가장 이른 로컬 `retryAfter`를 같이 둔다. 디스패치는 그 시각까지 잠들지 않는다. 재시도는 기존의 `chef dispatch <unit> --role <역할> --retry`다. 세션이 시작된 뒤의 자동 재전송은 여전히 없다.
+켜진 티어가 모두 백오프이거나, 시작 전 레이트 리밋 뒤 더 내려갈 티어가 없으면 그때 실패한다. 코드는 `rate_limited`이고, 가장 이른 로컬 `retryAfter`를 같이 둔다. 쓸 수 있는 후보만 백오프를 센다. 켜져 있지만 CLI가 없거나 인증에 실패한 후보는 `unavailable`로 따로 두고, 그 사실만으로 `rate_limited`를 지우지 않는다. 쓸 수 있는 후보가 없고 백오프도 아니면 기존 오류를 유지한다. `retryAfter`는 쓸 수 있는 백오프 후보의 가장 이른 만료이고, `chef dispatch` 실패 JSON과 상태 요약에 둔다. 디스패치는 그 시각까지 잠들지 않는다. 재시도는 기존의 `chef dispatch <unit> --role <역할> --retry`다. 세션이 시작된 뒤의 자동 재전송은 여전히 없다.
 
 | 상황 | `errorCode` |
 | --- | --- |
-| 켜진 티어가 모두 로컬 백오프이거나, 시작 전 레이트 리밋 뒤 더 큰 `priority`도 없음 | `rate_limited` |
+| 쓸 수 있는 켜진 후보가 모두 로컬 백오프이거나, 시작 전 레이트 리밋 뒤 더 큰 `priority`도 없음 | `rate_limited`. `retryAfter`는 그 후보의 가장 이른 만료. 못 쓰는 후보는 `unavailable` |
 | 인증이나 CLI 실패가 남은 증거의 원인이고, 다른 켜진 티어도 없음 | 기존 증거의 코드. `rate_limited`로 바꾸지 않는다 |
 | 핀, 모드, `workers.runtimes`가 켜진 런타임과 비게 만남 | `routing_conflict` |
 | 값 종류가 잘못됨, 모르는 런타임 키, 세 런타임이 모두 꺼짐 | `routing_invalid` |
@@ -251,7 +251,7 @@ Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포�
 - 핀이 켜진 런타임이면 후보는 그 하나다. 다른 런타임의 더 작은 `priority`는 후보에 없다.
 - `priority` 10이 가능하면 100은 고르지 않는다. 10이 전부 백오프면 100을 고르고, 꺼진 런타임은 고르지 않는다. 10과 100이 같으면 품질·부하·회전으로 가르고, 프로필 이름으로는 런타임을 가르지 않는다.
 - 고른 경로의 `route.priority`는 계정 값이고 `route.rolePriority`는 그 런타임 행의 값이다.
-- 켜진 티어가 모두 백오프면 `errorCode`는 `rate_limited`이고 대기 호출은 없다.
+- 쓸 수 있는 켜진 후보가 모두 백오프면 `errorCode`는 `rate_limited`이고 `retryAfter`는 가장 이른 만료다. 대기 호출은 없다. CLI가 없는 켜진 런타임은 `unavailable`이고 코드를 바꾸지 않는다.
 - 서브에이전트 판정은 호스트가 꺼져 있으면 코드 `runtime_disabled`이고, 키가 없거나 호스트가 켜져 있으면 그 코드가 없다. `dev-small-long`은 `dev-small`과 같다.
 - `config show`는 `enabled`, `priority`, `sources`의 경로만 본다. doctor는 올바른 Grok 전용 설정에서 `worker-roles` FAIL이 0인지만 본다.
 

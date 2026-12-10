@@ -711,6 +711,8 @@ def supervise(key, token, *, store=None):
                               "error": str(unavailable), "lastFailure": error.evidence}
                     if getattr(unavailable, "retry_after", None) is not None:
                         result["retryAfter"] = unavailable.retry_after
+                    if getattr(unavailable, "unavailable", None):
+                        result["unavailable"] = unavailable.unavailable
                     return store.finish(key, token, result)
                 owner.pop("resumeSession", None)
                 if profiles.is_native(record["route"], request, owner):

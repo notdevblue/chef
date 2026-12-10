@@ -92,9 +92,28 @@ def write_preserving_mode(path, content, mode):
             staged.unlink()
 
 
+def proposal_text(text):
+    """Return the JSON object from a model answer, including one fenced block."""
+    if not isinstance(text, str):
+        raise ValueError("invalid proposed edit response")
+    candidate = text.strip()
+    if candidate.startswith("```"):
+        lines = candidate.splitlines()
+        if len(lines) >= 2 and lines[-1].strip().startswith("```"):
+            candidate = "\n".join(lines[1:-1]).strip()
+    try:
+        json.loads(candidate)
+        return candidate
+    except ValueError:
+        start, end = candidate.find("{"), candidate.rfind("}")
+        if 0 <= start < end:
+            return candidate[start:end + 1]
+        return candidate
+
+
 def apply(text, *, cwd, before, data, directory):
     """Validate the entire response before any edit; retain partial-write evidence."""
-    value = json.loads(text)
+    value = json.loads(proposal_text(text))
     if (not isinstance(value, dict) or set(value) != {"summary", "changes"}
             or not isinstance(value["summary"], str) or not isinstance(value["changes"], list)
             or len(value["changes"]) > len(before)):

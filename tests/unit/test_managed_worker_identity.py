@@ -31,7 +31,7 @@ def live(tmp_path, monkeypatch):
     monkeypatch.setattr(context, "read", lambda: data)
     monkeypatch.setattr(identity, "process_owner_alive", lambda row: True)
     monkeypatch.setattr("chef.workers.admission.known_stores", lambda project: {Path(os.path.normcase(home)): True})
-    monkeypatch.setattr(Store, "get", lambda self, candidate, **_: record if candidate == key else None)
+    monkeypatch.setattr(Store, "inspect_records", lambda self, **kwargs: [record] if kwargs.get("key") == key else [])
     monkeypatch.setattr(controller, "ownership", lambda request: ({}, owner))
     Path(data["cancelPath"]).parent.mkdir(parents=True)
     identity.bind_context(data)
@@ -104,6 +104,39 @@ def test_worker_cannot_issue_a_supervisor_phase(live, monkeypatch):
         identity.from_hook(args)
     monkeypatch.setattr(identity.os, "getppid", lambda: 42)
     assert identity.from_hook(args)["supervisorOperation"] == "ChefWorkerPrepare"
+
+
+def test_sandboxed_session_start_reads_a_read_only_worker_store(tmp_path, monkeypatch):
+    root = (tmp_path / "project").resolve()
+    root.mkdir()
+    (root / "feature.txt").write_text("one\n", encoding="utf-8")
+    home = (tmp_path / "worker-home").resolve()
+    request = {"project": str(root), "ownerRuntime": "claude", "ownerSession": "owner",
+               "mission": "mission", "unit": "unit", "role": "dev-small", "inputDigest": "input",
+               "files": ["feature.txt"], "implementation": "impl", "adapterDigest": controller.digest({})}
+    store = Store(home)
+    job = store.reserve(request, [{"runtime": "grok", "available": True, "roles": ["dev-small"], "tools": []}])
+    store.start(job["key"], job["token"], os.getpid())
+    owner = {"runtime": "claude", "session": "owner", "mission": "mission", "unit": "unit",
+             "state": str(root / "state"), "files": ["feature.txt"],
+             "lease": {"key": job["key"], "token": job["token"], "store": str(home)}}
+    data = {"owner": owner, "backend": "grok", "phase": "work", "role": "dev-small", "pid": os.getpid(),
+            "cwd": str(root), "contextPath": str(tmp_path / "context.json"), "digest": "impl",
+            "expectedSession": "launched-session",
+            "cancelPath": str(home / "attempts" / job["key"] / job["token"] / "cancel.json")}
+    Path(data["cancelPath"]).parent.mkdir(parents=True)
+    identity.bind_context(data)
+    monkeypatch.setattr(context, "read", lambda: data)
+    monkeypatch.setattr(controller, "ownership", lambda request: ({}, owner))
+    home.chmod(0o555)
+    try:
+        recorded = context.normalize({"hook_event_name": "SessionStart", "session_id": "launched-session",
+                                      "cwd": str(root)}, "grok")
+        marker = Path(data["contextPath"]).parent / identity.SESSION_FILE
+        assert recorded["chef_worker_session"] == "launched-session"
+        assert marker.is_file() and identity.observed_session(data) == "launched-session"
+    finally:
+        home.chmod(0o700)
 
 
 def test_worker_cannot_point_at_a_copy_of_the_registered_hook_context(tmp_path, monkeypatch):

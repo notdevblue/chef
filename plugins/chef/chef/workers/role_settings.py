@@ -22,10 +22,11 @@ EFFORTS = {
 
 
 class RoutingError(ValueError):
-    def __init__(self, code, retry_after=None):
+    def __init__(self, code, retry_after=None, unavailable=None):
         super().__init__(code)
         self.code = code
         self.retry_after = retry_after
+        self.unavailable = unavailable
 
 
 def template_path():

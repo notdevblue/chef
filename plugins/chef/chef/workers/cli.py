@@ -34,6 +34,20 @@ def _public_status(value):
     return clean({key: item for key, item in value.items() if key != "token"})
 
 
+def error_payload(error):
+    """Admission and worker failures keep their code and backoff expiry."""
+    payload = {"error": str(error)}
+    code = getattr(error, "code", None)
+    if isinstance(code, str):
+        payload["errorCode"] = code
+    if getattr(error, "retry_after", None) is not None:
+        payload["retryAfter"] = error.retry_after
+    unavailable = getattr(error, "unavailable", None)
+    if isinstance(unavailable, list) and unavailable:
+        payload["unavailable"] = unavailable
+    return payload
+
+
 def summary(value, store, *, expose_token=False, public_read=False):
     """Keep polling output small while preserving complete local evidence."""
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
@@ -61,7 +75,9 @@ def summary(value, store, *, expose_token=False, public_read=False):
         if not result_path.exists():
             atomic_write_json(result_path, result, create_parents=True)
         output["details"] = str(result_path)
-        compact = {name: result[name] for name in ("ok", "errorCode", "session_id", "exit_code") if name in result}
+        compact = {name: result[name] for name in ("ok", "errorCode", "retryAfter", "session_id", "exit_code") if name in result}
+        if isinstance(result.get("unavailable"), list) and result["unavailable"]:
+            compact["unavailable"] = result["unavailable"]
         truncated = False
         for name in ("result", "error"):
             text = result.get(name)
@@ -252,13 +268,7 @@ def main(argv=None):
         print(json.dumps(report, ensure_ascii=False))
         return exit_code
     except (OSError, ValueError, RuntimeError, GuardOff, UsageError, StateError, VerificationError) as error:
-        payload = {"error": str(error)}
-        code = getattr(error, "code", None)
-        if isinstance(code, str):
-            payload["errorCode"] = code
-        if getattr(error, "retry_after", None) is not None:
-            payload["retryAfter"] = error.retry_after
-        print(json.dumps(payload, ensure_ascii=False))
+        print(json.dumps(error_payload(error), ensure_ascii=False))
         return 1
 
 
