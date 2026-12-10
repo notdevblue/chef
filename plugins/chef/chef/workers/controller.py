@@ -659,6 +659,14 @@ def supervise(key, token, *, store=None):
         def started(pid):
             atomic_write_json(directory / "child.json", {"pid": pid, "processStart": process_start(pid)})
 
+        recorded_execution_state = None
+
+        def execution_state(status):
+            nonlocal recorded_execution_state
+            if recorded_execution_state != status:
+                atomic_write_json(directory / "execution-drain.json", {"schema": 1, "status": status}, durable=True)
+                recorded_execution_state = status
+
         tried = set()
         while True:
             runtime = record["route"]["runtime"]
@@ -668,16 +676,15 @@ def supervise(key, token, *, store=None):
             if record["route"].get("profile"):
                 run_directory /= record["route"]["profile"]
             make_private_directory(run_directory)
-            execution = directory / "execution-drain.json"
-            atomic_write_json(execution, {"schema": 1, "status": "unconfirmed"}, durable=True)
+            execution_state("unconfirmed")
             try:
                 result = backends.run(runtime, request["role"], request["prompt"],
                                       cwd=request["project"], owner=owner,
                                       settings={**worker_settings(adapter, request),
                                                 **({"activeProfile": record["route"]["binding"]} if record["route"].get("binding") else {})},
                                       timeout=max(1, int(deadline - time.monotonic())), context_dir=run_directory,
-                                      cancelled=cancelled, on_start=started)
-                atomic_write_json(execution, {"schema": 1, "status": "drained"}, durable=True)
+                                      cancelled=cancelled, on_start=started, on_execution_state=execution_state)
+                execution_state("drained")
                 if result.get("errorCode") == "rate_limited":
                     failure = {"runtime": runtime, "errorCode": "rate_limited", "beforeWork": False,
                                "error": result.get("error", "worker reached the service rate limit")}
@@ -687,9 +694,6 @@ def supervise(key, token, *, store=None):
                 elif result.get("ok") is True:
                     store.note_model_success(runtime, profile=record["route"].get("accountKey") or record["route"].get("profile"))
                 break
-            except backends.ImplementationChanged as error:
-                atomic_write_json(execution, {"schema": 1, "status": "drained"}, durable=True)
-                raise error
             except backends.BeforeWorkFailure as error:
                 if (not error.before_work or error.runtime != runtime or cancelled()
                         or snapshot(request["project"], request["files"]) != request["beforeFiles"]

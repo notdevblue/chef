@@ -621,7 +621,7 @@ class ImplementationChanged(ValueError):
 
 
 def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, context_dir,
-        cancelled=None, on_start=None):
+        cancelled=None, on_start=None, on_execution_state=None):
     settings = settings or {}
     role = role_name(role)
     supervised = bool(role == "verifier" and owner.get("supervisedVerification"))
@@ -693,8 +693,13 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             return repeated or bool(cancelled and cancelled())
 
         remaining = timeout if deadline is None else deadline - time.monotonic()
+        # A Grok schema retry can start a second process tree in this run.
+        if on_execution_state is not None:
+            on_execution_state("unconfirmed")
         result = process.run(argv, text if runtime != "grok" else "", cwd=cwd, env=env,
                              timeout=remaining, cancelled=should_stop, on_start=on_start)
+        if on_execution_state is not None:
+            on_execution_state("drained")
         atomic_write_text(durable_directory / "work.stdout.jsonl", result.stdout)
         atomic_write_text(durable_directory / "work.stderr.log", result.stderr)
         return result

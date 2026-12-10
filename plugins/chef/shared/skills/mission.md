@@ -26,6 +26,8 @@ Find/merge adapters in runtime order from [adapter-schema.md](../../skills/missi
 
 Inspect `<stateDir>/ACTIVE` and all running `mission.md` files. Show existing id/session/openedAt and obtain user confirmation that another window is not still running before resuming/closing; never seize a live session. Activity older than `mission.staleHours` (default 24) is merely suspected stale, not permission to close. Approved stale close uses `close-stale --force-close-stale` (removes ACTIVE, marks stopped, writes `force-close.log`). A running mission lacking matching ACTIVE needs a resume/stop decision; a new task requires deciding what to do with the existing mission first.
 
+When a worker reservation blocks resume, follow [reservation recovery](../../skills/mission/references/cli.md#reclaim-a-worker-reservation). If normal recovery cannot prove drain and the preview offers an operator override, show the affected job and missing evidence and ask the user explicitly before applying it. General resume approval alone does not authorize that override. Then retry normal entry and resume. Keep the old work unaccepted and pending approvals unchanged.
+
 ## Mission transitions
 
 For Claude/Codex/Grok, execute each transition **alone** from the actual working root, replacing action `open` with `resume`/`close` as needed:

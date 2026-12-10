@@ -120,10 +120,13 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
         return accept(argv, prompt, env=env)
 
     monkeypatch.setattr(backends.process, "run", reject_then_accept)
+    execution_states = []
     retried = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
-                           context_dir=tmp_path / "retry-attempt", timeout=10)
+                            context_dir=tmp_path / "retry-attempt", timeout=10,
+                            on_execution_state=execution_states.append)
     assert retried["ok"] is True and fruit.read_text(encoding="utf-8") == "two\n"
     assert "--json-schema" in rejected[0] and "--json-schema" not in rejected[1] and len(rejected) == 2
+    assert execution_states == ["unconfirmed", "drained", "unconfirmed", "drained"]
 
 
 def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_path, monkeypatch):
@@ -229,13 +232,16 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
 
     monkeypatch.setattr(backends.process, "run", actual_tool_event)
     args = (runtime, "researcher", "Check fruit totals.")
-    kwargs = {"cwd": str(workspace), "owner": owner, "context_dir": tmp_path / "attempt", "timeout": 10}
+    execution_states = []
+    kwargs = {"cwd": str(workspace), "owner": owner, "context_dir": tmp_path / "attempt", "timeout": 10,
+              "on_execution_state": execution_states.append}
     if event == "actual":
         assert backends.run(*args, **kwargs)["ok"]
     else:
         error = "did not acknowledge SessionStart" if event == "none" else "output differs"
         with pytest.raises(ValueError, match=error):
             backends.run(*args, **kwargs)
+        assert execution_states == ["unconfirmed", "drained"]
         if runtime == "grok" and event == "none":
             def warned_without_session(argv, prompt, *, env, **kwargs):
                 return SimpleNamespace(returncode=0, stderr="fixture-warning", stdout="")
