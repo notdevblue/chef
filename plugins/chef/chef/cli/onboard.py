@@ -151,6 +151,7 @@ def inspect(args):
     row = interpreter.rows[0]
     check("python", row["level"] == "OK", row["text"])
     adapter = {}
+    located = None
     try:
         located = configuration.locate(cwd, args.runtime)
     except UsageError as error:
@@ -169,16 +170,21 @@ def inspect(args):
     mode = {"mode": args.mode} if args.mode else {}
     if args.profile:
         mode["profile"] = args.profile
+    prepared = role_settings.layers(located.project if located else None, runtime=args.runtime,
+                                    adapter_path=located.adapter_path if located else None)
     for role in role_settings.ROLES:
         targets = [args.runtime]
+        table = None
         if args.dispatch == "managed":
-            route = policy.resolve(mode if role == args.role else {}, adapter.get("workers", {}),
-                                   owner_runtime=args.runtime, role=role)
+            route, table = role_settings.enabled_policy(
+                policy.resolve(mode if role == args.role else {}, adapter.get("workers", {}),
+                               owner_runtime=args.runtime, role=role, global_workers=prepared[0][1]),
+                role, prepared, "initial")
             targets = route["allowedRuntimes"]
         models = {}
         for target in targets:
-            settings = role_settings.resolve(target, role)
-            models[target] = {field: settings[field] for field in ("model", "effort", "sources")}
+            settings = table[target] if table else role_settings.resolve(target, role, prepared=prepared)
+            models[target] = {field: settings[field] for field in ("model", "effort", "enabled", "priority", "sources")}
         report["roles"][role] = {"agent": backends.project_role(role, {"projectRoles": adapter.get("roles", {})}),
                                  "models": models}
         if args.dispatch == "managed":
@@ -193,7 +199,10 @@ def inspect(args):
     except (OSError, KeyError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         check("host", False, str(error))
     if args.dispatch == "managed":
-        route = policy.resolve(mode, adapter.get("workers", {}), owner_runtime=args.runtime, role=args.role)
+        route, _ = role_settings.enabled_policy(
+            policy.resolve(mode, adapter.get("workers", {}), owner_runtime=args.runtime, role=args.role,
+                           global_workers=prepared[0][1]),
+            args.role, prepared, "initial")
         workers = dict(adapter.get("workers", {}))
         if "profiles" in route:
             workers["resolvedProfiles"] = {key: route["profiles"][key] for key in route["allowedProfiles"]}

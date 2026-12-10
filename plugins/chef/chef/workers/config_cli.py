@@ -25,12 +25,15 @@ def inspect(runtime=None, role=None, *, project=None, stage="initial"):
             adapter = configuration.read_adapter(located.adapter_path, target)
             result["adapters"][target] = str(located.adapter_path)
         result["roles"][target] = {}
+        prepared = None
+        if project is not None:
+            prepared = role_settings.layers(located.project, runtime=target, adapter_path=located.adapter_path)
         for selected in ((backends.role_name(role),) if role else role_settings.ROLES):
             settings = {**backends.bindings.settings(adapter, located.project if project is not None else None,
                                                     runtimes=(target,)), "stage": stage}
-            config = role_settings.resolve(target, selected, stage=stage)
+            config = role_settings.resolve(target, selected, stage=stage, prepared=prepared)
             result["roles"][target][selected] = {
-                **{key: config[key] for key in ("model", "effort", "sources")},
+                **{key: config[key] for key in ("model", "effort", "enabled", "priority", "sources")},
             }
             row = result["roles"][target][selected]
             try:

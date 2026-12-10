@@ -10,6 +10,7 @@ from pathlib import Path
 
 from chef.health import managed
 from chef.infrastructure import cli_process, configuration, extension_host, user_config
+from chef.infrastructure.errors import UsageError
 from chef.infrastructure.fingerprints import execution_digest
 from chef.infrastructure.locking import FileLock, thread_lock_of
 from chef.infrastructure.paths import same_literal_path, same_path
@@ -239,13 +240,26 @@ def invoke_provider(spec, project, runtime, action, context):
     return value
 
 
+def project_layers(project, runtime, located=None):
+    """Global role rows plus this host's adapter and local preference files."""
+    if runtime not in role_settings.RUNTIMES:
+        return role_settings.layers()
+    try:
+        found = located if located is not None else configuration.locate(project, runtime)
+    except (OSError, UsageError):
+        return role_settings.layers()
+    return role_settings.layers(found.project, runtime=runtime, adapter_path=found.adapter_path)
+
+
 def compile_roles(adapter, project, prepared, owner_runtime, roles=None, stage="initial", request=None):
     adapter = bindings.request_adapter(adapter, request)
     outputs, projections, source_paths = {}, {}, {}
     targets = {}
     for logical in bindings.ROLES if roles is None else roles:
-        resolved = policy.resolve(request or {}, adapter.get("workers", {}), owner_runtime=owner_runtime,
-                                  role=logical, global_workers=prepared[0][1])
+        resolved, _ = role_settings.enabled_policy(
+            policy.resolve(request or {}, adapter.get("workers", {}), owner_runtime=owner_runtime,
+                           role=logical, global_workers=prepared[0][1]),
+            logical, prepared, stage)
         selected = ({resolved["profiles"][name]["runtime"] for name in resolved["allowedProfiles"]}
                     if "profiles" in resolved else resolved["allowedRuntimes"])
         for runtime in selected:
@@ -289,14 +303,16 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
     project = os.path.abspath(project)
     if not repair:
         admission.check_uncertain(project)
-    prepared = prepared if prepared is not None else role_settings.layers()
+    prepared = prepared if prepared is not None else project_layers(project, runtime, located)
     result = {"schema": 1, "project": project, "runtime": runtime, "scope": "configuration",
               "executionChecked": False, "providers": [], "reloadRequired": False}
     context = maintenance_lock(project, runtime, lock_context) if repair else contextlib.nullcontext({})
     if runtime in bindings.RUNTIMES:
         for role in roles or bindings.ROLES:
-            policy.resolve(request or {}, adapter.get("workers", {}), owner_runtime=runtime,
-                           role=role, global_workers=prepared[0][1])
+            role_settings.enabled_policy(
+                policy.resolve(request or {}, adapter.get("workers", {}), owner_runtime=runtime,
+                               role=role, global_workers=prepared[0][1]),
+                role, prepared, stage)
     lease = admission.lease(project, workers_root, supplied=admission_context) if repair else contextlib.nullcontext(None)
     with context as held, lease as admitted:
         for spec in provider_specs(adapter) if providers else ():
@@ -321,7 +337,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             adapter = configuration.read_adapter(fresh.adapter_path, runtime)
             result["_adapter"] = adapter
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
-                                 request=request) if runtime in bindings.RUNTIMES else []
+                                 request=request, prepared=prepared, stage=stage) if runtime in bindings.RUNTIMES else []
         if runtime == "hermes":
             from chef.runtimes.hermes import contracts, workers
 
@@ -342,7 +358,8 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             raise managed.Conflict("global configuration changed before role compilation")
         outputs, projections, expected = compile_roles(adapter, project, prepared, runtime, roles, stage, request)
         expected[user_config.path()] = global_bytes
-        rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles, request=request)
+        rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
+                                 request=request, prepared=prepared, stage=stage)
         result["checks"] = rows
         failures = [row for row in rows if row["level"] == "FAIL"]
         scope = managed.digest(managed.json_bytes([runtime, sorted(roles or bindings.ROLES), stage]))[:16]

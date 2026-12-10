@@ -46,6 +46,9 @@ def summary(value, store, *, expose_token=False, public_read=False):
     if value["request"].get("managedExecution"):
         output["execution"] = "supervised"
     output["allowedRuntimes"] = value["request"].get("allowedRuntimes", list(controller.RUNTIMES))
+    frozen = value["request"].get("resolvedRoleSettings")
+    if isinstance(frozen, dict) and frozen:
+        output["roleRuntimes"] = frozen
     if "allowedProfiles" in value["request"]:
         output["allowedProfiles"] = value["request"]["allowedProfiles"]
     if not public_read:
@@ -249,7 +252,13 @@ def main(argv=None):
         print(json.dumps(report, ensure_ascii=False))
         return exit_code
     except (OSError, ValueError, RuntimeError, GuardOff, UsageError, StateError, VerificationError) as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False))
+        payload = {"error": str(error)}
+        code = getattr(error, "code", None)
+        if isinstance(code, str):
+            payload["errorCode"] = code
+        if getattr(error, "retry_after", None) is not None:
+            payload["retryAfter"] = error.retry_after
+        print(json.dumps(payload, ensure_ascii=False))
         return 1
 
 
