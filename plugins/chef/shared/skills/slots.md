@@ -45,7 +45,7 @@ Before eligible slots, sync slots.mainClient once under <stateDir>/slots/main.lo
 
 A beforeRun failure stops run without changing ready state. For create/refresh it leaves ready but reports that slot failed/exit 1; other slots continue. `slots.runtimeArguments` is an argv string array for start/resume; runtime/OS overlays may override it. Let run expand templates/pass argv; do not compose shell commands or launch separate CLIs.
 
-Create flow: status → `create <name> --dry-run` → create. Interrupted creating/failed/unrecorded slots use `create --resume`. Mission flow: choose ready/no ACTIVE → `run <name> "<task>" --refresh`; approvals A/B/C and submit belong to that slot session/unit. Avoid files opened in other workspaces during planning. Overlapping later submissions require user-confirmed sync/merge.
+Create flow: status → `create <name> --dry-run` → create. Interrupted creating/failed/unrecorded slots use `create --resume`. Mission flow: choose ready/no ACTIVE → `run <name> "<task>" --refresh`; approvals A/B/C and submit belong to that slot session/unit. Avoid only Perforce +l exclusive-lock files. Files opened in another client, workspace, or slot still proceed on this CL; sync and resolve before submit. Overlapping later submissions sync and resolve before submit.
 
 Same-slot create/refresh/remove use `<stateDir>/slots/<name>.lock`; active-lock failure means another operation, stale process locks clean automatically. Exclusive preparation steps/TSV writes also lock across processes. Whole-workspace `reconcile -n` can exceed a minute; refresh checks edits only.
 
