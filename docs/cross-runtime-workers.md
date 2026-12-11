@@ -6,7 +6,7 @@ Managed Codex `dev-small` and `dev-medium` workers inherit the selected Codex co
 
 ## Scoped reads
 
-Read workers can access the workspace and exact absolute external files pinned by SHA-256 in `workers.readOnlySources`. Native tools follow the same scope. Use supported literal queries instead of shell composition.
+Read workers can access the workspace and exact absolute external files pinned by SHA-256 in `workers.readOnlySources`. Native tools follow the same scope. Use the Chef query commands below. Shell read utilities are not a worker read path.
 
 ```sh
 python "<plugin-root>/chef_cli.py" query read --path chapter.txt --start 1 --limit 200

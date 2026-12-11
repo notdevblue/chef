@@ -9,9 +9,6 @@ from chef.locations import PLUGIN_ROOT
 SKILLS_DIR = str(PLUGIN_ROOT / "skills")
 
 
-HOOKS_DIR = str(PLUGIN_ROOT / "hooks")
-
-
 OK = 0
 
 

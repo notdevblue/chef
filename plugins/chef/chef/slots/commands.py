@@ -101,7 +101,6 @@ from chef.slots.contracts import (
     BUSY,
     CLAUDE_ENTRY_TYPES,
     FAILED,
-    HOOKS_DIR,
     KEEP_DESCRIPTION,
     LAUNCH_PREPARE,
     MISSION_FIELD,
@@ -747,11 +746,6 @@ def resume_session_id(config, name, mission_id, new_session=False):
                 f"슬롯 {name} 의 기존 세션은 {runtime} — 해당 런타임의 슬롯 스크립트로 이어받거나 --new-session 으로 새 {config.runtime} 세션에서 이어받을 것"
             )
     return ""
-
-
-def resume_command(config, name, mission_id, new_session=False):
-    resume_session = resume_session_id(config, name, mission_id, new_session)
-    return run_command(config, name, RESUME_PROMPT, f"{mission_id} 이어서", resume_session)
 
 
 def run_command(config, *args):

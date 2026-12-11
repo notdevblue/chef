@@ -19,7 +19,6 @@ from chef.guards.logging import append_log
 from chef.guards.registry_path import (
     Registry,
     codex_config_registry_dir,
-    han_repo_adapters_dir,
     hermes_registry_dir,
     registry_adapter_path,
     registry_dir,

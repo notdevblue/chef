@@ -99,7 +99,6 @@ from chef.verification.reviews import (
     record_review_start,
     require_closed_low,
     review_history,
-    review_scope,
     review_scope_diff,
     scope_side,
     store_blob,

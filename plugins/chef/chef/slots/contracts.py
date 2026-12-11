@@ -2,10 +2,6 @@
 
 import re
 
-from chef.locations import PLUGIN_ROOT
-
-HOOKS_DIR = str(PLUGIN_ROOT / "hooks")
-
 
 OK = 0
 
