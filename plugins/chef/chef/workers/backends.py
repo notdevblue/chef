@@ -445,9 +445,11 @@ def _auth_host(value):
 def grok_cursor_managed(env):
     """True when the stored Grok login is only Cursor-managed inference.
 
-    A mixed or unreadable auth file keeps the native schema flag. The worker
-    still retries once if that flag is rejected before a session starts.
-    The credential file is not copied into errors or results.
+    A mixed or unreadable auth file keeps the native schema flag. When that flag
+    is rejected before the worker hook records a session, the follow-up uses a
+    new session id. Grok treats --session-id as create-only and may already
+    have stored the first one. The credential file is not copied into errors
+    or results.
     """
     path = grok_auth_file(env or {})
     try:
@@ -743,6 +745,12 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             except FileNotFoundError:
                 schema_state["native"] = False
                 prompt = append_edit_schema(prompt)
+                # session/new stores the id before SessionStart. Another --session-id
+                # of that same value is "already in use" even when the hook file is absent.
+                if not config.get("resume"):
+                    config["session"] = str(uuid.uuid4())
+                    data["expectedSession"] = config["session"]
+                    context_path.write_text(json.dumps(data), encoding="utf-8")
                 continue
             break
         if evidence is not None:
