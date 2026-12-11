@@ -118,9 +118,6 @@ P4_READ_FLAG_COMMANDS = ("change", "changelist")  # -o 는 spec 출력만
 P4_TOKEN = re.compile(r"""(?:"[^"]*"|'[^']*'|\S+)""")
 
 
-P4C_NAME = "p4c.py"
-
-
 P4C_SCRIPT = str(PLUGIN_ROOT / "skills/mission/scripts/p4c.py")
 
 
@@ -132,9 +129,6 @@ P4C_CALL = re.compile(
 
 
 P4C_OWN_VALUE_OPTIONS = ("--project", "--client")
-
-
-P4C_OWN_FLAGS = ("--which", "--dry-run")
 
 
 MARKER = re.compile(

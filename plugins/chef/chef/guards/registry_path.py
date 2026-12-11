@@ -5,6 +5,7 @@ function. This module owns every other registry location.
 """
 
 import os
+import tomllib
 from typing import NamedTuple
 
 from chef.guards.contracts import REGISTRY_ENV, REPO_ENV, USER_CONFIG_ENV
@@ -22,7 +23,7 @@ def _off(message):
     raise GuardOff(message)
 
 
-def han_repo_adapters_dir():
+def repo_adapters_dir():
     repo = os.environ.get(REPO_ENV, "").strip()
     if not repo:
         return ""
@@ -68,10 +69,6 @@ def codex_config_registry_dir():
     except OSError as error:
         _off(f"Codex config.toml 접근 실패 ({path}: {error})")
     try:
-        import tomllib
-    except ImportError:
-        _off(f"Codex config.toml 을 읽으려면 Python 3.11 이상이 필요함 ({path})")
-    try:
         with open(path, "rb") as config_file:
             config = tomllib.load(config_file)
     except FileNotFoundError:
@@ -115,7 +112,7 @@ def resolve_registry(runtime="claude", *, project=None):
         if configured:
             return Registry(os.path.abspath(configured), "codexConfig")
     if runtime == "grok":
-        configured = han_repo_adapters_dir()
+        configured = repo_adapters_dir()
         if configured:
             return Registry(configured, "hanRepo")
     if runtime == "hermes":
