@@ -6,7 +6,6 @@ import os
 import shutil
 import subprocess
 import tempfile
-import time
 import tomllib
 import urllib.parse
 import uuid
@@ -605,7 +604,7 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
     return argv
 
 
-def run_registered_verification(data, *, duration, directory, cancelled=None, on_start=None):
+def run_registered_verification(data, *, directory, cancelled=None, on_start=None):
     """Run a single frozen Chef plan with no shell tools exposed to the worker."""
     from chef.verification.contracts import VerificationError
     from chef.workers.verification import invocation, supervisor_result, supervisor_result_path
@@ -615,11 +614,8 @@ def run_registered_verification(data, *, duration, directory, cancelled=None, on
     target = supervisor_result_path(data)
     if target.exists() or target.is_symlink():
         raise ValueError("registered verifier already has an interpreter result")
-    deadline = time.monotonic() + duration
     argv = invocation(data)
     cwd = data["cwd"]
-    if duration <= 0:
-        raise subprocess.TimeoutExpired(argv, duration)
     payload = {"tool_name": "ChefVerification", "cwd": cwd, "tool_input": {"argv": argv}}
     reason = context.project_denial(payload, data, supervisor=True)
     if reason:
@@ -629,10 +625,7 @@ def run_registered_verification(data, *, duration, directory, cancelled=None, on
     # Execute as the owner with the frozen scope, never with the model account's HOME or auth.
     env = python_environment({**environment(data["owner"]["runtime"], cwd), context.ENV: data["contextPath"]},
                              cache_root=directory / "interpreters")
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise subprocess.TimeoutExpired(argv, duration)
-    attempted = process.run(argv, "", cwd=cwd, env=env, timeout=remaining, cancelled=cancelled, on_start=on_start)
+    attempted = process.run(argv, "", cwd=cwd, env=env, cancelled=cancelled, on_start=on_start)
     atomic_write_text(directory / "verification.stdout.log", attempted.stdout)
     atomic_write_text(directory / "verification.stderr.log", attempted.stderr)
     if cancelled and cancelled():
@@ -647,12 +640,11 @@ class ImplementationChanged(ValueError):
     """The contained execution already returned before this check failed."""
 
 
-def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, context_dir,
+def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
         cancelled=None, on_start=None):
     settings = settings or {}
     role = role_name(role)
     supervised = bool(role == "verifier" and owner.get("supervisedVerification"))
-    deadline = time.monotonic() + timeout if supervised else None
     config = role_config(runtime, role, settings)
     policy = role_policy(config)
     if owner.get("expectedPolicy") and owner["expectedPolicy"] != policy:
@@ -719,9 +711,8 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             repeated = blocker.exists() and json.loads(blocker.read_text(encoding="utf-8")).get("count", 0) >= 2
             return repeated or bool(cancelled and cancelled())
 
-        remaining = timeout if deadline is None else deadline - time.monotonic()
         result = process.run(argv, text if runtime != "grok" else "", cwd=cwd, env=env,
-                             timeout=remaining, cancelled=should_stop, on_start=on_start)
+                             cancelled=should_stop, on_start=on_start)
         atomic_write_text(durable_directory / "work.stdout.jsonl", result.stdout)
         atomic_write_text(durable_directory / "work.stderr.log", result.stderr)
         return result
@@ -738,8 +729,8 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, timeout=600, contex
             data["verificationStatus"] = "running"
             context_path.write_text(json.dumps(data), encoding="utf-8")
             try:
-                evidence = run_registered_verification(data, duration=deadline - time.monotonic(),
-                                                       directory=durable_directory, cancelled=cancelled, on_start=on_start)
+                evidence = run_registered_verification(data, directory=durable_directory,
+                                                       cancelled=cancelled, on_start=on_start)
             finally:
                 data["verificationStatus"] = "finished"
                 context_path.write_text(json.dumps(data), encoding="utf-8")

@@ -83,7 +83,7 @@ def test_codex_core_environment_delivers_only_the_bound_context_to_query_childre
 
     monkeypatch.setattr(backends.process, "run", fake_codex)
     result = backends.run("codex", "researcher", "Read the fictional chapter.", cwd=worker["cwd"],
-                          owner=owner, settings=settings, context_dir=directory, timeout=10)
+                          owner=owner, settings=settings, context_dir=directory)
     assert result["ok"] and phases == ["work"]
 
 
@@ -130,7 +130,7 @@ def test_external_verifier_receives_the_bound_argv_and_frozen_read_scope(worker,
 
     monkeypatch.setattr(backends.process, "run", run)
     result = backends.run("claude", "verifier", "Verify assigned inputs.", cwd=worker["cwd"], owner=owner,
-                          settings=settings, context_dir=tmp_path / "attempt", timeout=10)
+                          settings=settings, context_dir=tmp_path / "attempt")
     assert result["ok"]
     assert len(prompts) == 1 and "do not add shell" in prompts[0]
     assert (tmp_path / "attempt/prompt.txt").read_text(encoding="utf-8") == prompts[0]

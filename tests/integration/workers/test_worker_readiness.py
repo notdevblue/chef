@@ -138,7 +138,7 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
 
     monkeypatch.setattr(backends.process, "run", cursor_login)
     ran = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
-                       context_dir=tmp_path / "cursor-attempt", timeout=10)
+                       context_dir=tmp_path / "cursor-attempt")
     assert ran["ok"] is True and ran["result"] == "counted" and fruit.read_text(encoding="utf-8") == "two\n"
     schema = json.dumps(backends.edits.SCHEMA, separators=(",", ":"))
     assert len(calls) == 1 and schema in calls[0][1]
@@ -155,7 +155,7 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
 
     monkeypatch.setattr(backends.process, "run", xai_login)
     native = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
-                          context_dir=tmp_path / "xai-attempt", timeout=10)
+                          context_dir=tmp_path / "xai-attempt")
     assert native["ok"] is True and fruit.read_text(encoding="utf-8") == "two\n" and len(launched) == 1
     assert schema not in launched[0][1]
     assert native["session_id"] == launched[0][0][launched[0][0].index("--session-id") + 1]
@@ -222,7 +222,7 @@ def test_codex_writer_attests_typed_hooks_before_checkout_or_native_turn(tmp_pat
     monkeypatch.setattr(backends.process, "run", lambda *a, **k: pytest.fail("no typed writer launch when hooks are missing"))
     with pytest.raises(ValueError, match="trusted Chef PreToolUse"):
         backends.run("codex", "dev-small", "Check fruit totals.", cwd=str(tmp_path), owner=owner,
-                     context_dir=tmp_path / "attempt", timeout=10)
+                     context_dir=tmp_path / "attempt")
 
 
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
@@ -264,7 +264,7 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
 
     monkeypatch.setattr(backends.process, "run", actual_tool_event)
     args = (runtime, "researcher", "Check fruit totals.")
-    kwargs = {"cwd": str(workspace), "owner": owner, "context_dir": tmp_path / "attempt", "timeout": 10}
+    kwargs = {"cwd": str(workspace), "owner": owner, "context_dir": tmp_path / "attempt"}
     if event == "actual":
         assert backends.run(*args, **kwargs)["ok"]
     else:
