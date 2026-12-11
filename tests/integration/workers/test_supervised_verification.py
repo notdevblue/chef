@@ -132,7 +132,7 @@ def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend,
     data["owner"]["adapterDigest"] = controller.digest(configuration.read_adapter(location.adapter_path, owner_runtime))
     reserve_attempt(data, root)
     private_policy(data, root, allow=True)
-    evidence = backends.run_registered_verification(data, duration=35, directory=directory)
+    evidence = backends.run_registered_verification(data, directory=directory)
     assert evidence["status"] == "pass"
     assert evidence["executionCounts"] == {"executed": 1, "reused": 0}
     assert Path(evidence["receipt"]).is_file() and (root / "runs").read_text() == "x"
@@ -144,7 +144,7 @@ def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend,
     argv = observed["tool_input"]["argv"]
     assert argv[argv.index("--runtime") + 1] == owner_runtime
     with pytest.raises(ValueError, match="already has an interpreter result"):
-        backends.run_registered_verification(data, duration=35, directory=directory)
+        backends.run_registered_verification(data, directory=directory)
     assert (root / "runs").read_text() == "x"
 
 
@@ -152,7 +152,7 @@ def test_guard_denial_does_not_start_registered_command(verification_job):
     data, root, _, directory, _ = verification_job
     private_policy(data, root, allow=False)
     with pytest.raises(ValueError, match="project scope denied"):
-        backends.run_registered_verification(data, duration=35, directory=directory)
+        backends.run_registered_verification(data, directory=directory)
     assert not (root / "runs").exists()
     assert not verification.supervisor_result_path(data).exists()
 
@@ -160,7 +160,7 @@ def test_guard_denial_does_not_start_registered_command(verification_job):
 def test_failed_verification_is_not_a_pass_and_tampered_receipt_is_rejected(verification_job):
     data, root, _, directory, _ = verification_job
     (root / "check.py").write_text("raise SystemExit(7)\n", encoding="utf-8")
-    evidence = backends.run_registered_verification(data, duration=35, directory=directory)
+    evidence = backends.run_registered_verification(data, directory=directory)
     assert evidence["status"] == "fail"
     assert evidence["executionCounts"] == {"executed": 1, "reused": 0}
     with pytest.raises(VerificationError, match="conflicting owner, unit or outcome"):
@@ -212,7 +212,7 @@ def test_child_rejects_a_revoked_reservation_even_without_project_policy(verific
     reserve_attempt(data, root)
     Path(data["cancelPath"]).write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="did not produce authentic evidence"):
-        backends.run_registered_verification(data, duration=35, directory=directory)
+        backends.run_registered_verification(data, directory=directory)
     assert "revoked" in (directory / "verification.stderr.log").read_text(encoding="utf-8")
     assert not (root / "runs").exists()
 

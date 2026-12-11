@@ -6,7 +6,7 @@ Read project AGENTS.md, CLAUDE.md and .claude/rules/. Keep global execution rule
 
 ## Native roles
 
-All inherit the selected Grok 4.7 model; effort is fixed per role. The coordinator integrates results and handles further splits at default depth 1; children return file ownership, contracts and verification scope instead of spawning. Do not alter global depth. Adapter rolePolicy is already satisfied. Follow shared phases/confirmations and the [review contract](skills/chef-mission/references/grok-roles.md#review).
+All inherit the selected Grok 4.7 model; effort is fixed per role. The coordinator integrates results and handles further splits at default depth 1; children return file ownership, contracts and verification scope instead of spawning. Do not alter global depth. That depth-1 rule is what `rolePolicy.noDelegation: true` asks for; it does not turn native roles off. Follow shared phases/confirmations and the [review contract](skills/chef-mission/references/grok-roles.md#review).
 
 | Role | Effort |
 | --- | --- |

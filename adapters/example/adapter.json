@@ -120,7 +120,7 @@
   },
   "rolePolicy": {
     "model": "definition",
-    "subagents": true
+    "noDelegation": false
   },
   "verify": {
     "backend": "cli",

@@ -27,6 +27,7 @@ PLUGIN = str(PLUGIN_ROOT)
 from chef.cli import check_guard as check_guard
 from chef.guards import mission as mission_guard
 from chef.guards import subagents as subagent_allow
+from chef.guards.adapters import normalize_role_policy
 
 SHARED_MISSION_STATE = os.path.join(PLUGIN, "skills", "mission", "scripts", "mission_state.py")
 MISSION_STATE = {
@@ -110,7 +111,7 @@ def check_active(report, adapter, root, runtime):
 
 
 ROLE_POLICY_MODELS = ("definition", "inherit")
-ROLE_POLICY_KEYS = ("model", "subagents")
+ROLE_POLICY_KEYS = ("model", "noDelegation")
 ROLE_POLICY_OVERLAYS = ("claude", "codex", "grok", "hermes")
 
 
@@ -137,26 +138,42 @@ def check_role_policy(report, name, adapter_path):
                 report.add("FAIL", "role-policy", f"{where} 는 객체여야 함")
                 continue
             valid = True
-            if "model" in policy and policy["model"] not in ROLE_POLICY_MODELS:
+            normalized, legacy, saw_legacy = normalize_role_policy(policy)
+            if saw_legacy:
+                report.add(
+                    "WARN",
+                    "role-policy",
+                    f"{where}.subagents 는 noDelegation 으로 바꿀 것 (값은 반대, 둘 다 있으면 noDelegation 우선)",
+                )
+                if not isinstance(legacy, bool):
+                    report.add(
+                        "FAIL",
+                        "role-policy",
+                        f"{where}.subagents 는 true/false 여야 함 ({legacy!r})",
+                    )
+                    valid = False
+            if "model" in normalized and normalized["model"] not in ROLE_POLICY_MODELS:
                 report.add(
                     "FAIL",
                     "role-policy",
-                    f"{where}.model 은 {'/'.join(ROLE_POLICY_MODELS)} 중 하나여야 함 ({policy['model']!r})",
+                    f"{where}.model 은 {'/'.join(ROLE_POLICY_MODELS)} 중 하나여야 함 ({normalized['model']!r})",
                 )
                 valid = False
-            if "subagents" in policy and not isinstance(policy["subagents"], bool):
+            if "noDelegation" in normalized and not isinstance(normalized["noDelegation"], bool):
                 report.add(
                     "FAIL",
                     "role-policy",
-                    f"{where}.subagents 는 true/false 여야 함 ({policy['subagents']!r})",
+                    f"{where}.noDelegation 은 true/false 여야 함 ({normalized['noDelegation']!r})",
                 )
                 valid = False
-            for unknown in sorted(k for k in policy if k not in ROLE_POLICY_KEYS):
+            for unknown in sorted(key for key in normalized if key not in ROLE_POLICY_KEYS):
                 report.add("WARN", "role-policy", f"{where}: 알 수 없는 키 {unknown!r} 무시")
                 valid = False
             if valid:
                 report.add(
-                    "OK", "role-policy", f"{where}: {json.dumps(policy, ensure_ascii=False, sort_keys=True)}"
+                    "OK",
+                    "role-policy",
+                    f"{where}: {json.dumps(normalized, ensure_ascii=False, sort_keys=True)}",
                 )
 
 
