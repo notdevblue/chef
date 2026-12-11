@@ -110,7 +110,10 @@ def unit_options(parser):
     parser.add_argument("--prompt", help="extra instructions specific to this worker")
     parser.add_argument("--review-kind", choices=("poc", "unit", "integration"))
     parser.add_argument("--receipt", help="review receipt, defaults to the latest successful verification")
-    parser.add_argument("--mode", choices=controller.MODES, help="choose the eligible worker service")
+    parser.add_argument(
+        "--mode", choices=controller.MODES,
+        help="managed worker service: auto, native (this host runtime and login), claude, codex, or grok",
+    )
     parser.add_argument("--profile", help="pin a registered account profile, or auto")
     parser.add_argument("--allowed-profile", action="append", help="restrict eligible registered accounts")
     parser.add_argument("--stage", choices=("initial", "followup", "escalated"), default=None)

@@ -30,7 +30,10 @@ def parser():
     value.add_argument("--prompt", default="")
     value.add_argument("--file", action="append")
     value.add_argument("--input-path", action="append")
-    value.add_argument("--mode", choices=controller.MODES)
+    value.add_argument(
+        "--mode", choices=controller.MODES,
+        help="managed worker service: auto, native (this host runtime and login), claude, codex, or grok",
+    )
     value.add_argument("--profile")
     value.add_argument("--stage", choices=("initial", "followup", "escalated"))
     value.add_argument("--close-low", action="store_true", help="have reviewer-small verify and close the previous Low findings")

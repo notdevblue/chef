@@ -4,7 +4,7 @@ Call the host role tool when this host is the worker runtime, `workers.roles.<ro
 
 ## Routing
 
-`auto` routes among eligible services. `native` restricts managed dispatch to the current service and login space; it does not invoke the host's native tool. `claude`, `codex`, and `grok` pin one service. Single-service modes neither probe nor fall back to other services.
+`auto` chooses among eligible managed services. `--mode native` runs that managed worker on the current host runtime and its login. `claude`, `codex`, and `grok` pin one managed service. Registered role tools are the host's native subagents. Single-service modes neither probe nor fall back to other services.
 
 Mode precedence is CLI `--mode` → request `mode` → `CHEF_WORKERS_MODE` → adapter → `~/.chef/config.json` → `auto`. For a mission-only user choice, apply the mode to all subsequent role calls, including verification and review, and retain it when resuming. This never changes the coordinator.
 

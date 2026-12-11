@@ -117,6 +117,36 @@ def _reservation(data):
     return request, lease["key"]
 
 
+def applied_edit(data):
+    """Identity of a live job whose supervisor process is applying its edits.
+
+    Hook JSON cannot mint this. The caller must be the registered supervisor,
+    and the reservation must still be running.
+    """
+    if (not isinstance(data, dict) or data.get("phase") != "work"
+            or type(data.get("pid")) is not int or data["pid"] != os.getpid()):
+        raise ValueError("edit application is not the live supervisor")
+    request, key = _reservation(data)
+    role, unit, backend = request.get("role"), request.get("unit"), data.get("backend")
+    if (not isinstance(role, str) or not role or not isinstance(unit, str)
+            or not isinstance(backend, str) or not backend):
+        raise ValueError("edit application does not match the live job")
+    return {"backend": backend, "jobKey": key, "role": role, "unit": unit}
+
+
+def matches_applied_edit(payload):
+    """True only when this process presents the identity `applied_edit` just minted."""
+    claim = payload.get("chef_supervisor_edit") if isinstance(payload, dict) else None
+    data = payload.get("han_worker") if isinstance(payload, dict) else None
+    if not isinstance(claim, dict) or not isinstance(data, dict):
+        return False
+    try:
+        live = applied_edit(data)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return claim == live
+
+
 def verify_reservation(data):
     """Require the live supervisor and frozen job without exporting lease data."""
     _reservation(data)

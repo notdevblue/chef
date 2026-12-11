@@ -690,9 +690,18 @@ def coordinator_write_reason(project, cwd, target, globs, documentation=False):
     )
 
 
+def delegated_write(payload):
+    """A worker write, native or applied by its supervisor, is not the coordinator's hand."""
+    if is_grok_subagent(payload) or (payload.get("han_runtime") != "grok" and payload.get("agent_id")):
+        return True
+    from chef.workers.identity import matches_applied_edit
+
+    return matches_applied_edit(payload)
+
+
 def decide_write(payload):
     outcome = Outcome()
-    if is_grok_subagent(payload) or (payload.get("han_runtime") != "grok" and payload.get("agent_id")):
+    if delegated_write(payload):
         return outcome
     targets = question_write_guard.tool_targets(payload)
     if not targets:
