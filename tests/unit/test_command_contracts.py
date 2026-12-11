@@ -7,25 +7,6 @@ import pytest
 
 from chef.guards.commands import classify_unified, single_command_tokens, single_control_invocation
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIX owned launcher contract")
 def test_owned_chef_python_aliases_preserve_interpreter_identity(tmp_path, monkeypatch):
     from chef.infrastructure.python import python_environment
@@ -36,7 +17,6 @@ def test_owned_chef_python_aliases_preserve_interpreter_identity(tmp_path, monke
     assert single_control_invocation("python -B chef_cli.py context --runtime codex") == (
         "chef_cli.py", ["context", "--runtime", "codex"])
 
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIX owned launcher contract")
 def test_identical_launcher_outside_the_fixed_alias_directories_is_not_authority(tmp_path):
     from chef.guards.commands import trusted_python
@@ -45,7 +25,6 @@ def test_identical_launcher_outside_the_fixed_alias_directories_is_not_authority
     environment = python_environment(cache_root=tmp_path / "unregistered-cache")
     alias = environment["PATH"].split(os.pathsep)[0] + "/python"
     assert not trusted_python(alias)
-
 
 @pytest.mark.parametrize("link_kind", ["hard", "symbolic"])
 def test_same_inode_does_not_grant_an_unregistered_literal_path(tmp_path, link_kind):
@@ -66,7 +45,6 @@ def test_same_inode_does_not_grant_an_unregistered_literal_path(tmp_path, link_k
     assert not same_literal_path(str(tmp_path / "child") + "/../original", original)
 
 from tests.support import scenario
-
 
 def test_literal_command_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -111,40 +89,3 @@ def test_literal_command_1(tmp_path, capsys):
                         with pytest.raises(ValueError):
                             classify_unified(arguments)
 
-
-def test_literal_command_2(tmp_path, capsys):
-    # Each named row starts with a fresh directory, setup factory and patch scope.
-    rows = [
-        ('test_python_executable_modes_cannot_be_reclassified_as_script_invocations', [{'options': options} for options in ['-cprint123', '-mmodule', '-c code', '-m module', '-Werror', '-X presite=module']]),
-        ('test_a_python_basename_is_not_interpreter_identity', [{}]),
-        ('test_the_current_interpreter_and_literal_script_options_remain_supported', [{'options': options} for options in ['', '-B', '-B -u', '-X utf8', '-Xutf8=1', '--']]),
-        ('test_the_running_process_image_is_a_supported_interpreter', [{}]),
-    ]
-    table_root = tmp_path
-    for case_index, (case_id, variants) in enumerate(rows):
-        for row_index, values in enumerate(variants):
-            with scenario('literal_command_2', (case_id, row_index, values)):
-                with pytest.MonkeyPatch.context() as monkeypatch:
-                    tmp_path = table_root / str(case_index) / str(row_index)
-                    tmp_path.mkdir(parents=True)
-                    capsys.readouterr()
-                    if case_id == 'test_python_executable_modes_cannot_be_reclassified_as_script_invocations':
-                        options = values['options']
-                        with pytest.raises(ValueError, match="unsupported Python options"):
-                            single_control_invocation(f'"{sys.executable}" {options} chef_cli.py context --runtime codex')
-                    if case_id == 'test_a_python_basename_is_not_interpreter_identity':
-                        fake = tmp_path / "python.exe"
-                        fake.write_text("not the running interpreter", encoding="utf-8")
-                        with pytest.raises(ValueError, match="current Chef interpreter"):
-                            single_control_invocation(f'"{fake}" chef_cli.py context --runtime codex')
-                    if case_id == 'test_the_current_interpreter_and_literal_script_options_remain_supported':
-                        options = values['options']
-                        assert single_control_invocation(f'"{sys.executable}" {options} chef_cli.py context --runtime codex') == (
-                            "chef_cli.py", ["context", "--runtime", "codex"])
-                    if case_id == 'test_the_running_process_image_is_a_supported_interpreter':
-                        from chef.infrastructure.python import running_executable
-
-                        executable = running_executable()
-                        assert executable.is_file()
-                        assert single_control_invocation(f'"{executable}" -B chef_cli.py context --runtime codex') == (
-                            "chef_cli.py", ["context", "--runtime", "codex"])

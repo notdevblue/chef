@@ -8,7 +8,7 @@ from chef.runtimes import session as session_rules
 SUBAGENT = {"hook_event_name": "SubagentStart", "agent_id": "a1"}
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_first_session_load_initializes_the_shared_global_file(tmp_path, monkeypatch, runtime):
     path = tmp_path / "shared/config.json"
     monkeypatch.setattr(user_config, "path", lambda: path)

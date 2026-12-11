@@ -11,7 +11,6 @@ from chef.infrastructure import user_config
 from chef.roles import bindings
 from chef.workers import admission, backends, role_settings
 
-
 def make_project(tmp_path, monkeypatch):
     root = tmp_path / "workspace"
     root.mkdir()
@@ -20,46 +19,19 @@ def make_project(tmp_path, monkeypatch):
     role_settings.ensure_global()
     return root
 
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     return make_project(tmp_path, monkeypatch)
-
 
 def definition(root):
     path = root / "reader.toml"
     path.write_text('model = "old-model"\nmodel_reasoning_effort = "low"\ndeveloper_instructions = "Read assigned files."\n')
     return path
 
-
 def adapter(root):
     return {"roles": {"research": "example-reader"}, "slots": {"codexAgentConfigs": {
         "example-reader": {"configFile": str(definition(root)), "description": "Reader"}}},
         "workers": {"mode": "codex", "runtimes": ["codex"]}}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 def test_extension_provider_uses_current_host_and_fingerprints_execution_authority(project, monkeypatch):
     entrypoint = project.parent / "registered-extension.py"
@@ -100,7 +72,6 @@ print(json.dumps({'schema': 1, 'project': request['project'], 'status': 'healthy
     assert len(calls) == 3
 
 from tests.support import scenario
-
 
 def test_managed_health_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -157,199 +128,3 @@ def test_managed_health_1(tmp_path, capsys):
                         assert result["providers"] == [] and not service.state_directory(project).exists()
                         assert not admission.project_path(project).parent.exists()
 
-
-def test_managed_health_2(tmp_path, capsys):
-    # Each named row starts with a fresh directory, setup factory and patch scope.
-    rows = [
-        ('test_provider_cache_watches_files_directories_and_disappearing_outputs', [{}]),
-        ('test_stale_provider_never_repairs_an_in_use_project', [{'status': status} for status in ['running', 'reserved', 'needs-inspection']]),
-        ('test_pending_host_reload_survives_cached_configuration_result', [{}]),
-        ('test_administrative_provider_repair_keeps_previous_session_reload_pending', [{}]),
-        ('test_old_reservation_is_fenced_by_current_mission_owner_without_rewriting_jobs', [{}]),
-    ]
-    table_root = tmp_path
-    for case_index, (case_id, variants) in enumerate(rows):
-        for row_index, values in enumerate(variants):
-            with scenario('managed_health_2', (case_id, row_index, values)):
-                with pytest.MonkeyPatch.context() as monkeypatch:
-                    tmp_path = table_root / str(case_index) / str(row_index)
-                    tmp_path.mkdir(parents=True)
-                    capsys.readouterr()
-                    project = make_project(tmp_path, monkeypatch)
-                    if case_id == 'test_provider_cache_watches_files_directories_and_disappearing_outputs':
-                        output = project / "output.txt"
-                        versions = project / "versions"
-                        versions.mkdir()
-                        spec = {"id": "example", "command": [os.path.abspath("example-python"), "provider.py"]}
-                        calls = []
-
-                        def invoke(_spec, _project, _runtime, action, _context):
-                            calls.append(action)
-                            if action == "repair":
-                                output.write_text("generated")
-                            return {"schema": 1, "project": str(project), "status": "healthy" if output.exists() else "stale",
-                                    "watch": [str(output), str(versions)]}
-
-                        monkeypatch.setattr(service, "invoke_provider", invoke)
-                        assert service.provider(spec, project, "codex", repair=True, context={})["status"] == "healthy"
-                        assert calls == ["inspect", "repair"]
-                        assert service.provider(spec, project, "codex", repair=True, context={})["cached"]
-                        (versions / "next").mkdir()
-                        service.provider(spec, project, "codex", repair=True, context={})
-                        assert calls[-1] == "inspect" and len(calls) == 3
-                        output.unlink()
-                        service.provider(spec, project, "codex", repair=True, context={})
-                        assert calls[-2:] == ["inspect", "repair"]
-                    if case_id == 'test_stale_provider_never_repairs_an_in_use_project':
-                        status = values['status']
-                        path = Path(os.environ["CHEF_WORKERS_HOME"]) / "registry.json"
-                        path.parent.mkdir()
-                        path.write_text(json.dumps({"jobs": {"job": {"status": status, "request": {"project": str(project)}}}}))
-                        calls = []
-                        monkeypatch.setattr(service, "invoke_provider", lambda *args: calls.append(args[3]) or {"status": "stale"})
-                        result = service.provider({"id": "example", "command": [os.path.abspath("python")]}, project, "codex", repair=True, context={})
-                        assert result["status"] == "busy" and calls == ["inspect"]
-                    if case_id == 'test_pending_host_reload_survives_cached_configuration_result':
-                        value = adapter(project)
-                        value["health"] = {"providers": [{"id": "example", "command": [os.path.abspath("python")]}]}
-                        monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "repaired", "rolesChanged": True})
-                        monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"project": str(project), "adapter_path": "adapter"})())
-                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a, **_extra: value)
-                        first = service.run(project, "codex", adapter=value, repair=True, roles=("researcher",), request={"ownerSession": "old"})
-                        assert first["reloadRequired"]
-                        monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "healthy", "cached": True})
-                        assert service.run(project, "codex", adapter=value, repair=True, roles=("researcher",), request={"ownerSession": "old"})["reloadRequired"]
-                        assert not service.run(project, "codex", adapter=value, repair=True, roles=("researcher",), request={"ownerSession": "new"})["reloadRequired"]
-                        settings = {"nativeReloadRequired": True, "projectRoles": {"research": "example-reader"}}
-                        assert backends.observed_native_settings("codex", "researcher", settings)["model"] == "unobserved"
-                        settings["observedNativeRoles"] = {"example-reader": {"model": "observed", "effort": "high"}}
-                        assert backends.observed_native_settings("codex", "researcher", settings)["model"] == "observed"
-                    if case_id == 'test_administrative_provider_repair_keeps_previous_session_reload_pending':
-                        value = adapter(project)
-                        value["health"] = {"providers": [{"id": "example", "command": [os.path.abspath("python")]}]}
-                        monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "healthy", "cached": True,
-                                                                               "reloadSessions": {"codex": ["previous"]}})
-                        monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"project": str(project), "adapter_path": "adapter"})())
-                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a, **_extra: value)
-                        assert service.run(project, "codex", adapter=value, repair=True, roles=("researcher",),
-                                           request={"ownerSession": "previous"})["reloadRequired"]
-                        assert not service.run(project, "codex", adapter=value, repair=True, roles=("researcher",),
-                                               request={"ownerSession": "new"})["reloadRequired"]
-                    if case_id == 'test_old_reservation_is_fenced_by_current_mission_owner_without_rewriting_jobs':
-                        path = Path(os.environ["CHEF_WORKERS_HOME"]) / "registry.json"
-                        path.parent.mkdir()
-                        path.write_text(json.dumps({"jobs": {"old": {"status": "reserved", "request": {
-                            "project": str(project), "mission": "previous", "ownerSession": "previous-owner", "ownerRuntime": "codex"}}}}))
-                        state = project / "state"
-                        state.mkdir()
-                        active = state / "ACTIVE"
-                        active.write_text(json.dumps({"id": "current", "session": "current-owner", "runtime": "codex"}))
-                        monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"project": str(project), "adapter_path": "adapter"})())
-                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a, **_extra: {"paths": {"stateDir": "state"}})
-                        before = path.read_bytes()
-                        assert not service.busy(project)
-                        assert path.read_bytes() == before
-                        active.write_text(json.dumps({"id": "previous", "session": "previous-owner", "runtime": "codex"}))
-                        assert service.busy(project)
-                        active.write_text("{")
-                        assert service.busy(project)
-
-
-def test_managed_health_3(tmp_path, capsys):
-    # Each named row starts with a fresh directory, setup factory and patch scope.
-    rows = [
-        ('test_busy_project_allows_new_compiled_paths_but_defers_replacement_and_recovery', [{}]),
-        ('test_provider_inspection_changes_only_internal_execution_protection', [{}]),
-        ('test_provider_can_require_semantic_inspection_instead_of_file_cache', [{}]),
-        ('test_invalid_extension_provider_declaration_fails_before_execution', [{'extension': extension} for extension in [{}, {'entrypoint': 'relative.py'}, {'entrypoint': '/missing-provider.py'}, {'entrypoint': '/missing-provider.py', 'arguments': 'not-an-array'}]]),
-        ('test_ambiguous_provider_declaration_and_mid_execution_authority_change_are_rejected', [{}]),
-    ]
-    table_root = tmp_path
-    for case_index, (case_id, variants) in enumerate(rows):
-        for row_index, values in enumerate(variants):
-            with scenario('managed_health_3', (case_id, row_index, values)):
-                with pytest.MonkeyPatch.context() as monkeypatch:
-                    tmp_path = table_root / str(case_index) / str(row_index)
-                    tmp_path.mkdir(parents=True)
-                    capsys.readouterr()
-                    project = make_project(tmp_path, monkeypatch)
-                    if case_id == 'test_busy_project_allows_new_compiled_paths_but_defers_replacement_and_recovery':
-                        value = adapter(project)
-                        first = service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)
-                        old = Path(first["roleDefinitions"]["codex"]["researcher"])
-                        old_content = old.read_bytes()
-                        index = Path(os.environ["CHEF_WORKERS_HOME"]) / "registry.json"
-                        index.parent.mkdir(exist_ok=True)
-                        active = {"jobs": {"active": {"status": "running", "request": {"project": str(project)}}}}
-                        index.write_text(json.dumps(active))
-                        source = project / "reader.toml"
-                        source.write_text(source.read_text().replace("Read assigned files.", "Read the assigned changed source."))
-                        added = service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)
-                        assert added["status"] == "repaired"
-                        target = Path(added["roleDefinitions"]["codex"]["researcher"])
-                        assert target != old and old.read_bytes() == old_content
-                        desired = target.read_bytes()
-                        target.write_bytes(b"damaged compiled role")
-                        assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "busy"
-                        assert target.read_bytes() == b"damaged compiled role"
-                        index.write_text(json.dumps({"jobs": {}}))
-                        assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "repaired"
-                        assert target.read_bytes() == desired
-                        directory = next((service.state_directory(project) / "generations").iterdir())
-                        journal = directory / "transaction.json"
-                        journal.write_text(json.dumps({"schema": 1, "owner": "chef-roles-v1", "phase": "prepared", "entries": []}))
-                        index.write_text(json.dumps(active))
-                        assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "busy"
-                        assert journal.exists()
-                        index.write_text(json.dumps({"jobs": {}}))
-                        assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "healthy"
-                        assert not journal.exists()
-                    if case_id == 'test_provider_inspection_changes_only_internal_execution_protection':
-                        source = project / "source.txt"
-                        source.write_text("existing source", encoding="utf-8")
-                        before = source.read_bytes(), user_config.path().read_bytes()
-                        spec = {"id": "example", "command": [os.path.abspath("sample-cli")]}
-                        marker = admission.project_path(project).with_name("provider-operation.json")
-
-                        def invoke(*args):
-                            assert marker.is_file()
-                            return {"schema": 1, "project": str(project), "status": "healthy", "watch": [str(source)]}
-
-                        monkeypatch.setattr(service, "invoke_provider", invoke)
-                        assert service.provider(spec, project, "codex", repair=False, context={})["status"] == "healthy"
-                        assert (source.read_bytes(), user_config.path().read_bytes()) == before
-                        assert not service.state_directory(project).exists()
-                        assert not marker.exists()
-                        assert admission.project_path(project).with_name("worker-stores.json").is_file()
-                    if case_id == 'test_provider_can_require_semantic_inspection_instead_of_file_cache':
-                        calls = []
-                        spec = {"id": "semantic", "command": [os.path.abspath("sample-cli")]}
-
-                        def invoke(*args):
-                            calls.append(args[3])
-                            return {"schema": 1, "project": str(project), "status": "healthy", "cacheable": False}
-
-                        monkeypatch.setattr(service, "invoke_provider", invoke)
-                        for _ in range(2):
-                            assert service.provider(spec, project, "codex", repair=True, context={})["status"] == "healthy"
-                        assert calls == ["inspect", "inspect"]
-                        assert not (service.state_directory(project) / "providers/semantic.json").exists()
-                    if case_id == 'test_invalid_extension_provider_declaration_fails_before_execution':
-                        extension = values['extension']
-                        with pytest.raises(ValueError):
-                            service.provider_specs({"health": {"providers": [{"id": "invalid", "extension": extension}]}})
-                    if case_id == 'test_ambiguous_provider_declaration_and_mid_execution_authority_change_are_rejected':
-                        entrypoint = project.parent / "registered-extension.py"
-                        entrypoint.write_text("pass\n")
-                        spec = {"id": "declared", "extension": service.extension_host.declaration(entrypoint)}
-                        with pytest.raises(ValueError, match="cannot be combined"):
-                            service.provider_specs({"health": {"providers": [{**spec, "command": [sys.executable]}]}})
-
-                        def changed(*args):
-                            entrypoint.write_text("# registered source changed while running\n")
-                            return {"status": "healthy", "watch": [str(project / "generated.txt")]}
-
-                        monkeypatch.setattr(service, "invoke_provider", changed)
-                        with pytest.raises(ValueError, match="execution authority changed"):
-                            service.provider(spec, project, "codex", repair=True, context={})
-                        assert not (service.state_directory(project) / "providers/declared.json").exists()

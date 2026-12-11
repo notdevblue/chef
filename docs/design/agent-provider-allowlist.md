@@ -1,6 +1,6 @@
 # 역할 런타임의 enabled와 priority
 
-상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.36이고 `configVersion`은 2다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.37이고 `configVersion`은 2다.
 
 이전 초안의 `workers.roleRouting.<역할>.allowedRuntimes`는 넣지 않는다. 켜기/끄기와 순위는 역할 모델 표 안의 런타임 행에 둔다. 표의 위치는 `plugins/chef/templates/user-config.json`과 같은 `workers.roles.<역할>.<런타임>`이다.
 
@@ -236,7 +236,7 @@ Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포�
 
 ## 테스트
 
-`tools/check_test_budget.py`가 기준이다. 테스트 파일은 400줄 이하다. 수집된 케이스가 300을 넘으면 검사가 실패한다. 코드의 절대 상한은 999이지만 맞추는 한도는 300이다. 문장, doctor 문장, 훅이 보여 주는 문구는 단정하지 않는다. 오류는 예외 종류와 `.code`, 결과 객체의 `errorCode`로 본다.
+`tools/check_test_budget.py`가 기준이다. 테스트 파일은 400줄 이하다. 수집된 케이스가 300을 넘으면 검사가 실패한다. `plugins/chef/chef` 소스도 400줄 이하다. 이미 넘는 파일만 `tools/source_line_ceilings.json`에 현재 줄 수로 적고, 줄면 그 수를 같이 내린다. 코드의 절대 상한은 999이지만 맞추는 한도는 300이다. 문장, doctor 문장, 훅이 보여 주는 문구는 단정하지 않는다. 오류는 예외 종류와 `.code`, 결과 객체의 `errorCode`로 본다.
 
 `tests/unit/test_role_settings.py`는 300줄이 넘어 여기에 더하지 않는다. `tests/integration/workers/test_worker_routing.py`에 구조 단정을 추가한다. 400줄을 넘기면 같은 내용으로 짧은 파일을 하나 더 두고, 기존 파일을 키우지 않는다.
 

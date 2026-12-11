@@ -6,7 +6,6 @@ specific read operation. This module fixes the executable, authority and scope.
 """
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -14,21 +13,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+from chef.guards.commands import python_script_index
 from chef.infrastructure.paths import inside_real_root, same_path, same_literal_path
-from chef.infrastructure.python import running_executable
+from chef.infrastructure.python import alias_identity, current_app_alias, digest_file as fingerprint, executable_path
 from chef.locations import PLUGIN_ROOT
+from chef.roles.tool_policy import read_capabilities as capabilities
 
 SCRIPT = PLUGIN_ROOT / "chef_cli.py"
 MAX_BYTES = 1024 * 1024
 MAX_LINES = 1000
 IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
-
-
-def fingerprint(path):
-    path = Path(path)
-    if not path.is_absolute() or not path.is_file() or path.is_symlink():
-        raise ValueError("query authority must be an absolute regular file")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 GENERATED_AUTHORITY = "generated"
@@ -59,59 +53,6 @@ def sources(value, *, generated_root=None):
             raise ValueError("read-only source changed: " + name)
         result[str(path.resolve())] = expected
     return result
-
-
-def executable_path(value):
-    """Resolve an executable, including this process's Windows app alias."""
-    path = Path(value)
-    if not path.is_absolute():
-        raise ValueError("query provider executable must be an absolute path")
-    try:
-        path = path.resolve(strict=True)
-        fingerprint(path)
-        return path
-    except OSError:
-        # AppExecutionAlias files cannot be read as PE images. Only the alias
-        # of this already-running Python can be resolved without launching it.
-        if os.name != "nt" or not same_literal_path(value, sys.executable):
-            raise
-        actual = running_executable()
-        fingerprint(actual)
-        return actual
-
-
-def python_script_index(command, *, flags=("-I", "-B")):
-    """Locate an exact script after the explicitly supported literal flags."""
-    index, seen = 1, set()
-    while index < len(command) and command[index].startswith("-"):
-        value = command[index]
-        if value not in flags or value in seen:
-            raise ValueError("unsupported or duplicate Python query option")
-        seen.add(value)
-        index += 1
-    if index >= len(command):
-        raise ValueError("Python query providers require an exact implementation file")
-    return index
-
-
-def alias_identity(path):
-    metadata = Path(path).lstat()
-    return {"device": metadata.st_dev, "inode": metadata.st_ino, "mtimeNs": metadata.st_mtime_ns,
-            "size": metadata.st_size, "tag": getattr(metadata, "st_reparse_tag", 0)}
-
-
-def current_app_alias(image):
-    """Bind only the current Windows app alias, never a discovered file alias."""
-    if os.name != "nt" or same_literal_path(sys.executable, image):
-        return None
-    try:
-        fingerprint(sys.executable)
-        return None
-    except (OSError, ValueError):
-        identity = alias_identity(sys.executable)
-        if identity["tag"] != 0x8000001B:  # IO_REPARSE_TAG_APPEXECLINK
-            return None
-        return {"path": str(Path(sys.executable).absolute()), "identity": identity}
 
 
 def bind(settings, cwd):
@@ -393,24 +334,6 @@ def execute(data, value):
                 "truncated": value.start - 1 + len(selected) < len(lines)}
     matches = [{"line": index, "text": line} for index, line in enumerate(lines, 1) if value.text in line]
     return {"path": str(path), "matches": matches[:value.limit], "truncated": len(matches) > value.limit}
-
-
-def capabilities(tools, query_names=(), *, structured=True):
-    from chef.roles.tool_policy import SHELL_NAMES, canonical
-
-    tools = {canonical(tool) for tool in tools}
-    result = []
-    if structured and tools.intersection(SHELL_NAMES):
-        result.extend(("read.file", "read.exists", "read.search"))
-        result.extend("query:" + name for name in sorted(query_names))
-    else:
-        if "Read" in tools:
-            result.append("read.file")
-        if "Glob" in tools:
-            result.append("read.exists")
-        if "Grep" in tools:
-            result.append("read.search")
-    return result
 
 
 def instructions(query_names=()):

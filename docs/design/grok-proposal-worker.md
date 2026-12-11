@@ -1,6 +1,6 @@
 # Grok 워커의 셸
 
-상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.36이다. 역할 도구 정책은 `plugins/chef/chef/roles/tool_policy.py` 한 곳이다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.37이다. 역할 도구 정책은 `plugins/chef/chef/roles/tool_policy.py` 한 곳이다.
 
 근거는 Grok Build CLI `2.0.15`의 `--help`와 그 바이너리의 샌드박스 문서다. `--sandbox-writable` 같은 플래그는 없고, 없는 프로필 이름은 `sandbox.toml` 형식을 오류로 보여 준다.
 

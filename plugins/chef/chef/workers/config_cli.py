@@ -60,7 +60,7 @@ def inspect(runtime=None, role=None, *, project=None, stage="initial"):
 
 def sync_codex():
     """Only change model fields in existing, uncustomized Chef registrations."""
-    directory = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "agents"
+    directory = codex_registration.agents_directory()
     role_settings.ensure_global()
     preferences = user_config.path().read_bytes() if user_config.path().exists() else None
     prepared = role_settings.layers()

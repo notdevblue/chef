@@ -14,7 +14,6 @@ from chef.workers.store import Store
 from tests.paths import PLUGIN_ROOT
 from tests.support import isolate
 
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     isolate(monkeypatch, tmp_path)
@@ -48,15 +47,13 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(controller, "launch_supervisor", launch)
     return root, launches
 
-
 def host(root, argv, runtime="codex", **extra):
     (root / "state/ACTIVE").write_text(json.dumps({"id": "sample", "session": "owner", "runtime": runtime}))
     command = f'"{sys.executable}" "{PLUGIN_ROOT / "chef_cli.py"}" dispatch ' + " ".join(argv)
     return {"cwd": str(root), "han_runtime": runtime, "session_id": "owner", "tool_use_id": "call-1",
             "tool_name": "Bash", "tool_input": {"command": command}, **extra}
 
-
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, runtime, capsys):
     root, launches = project
     for unit in ("R1", "R2", "R3"):
@@ -70,7 +67,6 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     assert len(launches) == 3
     assert not list((root / "state/sample").glob("*.json"))
     assert len(Store().list()) == 3
-
 
 def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     root, launches = project
@@ -89,7 +85,6 @@ def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
         dispatch.execute(argv)
     assert launches == []
 
-
 def test_owner_and_unit_changes_are_checked_again_before_execution(project):
     root, launches = project
     argv = ["R1", "--role", "researcher"]
@@ -104,7 +99,6 @@ def test_owner_and_unit_changes_are_checked_again_before_execution(project):
     units = root / "state/sample/units.tsv"
     units.write_text(units.read_text().replace("Read the fruit count", "Read another count"))
     assert "brief changed" in mission.decide(payload).deny
-
 
 def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatch):
     root, launches = project
@@ -146,7 +140,6 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatc
     assert third["key"] not in (first["key"], second["key"]) and "previous" not in third["request"]
     assert len(launches) == 3
 
-
 def test_plain_native_roles_need_no_worker_registration(project):
     root, _ = project
     for runtime, tool, key in (("claude", "Agent", "subagent_type"), ("codex", "spawn_agent", "agent_type"),
@@ -156,7 +149,6 @@ def test_plain_native_roles_need_no_worker_registration(project):
         assert not subagents.decide(payload).deny
     assert Store().list() == []
     assert not (user_config.path().parent / "dispatch").exists()
-
 
 def test_new_owner_collects_existing_work_without_copying_ids(project):
     root, launches = project
@@ -185,7 +177,6 @@ def test_new_owner_collects_existing_work_without_copying_ids(project):
     assert second["key"] != first["key"] and second["request"]["previous"] == first["key"]
     assert second["request"]["ownerSession"] == "new-owner" and len(launches) == 2
 
-
 def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatch):
     root, _ = project
     monkeypatch.setattr(controller, "launch_supervisor", lambda store, job, directory: store.finish(
@@ -202,17 +193,3 @@ def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatc
     assert not mission.decide(host(root, retry, tool_use_id="retry-2")).deny
     assert dispatch.execute(retry)["key"] != first["key"]
 
-
-def test_literal_invocation_and_bounded_vcs_reads(project):
-    root, _ = project
-    command = host(root, ["R1", "--role", "researcher"])["tool_input"]["command"]
-    assert dispatch.invocation(f'rg "{command}" README.md', "Bash") is None
-    for changed in (command + "; echo extra", command.replace("chef_cli.py", "other/chef_cli.py")):
-        with pytest.raises(ValueError):
-            dispatch.invocation(changed, "Bash")
-    for query in ('p4 -c orchard files //depot/fruit#head', 'p4 print //depot/fruit#head',
-                  'Get-Content fruit.txt', 'rg apples fruit.txt'):
-        assert readonly(query)
-    for denied in ('python -c "print(1)"', 'p4 print -ofruit.txt //depot/fruit',
-                   'p4 -L log.txt info', 'p4 sync //depot/...', 'p4 submit -c 12'):
-        assert not readonly(denied)

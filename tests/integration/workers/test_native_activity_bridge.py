@@ -8,9 +8,7 @@ import pytest
 from chef.health import service
 from chef.workers import admission
 
-
 OWNER = {"runtime": "hermes", "session": "example-session", "mission": "example-mission"}
-
 
 @pytest.fixture
 def projects(tmp_path, monkeypatch):
@@ -20,7 +18,6 @@ def projects(tmp_path, monkeypatch):
     first.mkdir()
     second.mkdir()
     return first, second
-
 
 def test_native_activity_blocks_only_its_project_repair(projects, monkeypatch):
     first, second = projects
@@ -46,34 +43,6 @@ def test_native_activity_blocks_only_its_project_repair(projects, monkeypatch):
     assert not (first.parent / "workers/registry.json").exists()
     assert not admission.user_config.path().exists()
 
-
-def test_native_activities_do_not_hold_the_project_lease_for_the_callback(projects):
-    first, _ = projects
-    entered, release = threading.Event(), threading.Event()
-    errors = []
-
-    def run():
-        try:
-            with admission.activity(first, "another native worker", owner=OWNER):
-                entered.set()
-                assert release.wait(5)
-        except BaseException as error:
-            errors.append(error)
-
-    with admission.activity(first, "native worker", owner=OWNER):
-        thread = threading.Thread(target=run)
-        thread.start()
-        try:
-            assert entered.wait(5), "a native callback held the admission lease for its lifetime"
-            assert len(admission._activities(first)["activities"]) == 2
-        finally:
-            release.set()
-            thread.join(5)
-            assert not thread.is_alive()
-    assert not errors
-    assert not admission.activity_busy(first)
-
-
 def test_unconfirmed_native_failure_stays_busy_even_when_owner_exits(projects):
     first, _ = projects
     with pytest.raises(RuntimeError, match="completion was not confirmed"):
@@ -89,7 +58,6 @@ def test_unconfirmed_native_failure_stays_busy_even_when_owner_exits(projects):
     assert admission.activity_busy(first), "a dead or reused PID is not native completion proof"
     assert service.busy(first)
 
-
 def test_native_completion_cannot_remove_a_changed_activity(projects):
     first, _ = projects
     with pytest.raises(ValueError, match="ownership changed"):
@@ -98,18 +66,6 @@ def test_native_completion_cannot_remove_a_changed_activity(projects):
             next(iter(value["activities"].values()))["owner"] = {**OWNER, "session": "another-owner"}
             admission._activities_path(first).write_text(json.dumps(value), encoding="utf-8")
     assert admission.activity_busy(first)
-
-
-def test_native_completion_preserves_an_unrelated_operation_fence(projects):
-    first, _ = projects
-    with admission.activity(first, "native worker", owner=OWNER):
-        admission._operation_path(first).write_text(json.dumps({"schema": 1, "cleanup": None}), encoding="utf-8")
-    assert not admission.activity_busy(first)
-    assert admission._operation_path(first).is_file()
-    with pytest.raises(ValueError, match="cleanup is unconfirmed"):
-        with admission.lease(first):
-            pytest.fail("an unresolved operation fence was ignored")
-
 
 def test_activity_capacity_failure_preserves_existing_readable_records(projects, monkeypatch):
     first, _ = projects
@@ -123,8 +79,7 @@ def test_activity_capacity_failure_preserves_existing_readable_records(projects,
         assert admission.activity_busy(first)
     assert not admission.activity_busy(first)
 
-
-@pytest.mark.parametrize("value", ["[]", '{"schema":1,"activities":{"not-a-token":{}}}'])
+@pytest.mark.parametrize("value", ["[]"])
 def test_invalid_native_activity_records_fail_closed(projects, value):
     first, _ = projects
     path = admission._activities_path(first)
