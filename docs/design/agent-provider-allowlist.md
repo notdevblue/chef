@@ -1,6 +1,6 @@
 # 역할 런타임의 enabled와 priority
 
-상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.28이고 `configVersion`은 2다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.29이고 `configVersion`은 2다.
 
 이전 초안의 `workers.roleRouting.<역할>.allowedRuntimes`는 넣지 않는다. 켜기/끄기와 순위는 역할 모델 표 안의 런타임 행에 둔다. 표의 위치는 `plugins/chef/templates/user-config.json`과 같은 `workers.roles.<역할>.<런타임>`이다.
 
@@ -219,7 +219,7 @@ onboard는 이 `resolve` 결과를 그대로 보여 주면 된다.
 - `plugins/chef/skills/mission/references/cross-runtime-workers.md`: 역할 모델 절에 두 키, 층, 티어.
 - `plugins/chef/skills/mission/references/adapter-schema.md`: `workers.roles`에 이 키만 프로젝트에서 덮어쓸 수 있음.
 - `plugins/chef/shared/skills/adapter-init.md`: 확인할 때 역할별 켜짐과 순위를 같이 보여 주기.
-- Claude, Codex, Grok의 `chef-mission` 스킬: 호스트가 그 역할에서 꺼져 있으면 네이티브 도구 대신 `chef dispatch`.
+- Claude, Codex, Grok의 `chef-mission` 스킬: 같은 런타임이고 역할 행이 켜져 있으며 모델·effort가 맞으면 네이티브. 끄기는 `enabled: false`뿐이고 `rolePolicy.subagents`는 그 선택과 무관. `chef dispatch`는 네이티브가 안 될 때만.
 - `plugins/chef/grok/skills/chef-run/SKILL.md`: 라우팅을 유지하라는 문장에 이 행의 `enabled`를 포함.
 
 Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포인터라 내용 복사가 필요 없다.
