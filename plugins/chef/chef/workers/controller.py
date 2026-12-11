@@ -505,9 +505,9 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     previous_key = request.get("previous")
     if previous_key and not request.get("independent", False):
         prior = require_record(store, previous_key)
-        for name in ("project", "mission", "unit", "role", "ownerRuntime", "ownerSession"):
+        for name in ("project", "mission", "unit", "role"):
             if prior["request"].get(name) != request[name]:
-                raise ValueError("previous worker does not belong to this owner, unit and role")
+                raise ValueError("previous worker does not belong to this unit and role")
         runtime = prior["route"]["runtime"]
         candidate = next((item for item in candidates if candidate_key(item) == candidate_key(prior["route"])
                           and item.get("available") and item.get("accountKey") == prior["route"].get("accountKey")), None)
