@@ -310,6 +310,37 @@ def locate_adapter(payload):
         return None
 
 
+def normalize_role_policy(policy):
+    """Map one rolePolicy object onto noDelegation.
+
+    Legacy subagents false means noDelegation true. noDelegation wins when both are set.
+    The third value is whether the legacy key was present. This is the only place that reads it.
+    """
+    if not isinstance(policy, dict):
+        return policy, None, False
+    saw_legacy = "subagents" in policy
+    legacy = policy.get("subagents")
+    normalized = {key: value for key, value in policy.items() if key != "subagents"}
+    if "noDelegation" not in policy and isinstance(legacy, bool):
+        normalized["noDelegation"] = not legacy
+    return normalized, legacy, saw_legacy
+
+
+def normalize_role_policies(source):
+    """Convert every rolePolicy in one adapter or local file. The only legacy read."""
+    if not isinstance(source, dict):
+        return source
+    policy = source.get("rolePolicy")
+    if isinstance(policy, dict):
+        source["rolePolicy"] = normalize_role_policy(policy)[0]
+    for key in ("runtimes", "platforms"):
+        overlays = source.get(key)
+        if isinstance(overlays, dict):
+            for overlay in overlays.values():
+                normalize_role_policies(overlay)
+    return source
+
+
 def merge_local(base, local):
     merged = dict(base)
     for key, value in local.items():
@@ -388,7 +419,8 @@ def load_adapter(adapter_path, problems=None, runtime="claude"):
         raise GuardOff(f"adapter.json 읽기 실패 ({adapter_path}: {e})")
     if not isinstance(adapter, dict):
         raise GuardOff(f"adapter.json schema 가 1이 아님 ({adapter_path})")
-    local = read_local(adapter_path, problems)
+    local = normalize_role_policies(read_local(adapter_path, problems))
+    adapter = normalize_role_policies(adapter)
     requirements = (file_requirements(adapter, runtime, "adapter.json")
                     + file_requirements(local, runtime, "local.json"))
     adapter = merge_local(file_overlay(adapter, runtime, "adapter.json"), file_overlay(local, runtime, "local.json"))
