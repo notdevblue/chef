@@ -519,9 +519,104 @@ def grok_path(path):
     return os.path.normcase(os.path.realpath(os.path.abspath(path)))
 
 
-def check_grok_agents(report, inspection):
+def same_grok_path(left, right):
+    if not isinstance(left, str) or not isinstance(right, str) or not left or not right:
+        return False
+    try:
+        return grok_path(left) == grok_path(right)
+    except OSError:
+        return False
+
+
+def grok_record_path(row):
+    path = row.get("path") if isinstance(row, dict) else ""
+    if not isinstance(path, str):
+        return ""
+    return path.strip()
+
+
+def grok_chef_records(rows, *, marketplace):
+    """Chef rows from a plugin list or an inspect plugins array. None means unreadable."""
+    if not isinstance(rows, list):
+        return None
+    selected = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("name") != "chef":
+            continue
+        if marketplace is not None and row.get("marketplace") != marketplace:
+            continue
+        selected.append(row)
+    return selected
+
+
+def grok_manifest_version(root):
+    try:
+        value = read_json(os.path.join(root, ".grok-plugin", "plugin.json")).get("version")
+    except (OSError, ValueError):
+        return ""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def running_grok_version():
+    return grok_manifest_version(PLUGIN)
+
+
+def installed_grok_version(row, root):
+    value = row.get("version") if isinstance(row, dict) else None
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return grok_manifest_version(root) if root else ""
+
+
+def grok_record_disabled(row):
+    if row.get("enabled") is False:
+        return True
+    status = row.get("status")
+    return isinstance(status, str) and status.casefold() == "disabled"
+
+
+def resolve_grok_install(listed, inspection):
+    """Grok이 설치하고 켠 chef. 점검을 실행 중인 사본의 폴더는 기준이 아니다."""
+    found = {"root": "", "version": "", "problem": ""}
+    rows = grok_chef_records(listed, marketplace="chef")
+    if rows is None:
+        found["problem"] = "unread"
+        return found
+    plugins = inspection.get("plugins") if isinstance(inspection, dict) else None
+    inspected = grok_chef_records(plugins if isinstance(plugins, list) else [], marketplace=None)
+    if not rows:
+        found["problem"] = "missing"
+        return found
+    if len(rows) != 1:
+        found["problem"] = "duplicate"
+        return found
+    root = grok_record_path(rows[0])
+    if not root:
+        found["problem"] = "missing"
+        return found
+    found["root"] = root
+    found["version"] = installed_grok_version(rows[0], root)
+    if len(inspected) != 1 or not same_grok_path(grok_record_path(inspected[0]), root):
+        found["problem"] = "conflict"
+        return found
+    if grok_record_disabled(rows[0]) or inspected[0].get("enabled") is not True:
+        found["problem"] = "disabled"
+    return found
+
+
+GROK_INSTALL_PROBLEMS = {
+    "unread": "grok plugin list 를 읽지 못함",
+    "missing": "Grok 플러그인 목록에 chef 없음",
+    "duplicate": "chef 설치가 둘 이상",
+    "conflict": "inspect 가 고른 chef 경로가 설치된 플러그인과 다름",
+    "disabled": "chef 가 꺼져 있음",
+}
+
+
+def check_grok_agents(report, inspection, root):
     expected = {
-        f"chef:{role}": os.path.join(PLUGIN, "grok", "agents", f"{role}.md") for role in GROK_NATIVE_ROLES
+        f"chef:{role}": os.path.join(root, "grok", "agents", f"{role}.md") if root else ""
+        for role in GROK_NATIVE_ROLES
     }
     agents = inspection.get("agents")
     discovered = {}
@@ -536,15 +631,8 @@ def check_grok_agents(report, inspection):
         if not entries:
             continue
         source = entries[0].get("source")
-        source_path = ""
-        if isinstance(source, dict):
-            source_path = source.get("path", "")
-        if (
-            len(entries) != 1
-            or not isinstance(source_path, str)
-            or not source_path
-            or grok_path(source_path) != grok_path(path)
-        ):
+        source_path = source.get("path", "") if isinstance(source, dict) else ""
+        if len(entries) != 1 or not same_grok_path(source_path, path):
             wrong_source.append(name)
     unexpected = sorted(name for name in discovered if name.startswith("chef:") and name not in expected)
     level = "OK"
@@ -559,24 +647,45 @@ def check_grok_agents(report, inspection):
             detail += f" — {label}: {', '.join(names)}"
     detail += " — 검색 결과는 파견·모델·effort 실행 검증이 아님"
     report.add(level, "grok-agents", detail)
-    plugins = inspection.get("plugins")
-    selected = []
-    if isinstance(plugins, list):
-        selected = [entry for entry in plugins if isinstance(entry, dict) and entry.get("name") == "chef"]
-    native = []
-    for entry in selected:
-        path = entry.get("path", "")
-        if (
-            isinstance(path, str)
-            and path
-            and grok_path(path) == grok_path(PLUGIN)
-            and entry.get("enabled") is True
-        ):
-            native.append(entry)
-    level = "WARN"
-    if len(selected) == 1 and len(native) == 1:
-        level = "OK"
-    report.add(level, "grok-native", f"선택된 chef 경로·활성 상태 {level} — 기대 경로 {PLUGIN}")
+
+
+def check_grok_native(report, install):
+    problem = install["problem"]
+    level = "WARN" if problem else "OK"
+    detail = f"선택된 chef 경로·활성 상태 {level}"
+    if install["root"]:
+        detail += f" — Grok 설치 {install['root']}"
+    if problem:
+        detail += " — " + GROK_INSTALL_PROBLEMS[problem]
+    report.add(level, "grok-native", detail)
+
+
+def check_grok_version(report, install):
+    if not install["root"]:
+        return
+    running = running_grok_version()
+    installed = install["version"]
+    if not running or not installed:
+        report.add("WARN", "version", "Grok chef 실행 버전과 설치 버전을 비교하지 못함")
+        return
+    level = "OK" if running == installed else "WARN"
+    report.add(level, "version", f"Grok chef 실행 {running} / 설치 {installed}")
+
+
+def read_grok_plugin_list(executable):
+    try:
+        result = subprocess.run(
+            [executable, "plugin", "list", "--json"],
+            capture_output=True, text=True, encoding="utf-8", timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode:
+        return None
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return None
 
 
 def check_grok(report):
@@ -630,7 +739,10 @@ def check_grok(report):
         level = "WARN"
         detail += f" — 없음: {', '.join(missing)}"
     report.add(level, "grok-skills", detail)
-    check_grok_agents(report, inspection)
+    install = resolve_grok_install(read_grok_plugin_list(executable), inspection)
+    check_grok_agents(report, inspection, install["root"])
+    check_grok_native(report, install)
+    check_grok_version(report, install)
     hooks = inspection.get("hooks")
     registered = []
     if isinstance(hooks, list):
