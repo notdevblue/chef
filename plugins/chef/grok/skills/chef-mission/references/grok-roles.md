@@ -2,7 +2,7 @@
 
 Verify actual role names and source paths under `grok/agents/` in `grok inspect --json`: `chef:researcher`, `chef:dev-small`, `chef:dev-medium`, `chef:verifier`, `chef:code-reviewer`, and `chef:reviewer-small`. Use merged `roles` and `runtimes.grok.roles`. Audit defaults to review. Map known `chef_*`, `chef_developer_*`, `code-reviewer`, and `chef:reviewer` aliases to shipped names. Do not replace missing explicit roles with generic ones.
 
-Call `spawn_subagent` when `workers.roles.<role>.grok.enabled` is not false and model/effort match the role file. `rolePolicy.subagents: false` adds a no-delegation brief and does not turn `spawn_subagent` off.
+Call `spawn_subagent` when `workers.roles.<role>.grok.enabled` is not false and model/effort match the role file. `rolePolicy.noDelegation: true` adds a no-delegation brief and does not turn `spawn_subagent` off.
 
 The root alone spawns. If a child needs to split work, it returns proposed ownership, contracts and verification to the root. No deeper dispatch even if a profile would allow it. Use the exposed tool schema:
 

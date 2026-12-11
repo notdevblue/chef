@@ -28,7 +28,7 @@ A source checkout can fall back to its `adapters/`, unlike a marketplace cache. 
 | `stages[]` | Ordered `{id, kind, label}`; kinds `research`, `design`, `implement`, `review`. Design uses `skill` and `optional`. Default research → implement → review. |
 | `mission.staleHours` | Warning only, default 24, 0 disables. `HAN_STALE_HOURS` wins. |
 | `roles` | Map `research`, `implement`, `implementSmall`, `verify`, `review`, `reviewSmall`, `audit` to actual roles. Audit defaults to review. `reviewLoopSkill` is an optional skill, not an agent. |
-| `rolePolicy.subagents` | `false` adds a no-delegation instruction to worker briefs for roles that allow it. It does not disable tools and does not choose native or `chef dispatch`. Legacy `rolePolicy.model` does not override global models. |
+| `rolePolicy.noDelegation` | `true` adds a no-delegation instruction to worker briefs for roles that allow it. `false` is the default and adds nothing. It does not disable tools and does not choose native or `chef dispatch`. Legacy `subagents` is the opposite boolean; `noDelegation` wins when both are set. Legacy `rolePolicy.model` does not override global models. |
 | `report.push` | Allow configured milestone notifications. |
 | `vars` | Private substitutions for prepare and editor commands. |
 
