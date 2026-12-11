@@ -1,7 +1,7 @@
 {
   "name": "chef",
   "description": "Tracked missions and workspace slots for Codex CLI.",
-  "version": "0.14.27",
+  "version": "0.14.28",
   "author": {
     "name": "han"
   },

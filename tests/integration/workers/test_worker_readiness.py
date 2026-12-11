@@ -124,6 +124,8 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
                            context_dir=tmp_path / "retry-attempt", timeout=10)
     assert retried["ok"] is True and fruit.read_text(encoding="utf-8") == "two\n"
     assert "--json-schema" in rejected[0] and "--json-schema" not in rejected[1] and len(rejected) == 2
+    launched = [argv[argv.index("--session-id") + 1] for argv in rejected]
+    assert launched[0] != launched[1] and retried["session_id"] == launched[1]
 
 
 def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_path, monkeypatch):
