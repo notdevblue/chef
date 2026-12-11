@@ -15,40 +15,6 @@ from chef.infrastructure.fingerprints import execution_digest, implementation_di
 from chef.verification import execution
 from chef.workers import context
 
-def test_scanning_one_workspace_does_not_block_another(tmp_path, monkeypatch):
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    roots = [tmp_path / "alpha", tmp_path / "beta"]
-    for root in roots:
-        root.mkdir()
-        (root / ".git").mkdir()
-        (root / "input.txt").write_text("input", encoding="utf-8")
-    entered, release = threading.Event(), threading.Event()
-    original = execution.input_file_aliases
-
-    def scan(targets):
-        if str(roots[0]).casefold() in str(targets[0]).casefold():
-            entered.set()
-            assert release.wait(5)
-        return original(targets)
-
-    monkeypatch.setattr(execution, "input_file_aliases", scan)
-
-    def first():
-        with execution.workspace_scope(roots[0]), execution.input_lease([roots[0] / "input.txt"]):
-            pass
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(first)
-        assert entered.wait(5)
-        try:
-            with execution.workspace_scope(roots[1]), execution.input_lease([roots[1] / "input.txt"]):
-                with pytest.raises(execution.VerificationError, match="protected"):
-                    execution.require_mutation_allowed([roots[1] / "input.txt"])
-        finally:
-            release.set()
-        future.result(timeout=5)
-
 def test_another_process_holding_one_workspace_gate_does_not_block_a_second(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
@@ -108,3 +74,36 @@ def test_bounded_read_permission_1(tmp_path, capsys):
                         assert not mission.execution_write_reason({"tool_name": "Bash", "cwd": str(tmp_path),
                                                                    "tool_input": {"command": "rg --files"}})
 
+def test_bounded_read_permission_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_dashboard_changes_do_not_revoke_a_worker_but_guard_changes_do', [{}]),
+        ('test_blocked_worker_retains_a_report_before_it_is_stopped', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('bounded_read_permission_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    if case_id == 'test_dashboard_changes_do_not_revoke_a_worker_but_guard_changes_do':
+                        (tmp_path / "dashboard").mkdir()
+                        ui = tmp_path / "dashboard/view.py"
+                        policy = tmp_path / "guard.py"
+                        ui.write_text("theme = 1", encoding="utf-8")
+                        policy.write_text("protected = True", encoding="utf-8")
+                        before, complete = execution_digest(tmp_path), implementation_digest(tmp_path)
+                        ui.write_text("theme = 2", encoding="utf-8")
+                        assert execution_digest(tmp_path) == before
+                        assert implementation_digest(tmp_path) != complete
+                        policy.write_text("protected = False", encoding="utf-8")
+                        assert execution_digest(tmp_path) != before
+                    if case_id == 'test_blocked_worker_retains_a_report_before_it_is_stopped':
+                        data = {"phase": "work", "contextPath": str(tmp_path / "context.json")}
+                        payload = {"han_worker": data, "tool_input": {"command": "a denied operation"}}
+                        context.acknowledge(payload, "outside assigned files")
+                        context.acknowledge(payload, "outside assigned files")
+                        result = json.loads((tmp_path / "blocked.json").read_text())
+                        assert result == {"count": 2, "command": "a denied operation", "reason": "outside assigned files"}

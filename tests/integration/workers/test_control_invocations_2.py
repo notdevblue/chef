@@ -116,3 +116,24 @@ def test_control_reference_1(tmp_path, capsys):
                         assert "parent must preflight" in context.denial(payload(worker, value))
                         assert not readonly_arguments(["preflight", "Q1", "--plan", str(path)], unified=True)
 
+def test_control_reference_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_config_inspection_with_initialization_is_not_a_worker_read', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('control_reference_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    worker = make_worker(tmp_path)
+                    if case_id == 'test_config_inspection_with_initialization_is_not_a_worker_read':
+                        from chef.workers import role_settings
+
+                        worker["role"] = "researcher"
+                        monkeypatch.setattr(role_settings, "ensure_global", lambda **_: pytest.fail("worker initialized global configuration"))
+                        value = f'"{sys.executable}" "{verification.UNIFIED}" config show --runtime codex'
+                        assert "request it from the parent" in context.denial(payload(worker, value))

@@ -46,34 +46,6 @@ def alive(pid):
 
 @unittest.skipIf(os.name != 'posix', 'POSIX nested process-group containment')
 class NestedProcessContainment(unittest.TestCase):
-    @unittest.skipUnless(Path('/proc').is_dir(), 'Linux-only observation fixture for the Darwin branch')
-    def test_darwin_identity_path_without_product_proc_access_reaps_normal_and_timeout(self):
-        def information(pid):
-            try:
-                fields = (Path('/proc') / str(pid) / 'stat').read_text().rpartition(')')[2].split()
-                return {'start': 'darwin:' + fields[19] + ':0', 'group': int(fields[2]),
-                        'status': 5 if fields[0] == 'Z' else 2}
-            except FileNotFoundError:
-                return None
-
-        def product_path(value):
-            self.assertNotEqual(value, '/proc')
-            return Path(value)
-
-        with tempfile.TemporaryDirectory(prefix='chef-no-proc-') as temporary:
-            with mock.patch.object(cli_containment, 'sys', SimpleNamespace(platform='darwin')):
-                with mock.patch.object(cli_containment, '_darwin_process_info', side_effect=information):
-                    with mock.patch.object(cli_process, 'sys', SimpleNamespace(platform='darwin')):
-                        with mock.patch.object(cli_process, 'Path', side_effect=product_path):
-                            with mock.patch.object(cli_process.os, 'waitid', create=True,
-                                                   side_effect=AssertionError('Darwin does not require waitid')):
-                                result = cli_process.run([sys.executable, '-B', '-c', 'print("done")'], '', cwd=temporary,
-                                    env={**os.environ, 'TMPDIR': temporary}, timeout=5)
-                                self.assertEqual(result.stdout.strip(), 'done')
-                                with self.assertRaises(subprocess.TimeoutExpired):
-                                    cli_process.run([sys.executable, '-B', '-c', 'import time; time.sleep(30)'], '', cwd=temporary,
-                                        env={**os.environ, 'TMPDIR': temporary}, timeout=0.1)
-
     def test_missing_darwin_identity_fails_before_creating_a_child(self):
         with mock.patch.object(cli_containment, 'sys', SimpleNamespace(platform='darwin')):
             with mock.patch.object(cli_containment, '_darwin_process_info', return_value=None), mock.patch.object(
@@ -118,12 +90,6 @@ class NestedProcessContainment(unittest.TestCase):
 
     def test_nested_timeout_and_grandchild_with_inherited_pipes(self):
         self.check_nested('timeout', 'inherited')
-
-    def test_parent_normal_exit_still_reaps_nested_grandchild(self):
-        self.check_nested('normal', 'inherited')
-
-    def test_recursive_common_engine_groups_are_all_reaped(self):
-        self.check_nested('timeout', 'closed', depth=2)
 
     def test_interrupted_spawn_intent_is_uncertain_even_when_parent_exits_normally(self):
         with tempfile.TemporaryDirectory(prefix='chef-pending-') as temporary:

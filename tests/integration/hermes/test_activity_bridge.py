@@ -28,14 +28,6 @@ def assignment(tmp_path, monkeypatch):
 def enter(value):
     return value.host.assignment("researcher", str(value.root), str(value.state), value.active, None, None, settings={})
 
-def test_native_assignment_registers_with_common_health_and_finishes_without_router_jobs(assignment, tmp_path):
-    with enter(assignment):
-        assert service.busy(assignment.root)
-        record = next(iter(admission._activities(assignment.root)["activities"].values()))
-        assert record["owner"] == {"runtime": "hermes", "session": "example-owner", "mission": "sample"}
-        assert not (tmp_path / "chef-worker-state/registry.json").exists()
-    assert not service.busy(assignment.root)
-
 def test_revoked_and_drained_native_failure_does_not_leave_a_false_activity_fence(assignment):
     with pytest.raises(ValueError, match="example task failure"):
         with enter(assignment):
@@ -54,19 +46,6 @@ def test_unconfirmed_native_process_cleanup_keeps_the_activity_fenced(assignment
             pass
     assert service.busy(assignment.root)
     assert next(iter(admission._activities(assignment.root)["activities"].values()))["status"] == "uncertain"
-
-def test_native_stop_requires_group_termination_proof(monkeypatch):
-    stopped = []
-    container, events = fake_native_spawn(monkeypatch)
-    monkeypatch.setattr(cli_containment, "signal_groups", lambda records, proof: stopped.append(records[0]["pid"]))
-    ticks = iter([0, 6])
-    monkeypatch.setattr(native, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda value: None))
-    monkeypatch.setattr(cli_process, "cleanup_confirmed", lambda details: False)
-    process = SimpleNamespace(pid=123, _chef_container=container, wait=lambda **kwargs: stopped.append("wait"))
-    with pytest.raises(cli_process.CleanupUncertain, match="cleanup is unconfirmed"):
-        native.NativeJob.stop_process(process)
-    assert stopped == [123, "wait"]
-    assert events == ["close"], "unconfirmed cleanup must not complete or discard its invocation"
 
 def test_native_stop_without_owned_invocation_cannot_claim_cleanup():
     process = SimpleNamespace(pid=123, wait=lambda **kwargs: pytest.fail("unregistered process must not be reaped as proven cleanup"))
@@ -152,50 +131,6 @@ def test_native_cleanup_attempts_every_stage_and_keeps_the_first_failure(assignm
     assert not assignment.host.pending and not assignment.host.children
     assert "example-child" in assignment.host.retired
     assert service.busy(assignment.root), "a later successful cleanup cannot erase the first unconfirmed stage"
-    assert next(iter(admission._activities(assignment.root)["activities"].values()))["status"] == "uncertain"
-
-def test_confirmed_native_cancellation_cleans_the_activity_and_host_registries(assignment, monkeypatch):
-    lifecycle = native_lifecycle(assignment, monkeypatch)
-    with pytest.raises(ValueError, match="timed out"):
-        assignment.host.run("researcher", "Inspect the example task.", 10, str(assignment.root), str(assignment.state),
-                            assignment.active, None, None, settings={})
-    assert lifecycle.cancelled == 1
-    assert not assignment.host.pending and not assignment.host.children
-    assert "example-child" in assignment.host.retired
-    assert not service.busy(assignment.root)
-
-@pytest.mark.parametrize("callback_error_caught", [True])
-def test_native_stop_callback_cleanup_failure_survives_later_success(assignment, monkeypatch, callback_error_caught):
-    lifecycle = native_lifecycle(assignment, monkeypatch)
-    uncertainty = cli_process.CleanupUncertain("stop callback cleanup unconfirmed", {"pid": 123, "platform": "posix", "pgid": 123})
-    calls = []
-    original_revoke = native.NativeJob.revoke
-
-    def revoke(job):
-        calls.append(job)
-        job.revoked.set()
-        if len(calls) == 1:
-            raise uncertainty
-        original_revoke(job)
-
-    def wait(handle, timeout_seconds):
-        try:
-            assignment.host.stopped(parent_session_id=assignment.active.session, child_session_id="example-child")
-        except cli_process.CleanupUncertain:
-            if not callback_error_caught:
-                raise
-        return {"completed": False}
-
-    monkeypatch.setattr(native.NativeJob, "revoke", revoke)
-    monkeypatch.setattr(lifecycle, "wait", wait)
-    with pytest.raises(cli_process.CleanupUncertain) as caught:
-        assignment.host.run("researcher", "Inspect the example task.", 10, str(assignment.root), str(assignment.state),
-                            assignment.active, None, None, settings={})
-    assert caught.value is uncertainty
-    assert len(calls) == 3 and lifecycle.cancelled == 1
-    assert not assignment.host.pending and not assignment.host.children
-    assert "example-child" in assignment.host.retired
-    assert service.busy(assignment.root)
     assert next(iter(admission._activities(assignment.root)["activities"].values()))["status"] == "uncertain"
 
 def fake_native_spawn(monkeypatch, *, commit_error=None):

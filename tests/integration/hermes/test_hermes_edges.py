@@ -1,6 +1,10 @@
 """Worker results fail closed without treating an error event as success."""
 import json
+import os
 import subprocess
+import sys
+import time
+from pathlib import Path
 
 import pytest
 from chef.runtimes.hermes import claude
@@ -23,3 +27,30 @@ def test_role_override_cannot_inject_instructions():
         with pytest.raises(ValueError):
             claude.role_config("researcher", {"researcher": override})
 
+@pytest.mark.skipif(os.name != "posix", reason="process-group cleanup requires POSIX")
+def test_short_timeout_stops_a_term_ignoring_descendant(tmp_path):
+    pidfile = tmp_path / "child.pid"
+    script = (
+        "import subprocess,sys,time\n"
+        "p=subprocess.Popen([sys.executable,'-c','import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'])\n"
+        "open(sys.argv[1],'w').write(str(p.pid))\n"
+        "time.sleep(30)\n"
+    )
+    with pytest.raises(subprocess.TimeoutExpired):
+        claude.run_process([sys.executable, "-c", script, str(pidfile)], "", dict(os.environ), 0.2, str(tmp_path))
+    pid = int(pidfile.read_text(encoding="utf-8"))
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        stat = Path(f"/proc/{pid}/stat")
+        try:
+            state = stat.read_text(encoding="utf-8").split()[2]
+        except FileNotFoundError:
+            continue
+        if state == "Z":
+            return
+        time.sleep(0.02)
+    pytest.fail("descendant survived a short timeout")

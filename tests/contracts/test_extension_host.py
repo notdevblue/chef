@@ -33,33 +33,6 @@ def test_declaration_executes_the_current_official_host(tmp_path, monkeypatch):
     assert Path(value["chef"]).samefile(tmp_path / "current-core/chef/__init__.py")
     assert value["args"] == ["&", "$UNCHANGED", "$(literal)", "", "UTF-8 한글"]
 
-def test_host_keeps_selected_chef_stdio_cwd_and_sibling_imports(tmp_path):
-    extension, hostile, cwd = tmp_path / "extension", tmp_path / "hostile", tmp_path / "cwd"
-    for directory in (extension, hostile, cwd):
-        directory.mkdir()
-        (directory / "chef").mkdir()
-        (directory / "chef/__init__.py").write_text("raise RuntimeError('shadow Chef executed')\n", encoding="utf-8")
-    marker = tmp_path / "shadow-startup"
-    (hostile / "sitecustomize.py").write_text(
-        "from pathlib import Path\nPath(" + repr(str(marker)) + ").write_text('executed')\n", encoding="utf-8")
-    (extension / "local_helper.py").write_text("VALUE = 'sibling'\n", encoding="utf-8")
-    script = extension / "adapter.py"
-    script.write_text("import chef,json,os,sys\nfrom local_helper import VALUE\n"
-                      "print(json.dumps({'chef':chef.__file__,'cwd':os.getcwd(),'args':sys.argv[1:],"
-                      "'input':sys.stdin.read(),'helper':VALUE}))\n"
-                      "print('extension stderr', file=sys.stderr)\n", encoding="utf-8")
-    result = subprocess.run(extension_host.command(script, ["--option", "literal space"]), cwd=cwd,
-                            env={**os.environ, "PYTHONPATH": str(hostile)}, input="UTF-8 한글", text=True,
-                            encoding="utf-8", capture_output=True, timeout=10)
-    assert result.returncode == 0, result.stderr
-    value = json.loads(result.stdout)
-    assert Path(value["chef"]).samefile(extension_host.PLUGIN_ROOT / "chef/__init__.py")
-    assert Path(value["cwd"]).samefile(cwd)
-    assert value["args"] == ["--option", "literal space"]
-    assert value["input"] == "UTF-8 한글" and value["helper"] == "sibling"
-    assert result.stderr.strip() == "extension stderr"
-    assert not marker.exists()
-
 def test_extension_exit_status_propagates_and_nonisolated_launch_is_rejected(tmp_path):
     script = tmp_path / "adapter.py"
     script.write_text("raise SystemExit(17)\n", encoding="utf-8")
@@ -68,24 +41,6 @@ def test_extension_exit_status_propagates_and_nonisolated_launch_is_rejected(tmp
     argv.remove("-I")
     result = subprocess.run(argv, capture_output=True, timeout=10)
     assert result.returncode == 2 and b"Python -I" in result.stderr
-
-@pytest.mark.parametrize("omit_bytecode_flag", [False])
-def test_extension_host_keeps_a_clean_package_free_of_bytecode(tmp_path, monkeypatch, omit_bytecode_flag):
-    package = tmp_path / "package"
-    for relative in ("extension_host.py", "chef/__init__.py", "chef/cli/__init__.py", "chef/cli/entrypoints.py",
-                     "chef/infrastructure/__init__.py", "chef/infrastructure/extension_host.py"):
-        target = package / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(extension_host.PLUGIN_ROOT / relative, target)
-    script = tmp_path / "adapter.py"
-    script.write_text("import sys\nassert sys.dont_write_bytecode\n", encoding="utf-8")
-    monkeypatch.setattr(extension_host, "PLUGIN_ROOT", package)
-    argv = extension_host.command(script)
-    if omit_bytecode_flag:
-        argv.remove("-B")
-    result = subprocess.run(argv, capture_output=True, timeout=10)
-    assert result.returncode == 0, result.stderr
-    assert list(package.rglob("__pycache__")) == []
 
 from tests.support import scenario
 

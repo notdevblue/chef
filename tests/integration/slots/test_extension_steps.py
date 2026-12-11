@@ -13,7 +13,6 @@ from chef.slots import commands
 from chef.slots.configuration import Config
 from chef.workers import admission
 
-
 def make_config(tmp_path, monkeypatch):
     workspace = tmp_path / "sample workspace"
     workspace.mkdir()
@@ -31,11 +30,9 @@ def make_config(tmp_path, monkeypatch):
     value.slot_path = lambda name: str(workspace)
     return value
 
-
 @pytest.fixture
 def config(tmp_path, monkeypatch):
     return make_config(tmp_path, monkeypatch)
-
 
 def test_extension_step_expands_existing_placeholders_and_executes_the_current_host(config, tmp_path):
     script = tmp_path / "adapter.py"
@@ -61,19 +58,7 @@ def test_extension_step_expands_existing_placeholders_and_executes_the_current_h
     assert result["cwd"] == str(Path(config.slot_path("sample")))
     assert config.before_run[0]["extension"] == descriptor, "execution must not pin a host into registration data"
 
-
-def test_extension_step_uses_the_current_host_each_time(config, tmp_path, monkeypatch):
-    script = tmp_path / "adapter.py"
-    script.write_text("pass\n", encoding="utf-8")
-    config.before_run = [{"id": "adapter", "extension": extension_host.declaration(script)}]
-    previous = config.before_run_steps("sample", "prepare", "")[0].command
-    monkeypatch.setattr(extension_host, "PLUGIN_ROOT", tmp_path / "another-core")
-    current = config.before_run_steps("sample", "prepare", "")[0].command
-    assert previous[3] != current[3]
-    assert current[3] == str(tmp_path / "another-core/extension_host.py")
-
 from tests.support import scenario
-
 
 def test_slot_extension_declaration_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

@@ -135,3 +135,35 @@ def test_worker_admission_failure_1(tmp_path, capsys):
                         assert job["actualRole"] == "example-native-builder"
                         assert job["route"].get("policy") == ""
 
+def test_worker_admission_failure_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_existing_job_remains_inspectable_when_global_model_config_is_damaged', [{}]),
+        ('test_foreign_owner_and_unknown_unit_are_rejected_before_probe', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('worker_admission_failure_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    project = make_project(tmp_path, monkeypatch)
+                    if case_id == 'test_existing_job_remains_inspectable_when_global_model_config_is_damaged':
+                        from chef.cli import unified
+
+                        job = controller.dispatch(project.request(), store=project.store, launch=lambda *args: None)
+                        project.global_config.write_text("damaged JSON", encoding="utf-8")
+                        assert unified.main(["worker", "--home", str(project.store.root), "status", "--key", job["key"]]) == 0
+                        captured = capsys.readouterr()
+                        assert json.loads(captured.out)["key"] == job["key"]
+                        assert "global config" in captured.err
+                        assert project.global_config.read_text(encoding="utf-8") == "damaged JSON"
+                    if case_id == 'test_foreign_owner_and_unknown_unit_are_rejected_before_probe':
+                        request = project.request()
+                        monkeypatch.setattr(controller.backends, "candidates", lambda *args, **kwargs: pytest.fail("not admitted"))
+                        with pytest.raises(ValueError, match="ACTIVE"):
+                            controller.dispatch({**request, "ownerSession": "foreign"}, store=project.store)
+                        with pytest.raises(Exception, match="U2"):
+                            controller.dispatch({**request, "unit": "U2"}, store=project.store)

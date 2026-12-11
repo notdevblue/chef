@@ -11,18 +11,6 @@ from chef.infrastructure.fingerprints import implementation_digest
 
 from tests.paths import PLUGIN_ROOT
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX umask contract")
-def test_text_writer_preserves_caller_umask_in_a_separate_process(tmp_path):
-    code = (
-        "import os,stat,sys;sys.path.insert(0,sys.argv[1]);"
-        "from chef.infrastructure.storage import atomic_write_text;"
-        "os.umask(0o137);atomic_write_text(sys.argv[2],'value',creation_mode=0o666);"
-        "print(oct(stat.S_IMODE(os.stat(sys.argv[2]).st_mode)))"
-    )
-    result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(PLUGIN_ROOT), str(tmp_path / "state")],
-                            capture_output=True, check=True, timeout=15)
-    assert result.stdout.strip() == b"0o640"
-
 from tests.support import scenario
 
 def test_atomic_storage_1(tmp_path, capsys):

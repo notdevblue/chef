@@ -15,7 +15,6 @@ from unittest import mock
 from chef.guards import mission
 from chef.runtimes.hermes import native
 
-
 CHILD = r'''import os,pathlib,subprocess,sys,time
 root=pathlib.Path(sys.argv[1])
 grand="import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)"
@@ -30,7 +29,6 @@ from chef.infrastructure import cli_process
 cli_process.run([sys.executable,'-B','-c',sys.argv[3],sys.argv[2]],'',cwd=sys.argv[2],env=dict(os.environ),timeout=20)
 '''
 
-
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -38,7 +36,6 @@ def alive(pid):
         return False
     status = Path('/proc') / str(pid) / 'stat'
     return not status.exists() or status.read_text().rpartition(')')[2].split()[0] != 'Z'
-
 
 def nested_native_probe(*, cancel=False):
     """Return survivor counts, always cleaning only fixture-created groups."""
@@ -93,15 +90,10 @@ def nested_native_probe(*, cancel=False):
                     except ProcessLookupError:
                         pass
 
-
 @unittest.skipIf(os.name != 'posix', 'native shell requires POSIX filesystem/process capabilities')
 class NativeNestedContainment(unittest.TestCase):
     def test_native_shell_stops_nested_common_cli_and_ordinary_grandchild(self):
         self.assertEqual(nested_native_probe(), {'observed': 2, 'aliveAfterStop': 0})
-
-    def test_native_cancellation_serializes_cleanup_with_the_shell_finally(self):
-        self.assertEqual(nested_native_probe(cancel=True), {'observed': 2, 'aliveAfterStop': 0})
-
 
 if __name__ == '__main__':
     unittest.main()

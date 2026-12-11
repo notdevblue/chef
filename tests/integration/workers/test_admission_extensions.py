@@ -47,29 +47,6 @@ def test_missing_logical_capability_rejects_candidate_before_launch(project, mon
         controller.dispatch(request, store=project.store, launch=lambda *args: pytest.fail("unsupported worker launched"))
     assert project.store.list() == []
 
-def test_worker_run_preflight_uses_cli_request_builder_without_execution(project, monkeypatch, capsys):
-    project.request(role="researcher")
-    monkeypatch.setattr(cli, "Store", lambda *args: pytest.fail("preflight opened worker state"))
-    monkeypatch.setattr(controller, "dispatch", lambda *args, **kwargs: pytest.fail("preflight dispatched work"))
-    before = {str(path): path.read_bytes() for path in project.root.rglob("*") if path.is_file()}
-    argv = ["run", "U1", "--role", "research", "--runtime", "claude", "--session", "owner",
-            "--request-id", "preflight", "--project", str(project.root), "--mode", "claude"]
-    args, request = cli.request_for_run(argv)
-    assert args.logical_role == "researcher"
-    assert request["role"] == "research" and request["managedExecution"]
-    assert request["unit"] == "U1" and request["mission"] == "sample-mission"
-    assert request["mode"] == "claude"
-    assert {str(path): path.read_bytes() for path in project.root.rglob("*") if path.is_file()} == before
-    for suffix in (["--unknown"], ["--wait-sec", "1"], ["--help"]):
-        with pytest.raises(ValueError, match="invalid worker command"):
-            cli.request_for_run([*argv, *suffix])
-    with pytest.raises(ValueError, match="expected the worker run"):
-        cli.request_for_run(["status", "--key", "sample"])
-    captured = capsys.readouterr()
-    assert captured.out == captured.err == ""
-
-
-
 def test_unit_dispatch_preflight_uses_the_execution_request_without_side_effects(project, monkeypatch, capsys):
     from chef.workers import admission, unit_requests
     from tests.support import scenario

@@ -125,3 +125,162 @@ def test_native_inventory_1(tmp_path, capsys):
                         assert caught.value.runtime == "codex" and caught.value.__cause__ is error
                         assert len(calls) == 1
 
+def test_native_inventory_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_process_exit_is_retryable_but_format_errors_fail_closed', [{}]),
+        ('test_uncertain_cleanup_is_nonretryable_and_preserves_owned_process_evidence', [{}]),
+        ('test_runtime_inventory_outer_shape_is_validated', [{'runtime': runtime, 'payload': payload} for runtime, payload in [('claude', '[]'), ('codex', '{}'), ('grok', '{}')]]),
+        ('test_semantic_snapshot_ignores_other_plugins_and_volatile_timestamps', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('native_inventory_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    if case_id == 'test_process_exit_is_retryable_but_format_errors_fail_closed':
+                        monkeypatch.setattr(native.shutil, "which", lambda *args, **kwargs: sys.executable)
+                        outputs = [(3, "", "native-inventory-process-failed", True),
+                                   (0, "invalid", "native-inventory-invalid-json", False),
+                                   (0, "[]", "native-inventory-invalid-shape", False)]
+                        for status, stdout, reason, retryable in outputs:
+                            monkeypatch.setattr(native, "run", lambda argv, **kwargs: subprocess.CompletedProcess(argv, status, stdout, "failure"))
+                            with pytest.raises(native.InventoryError) as caught:
+                                native.native_json("codex", tmp_path)
+                            assert (caught.value.reason, caught.value.retryable, caught.value.runtime) == (reason, retryable, "codex")
+                    if case_id == 'test_uncertain_cleanup_is_nonretryable_and_preserves_owned_process_evidence':
+                        monkeypatch.setattr(native.shutil, "which", lambda *args, **kwargs: sys.executable)
+                        details = {"platform": "nt", "pid": 123, "rootStart": "456", "ownedPids": [123], "complete": False}
+                        failure = cli_process.CleanupUncertain("synthetic uncertainty", details)
+
+                        def fail(argv, **kwargs):
+                            raise failure
+
+                        monkeypatch.setattr(native, "run", fail)
+                        with pytest.raises(native.InventoryError) as caught:
+                            native.native_json("codex", tmp_path)
+                        assert caught.value.reason == "native-inventory-cleanup-unconfirmed"
+                        assert caught.value.retryable is False and caught.value.runtime == "codex"
+                        assert caught.value.details == details and caught.value.__cause__ is failure
+                        assert caught.value.details is not failure.details
+                    if case_id == 'test_runtime_inventory_outer_shape_is_validated':
+                        runtime = values['runtime']
+                        payload = values['payload']
+                        monkeypatch.setattr(native.shutil, "which", lambda *args, **kwargs: sys.executable)
+                        monkeypatch.setattr(native, "run", lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, payload, ""))
+                        assert native.native_json(runtime, tmp_path) == json.loads(payload)
+                    if case_id == 'test_semantic_snapshot_ignores_other_plugins_and_volatile_timestamps':
+                        path = tmp_path / "registry.json"
+                        value = {
+                            "plugins": {"chef@sample": [{"enabled": True, "version": "1.2.3", "installPath": "/cache/selected",
+                                                            "lastUpdated": "first"}],
+                                        "unrelated@sample": [{"enabled": True, "version": "2.0.0"}]},
+                            "sample": {"source": {"source": "git", "url": "https://example.test/sample"}, "lastUpdated": "first"},
+                            "elsewhere": {"lastUpdated": "first"},
+                        }
+                        path.write_text(json.dumps(value), encoding="utf-8")
+                        before = native.semantic_fingerprint(path, marketplaces=["sample"])
+                        value["plugins"]["chef@sample"][0]["lastUpdated"] = "second"
+                        value["plugins"]["unrelated@sample"][0]["enabled"] = False
+                        value["sample"]["lastUpdated"] = "second"
+                        value["elsewhere"]["lastUpdated"] = "second"
+                        path.write_text(json.dumps(value), encoding="utf-8")
+                        assert native.semantic_fingerprint(path, marketplaces=["sample"]) == before
+
+def test_native_inventory_3(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_selected_install_security_and_identity_changes_invalidate', [{'field': field, 'replacement': replacement} for field, replacement in [('enabled', False), ('trusted', False), ('version', '2.0.0'), ('installPath', '/cache/new'), ('source', {'path': '/new-source'})]]),
+        ('test_enablement_and_blocklist_removal_are_visible', [{}]),
+        ('test_metadata_projection_is_opt_in_and_manifest_bytes_are_owned', [{}]),
+        ('test_environment_uses_effective_home_and_executable_instead_of_raw_path', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('native_inventory_3', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    if case_id == 'test_selected_install_security_and_identity_changes_invalidate':
+                        field = values['field']
+                        replacement = values['replacement']
+                        path = tmp_path / "installed.json"
+                        record = {"id": "chef@sample", "enabled": True, "trusted": True, "version": "1.2.3",
+                                  "installPath": "/cache/selected", "source": {"path": "/source"}}
+                        path.write_text(json.dumps([record]), encoding="utf-8")
+                        before = native.semantic_fingerprint(path)
+                        record[field] = replacement
+                        path.write_text(json.dumps([record]), encoding="utf-8")
+                        assert native.semantic_fingerprint(path) != before
+                    if case_id == 'test_enablement_and_blocklist_removal_are_visible':
+                        assert native.semantic_metadata({"plugins": {"enabled": ["other", "chef"]}}) != native.semantic_metadata(
+                            {"plugins": {"enabled": ["other"]}})
+                        assert native.semantic_metadata({"blockedPlugins": ["chef@sample"]}) != native.semantic_metadata({"blockedPlugins": []})
+                    if case_id == 'test_metadata_projection_is_opt_in_and_manifest_bytes_are_owned':
+                        config, manifest = tmp_path / "config.toml", tmp_path / "plugin.json"
+                        config.write_text('[plugins."chef@sample"]\nenabled=true\n[other]\nvalue=1\n', encoding="utf-8")
+                        manifest.write_text('{"name":"chef","version":"1.2.3","lastUpdated":"first"}', encoding="utf-8")
+                        before = native.fingerprints([config, manifest], metadata_paths=[config])
+                        config.write_text('[plugins."chef@sample"]\nenabled=true\n[other]\nvalue=2\n', encoding="utf-8")
+                        assert native.fingerprints([config, manifest], metadata_paths=[config]) == before
+                        manifest.write_text('{"name":"chef","version":"1.2.3","lastUpdated":"second"}', encoding="utf-8")
+                        assert native.fingerprints([config, manifest], metadata_paths=[config]) != before
+                        config.write_text('[plugins."chef@sample"]\nenabled=false\n', encoding="utf-8")
+                        assert native.fingerprints([config], metadata_paths=[config])[str(config)] != before[str(config)]
+                    if case_id == 'test_environment_uses_effective_home_and_executable_instead_of_raw_path':
+                        first, second = tmp_path / "first-cli", tmp_path / "second-cli"
+                        first.write_bytes(b"first")
+                        second.write_bytes(b"second")
+                        selected = [first]
+                        monkeypatch.setattr(native.shutil, "which", lambda *args, **kwargs: str(selected[0]))
+                        env = {"HOME": str(tmp_path / "home"), "USERPROFILE": str(tmp_path / "profile"),
+                               "CODEX_HOME": str(tmp_path / "codex"), "PATH": "one"}
+                        before = native.environment_identity(["codex"], env=env)
+                        changed = {**env, "HOME": str(tmp_path / "ignored"), "PATH": "one" + os.pathsep}
+                        assert native.environment_identity(["codex"], env=changed) == before
+                        assert native.environment_identity(["codex"], env={**env, "CODEX_HOME": str(tmp_path / "new")}) != before
+                        selected[0] = second
+                        assert native.environment_identity(["codex"], env=env) != before
+                        selected[0] = first
+                        first.write_bytes(b"changed")
+                        assert native.environment_identity(["codex"], env=env) != before
+
+def test_native_inventory_4(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_environment_observes_unrelated_windows_shim_without_authorizing_execution', [{'shim_runtime': shim_runtime} for shim_runtime in ['claude', 'grok']]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('native_inventory_4', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    if case_id == 'test_environment_observes_unrelated_windows_shim_without_authorizing_execution':
+                        shim_runtime = values['shim_runtime']
+                        executable, shim = tmp_path / "codex.exe", tmp_path / (shim_runtime + ".cmd")
+                        executable.write_bytes(b"selected executable")
+                        shim.write_bytes(b"unsupported shim")
+                        paths = {"codex": executable, shim_runtime: shim}
+                        monkeypatch.setattr(native.shutil, "which", lambda name, **_: str(paths[name]) if name in paths else None)
+                        monkeypatch.setattr(cli_process, "os", SimpleNamespace(name="nt"))
+                        environment = {"CODEX_HOME": str(tmp_path / "selected-home"), "PATH": "fixture"}
+                        before = native.environment_identity(env=environment)
+                        assert before[shim_runtime]["launchIdentity"] == [{"path": native._canonical(shim), "sha256": native.fingerprint(shim)}]
+                        with pytest.raises(ValueError, match="directly executable"):
+                            native.native_json(shim_runtime, tmp_path, env=environment)
+                        shim.write_bytes(b"changed unsupported shim")
+                        changed = native.environment_identity(env=environment)
+                        assert changed != before and changed["codex"] == before["codex"]
+                        executable.write_bytes(b"changed selected executable")
+                        current = native.environment_identity(env=environment)
+                        assert current["codex"] != before["codex"]
+                        assert native.environment_identity(env={**environment, "CODEX_HOME": str(tmp_path / "new-home")})[
+                            "codex"] != current["codex"]

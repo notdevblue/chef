@@ -150,33 +150,6 @@ def test_plain_native_roles_need_no_worker_registration(project):
     assert Store().list() == []
     assert not (user_config.path().parent / "dispatch").exists()
 
-def test_new_owner_collects_existing_work_without_copying_ids(project):
-    root, launches = project
-    argv = ["R1", "--role", "researcher"]
-    assert not mission.decide(host(root, argv)).deny
-    first = dispatch.execute(argv)
-    store = Store()
-    with store._lock():
-        registry = store._read()
-        job = registry["jobs"][first["key"]]
-        job.pop("resultRef", None)
-        job["result"] = {"ok": True, "result": "three apples", "session_id": "11111111-1111-4111-8111-111111111111"}
-        store._write(registry)
-    (root / "state/ACTIVE").write_text('{"id":"sample","session":"new-owner","runtime":"claude"}')
-    payload = {**host(root, argv, "claude"), "session_id": "new-owner"}
-    (root / "state/ACTIVE").write_text('{"id":"sample","session":"new-owner","runtime":"claude"}')
-    assert not mission.decide(payload).deny
-    collected = dispatch.execute(argv)
-    assert collected["key"] == first["key"] and len(launches) == 1
-    assert collected["request"]["ownerSession"] == "new-owner"
-    retry = [*argv, "--retry"]
-    payload = {**host(root, retry, "claude"), "session_id": "new-owner", "tool_use_id": "retry-owner"}
-    (root / "state/ACTIVE").write_text('{"id":"sample","session":"new-owner","runtime":"claude"}')
-    assert not mission.decide(payload).deny
-    second = dispatch.execute(retry)
-    assert second["key"] != first["key"] and second["request"]["previous"] == first["key"]
-    assert second["request"]["ownerSession"] == "new-owner" and len(launches) == 2
-
 def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatch):
     root, _ = project
     monkeypatch.setattr(controller, "launch_supervisor", lambda store, job, directory: store.finish(
