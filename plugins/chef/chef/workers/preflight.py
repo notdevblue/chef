@@ -4,6 +4,9 @@ This does not authenticate accounts, inspect a running host, or dispatch work.
 Project-specific generators and repair authorities are outside this module.
 """
 
+import glob
+import os
+
 from chef.guards import subagents
 from chef.infrastructure import user_config
 from chef.workers import backends, policy, role_settings
@@ -80,3 +83,47 @@ def inspect(adapter, owner_runtime, *, project=None, global_workers=None, roles=
             except (OSError, ValueError, KeyError, TypeError) as error:
                 rows.append({"level": "WARN", "text": runtime + "/" + str(alias) + ": unused definition: " + str(error)})
     return rows
+
+
+def expand_roots(roots):
+    for root in roots:
+        if any(ch in root for ch in "*?["):
+            yield from sorted(path for path in glob.glob(root) if os.path.isdir(path))
+        else:
+            yield root
+
+
+def check_worker_roles(report, name, adapter, roots, runtime):
+    """Inspect static definitions for effective routes; no authentication or dispatch."""
+    try:
+        if runtime in ("claude", "codex", "grok"):
+            from chef.health import service as health
+
+            report.add("OK", "worker-roles", f"{name}: static definitions only; login, running host and execution not checked")
+            existing = [root for root in expand_roots(roots) if os.path.isdir(root)]
+            for root in existing or [os.getcwd()]:
+                checked = health.run(root, runtime, adapter=adapter, materialize=False, providers=False)
+                for row in checked["checks"]:
+                    report.add(row["level"], "worker-roles", f"{name}: {row['text']}")
+        elif runtime == "hermes":
+            from chef.runtimes.hermes import contracts, workers
+
+            backend = workers.backend_for(adapter)
+            settings = adapter.get("workers", {})
+            if backend == "hermes":
+                if "roleContracts" in settings and not isinstance(settings["roleContracts"], dict):
+                    raise ValueError("workers.roleContracts must be an object")
+                contracts.ReadSources(settings.get("readOnlySources"))
+            if backend == "hermes" and (settings.get("roleContracts") or settings.get("readOnlySources")):
+                existing = [root for root in expand_roots(roots) if os.path.isdir(root)]
+                if not existing:
+                    raise ValueError("Hermes project contracts need an existing workspace for preflight")
+                for root in existing:
+                    contracts.preflight(settings, root, workers.permitted_roles(adapter, backend))
+                    report.add("OK", "worker-roles", f"{name}: Hermes project contracts: {root}; running host not checked")
+            else:
+                if backend == "codex":
+                    workers.extra_arguments(adapter)
+                report.add("OK", "worker-roles", f"{name}: Hermes {backend}: native project contracts not selected; execution not checked")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        report.add("FAIL", "worker-roles", f"{name}: {error}")

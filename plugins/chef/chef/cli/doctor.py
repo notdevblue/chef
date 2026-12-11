@@ -9,25 +9,24 @@
 
 import argparse
 import contextlib
-import glob
 import io
 import json
 import os
-import re
 import shlex
-import shutil
-import subprocess
 import sys
-import tomllib
 
 from chef.locations import PLUGIN_ROOT
 
 PLUGIN = str(PLUGIN_ROOT)
 
 from chef.cli import check_guard as check_guard
+from chef.cli.grok_doctor import GROK_NATIVE_ROLES, check_grok, grok_chef_hook
 from chef.guards import mission as mission_guard
 from chef.guards import subagents as subagent_allow
 from chef.guards.adapters import normalize_role_policy
+from chef.infrastructure.native_inventory import check_versions
+from chef.workers.codex_registration import check_codex_agents
+from chef.workers.preflight import check_worker_roles, expand_roots
 
 SHARED_MISSION_STATE = os.path.join(PLUGIN, "skills", "mission", "scripts", "mission_state.py")
 MISSION_STATE = {
@@ -36,7 +35,6 @@ MISSION_STATE = {
     "grok": SHARED_MISSION_STATE,
     "hermes": SHARED_MISSION_STATE,
 }
-GROK_NATIVE_ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "reviewer-small")
 
 
 class Report:
@@ -51,11 +49,6 @@ class Report:
         return any(row["level"] == "FAIL" for row in self.rows)
 
 
-def read_json(path):
-    with open(path, encoding="utf-8-sig") as f:
-        return json.load(f)
-
-
 def check_python(report):
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
@@ -67,14 +60,6 @@ def check_python(report):
         report.add("WARN", "python", detail + " — 직접 실행하는 CLI는 현재 Python으로 runtime.py를 통해 시작한다. Hermes 역할 워커·슬롯 실행기는 자식 훅의 Python 경로를 자동 연결한다")
     else:
         report.add("FAIL", "python", detail)
-
-
-def expand_roots(roots):
-    for root in roots:
-        if any(ch in root for ch in "*?["):
-            yield from sorted(path for path in glob.glob(root) if os.path.isdir(path))
-        else:
-            yield root
 
 
 def check_active(report, adapter, root, runtime):
@@ -216,42 +201,6 @@ def check_agent_allow(report, name, adapter, runtime):
         )
 
 
-def check_worker_roles(report, name, adapter, roots, runtime):
-    """Inspect static definitions for effective routes; no authentication or dispatch."""
-    try:
-        if runtime in ("claude", "codex", "grok"):
-            from chef.health import service as health
-
-            report.add("OK", "worker-roles", f"{name}: static definitions only; login, running host and execution not checked")
-            existing = [root for root in expand_roots(roots) if os.path.isdir(root)]
-            for root in existing or [os.getcwd()]:
-                checked = health.run(root, runtime, adapter=adapter, materialize=False, providers=False)
-                for row in checked["checks"]:
-                    report.add(row["level"], "worker-roles", f"{name}: {row['text']}")
-        elif runtime == "hermes":
-            from chef.runtimes.hermes import contracts, workers
-
-            backend = workers.backend_for(adapter)
-            settings = adapter.get("workers", {})
-            if backend == "hermes":
-                if "roleContracts" in settings and not isinstance(settings["roleContracts"], dict):
-                    raise ValueError("workers.roleContracts must be an object")
-                contracts.ReadSources(settings.get("readOnlySources"))
-            if backend == "hermes" and (settings.get("roleContracts") or settings.get("readOnlySources")):
-                existing = [root for root in expand_roots(roots) if os.path.isdir(root)]
-                if not existing:
-                    raise ValueError("Hermes project contracts need an existing workspace for preflight")
-                for root in existing:
-                    contracts.preflight(settings, root, workers.permitted_roles(adapter, backend))
-                    report.add("OK", "worker-roles", f"{name}: Hermes project contracts: {root}; running host not checked")
-            else:
-                if backend == "codex":
-                    workers.extra_arguments(adapter)
-                report.add("OK", "worker-roles", f"{name}: Hermes {backend}: native project contracts not selected; execution not checked")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        report.add("FAIL", "worker-roles", f"{name}: {error}")
-
-
 def check_adapter(report, name, adapter_path, roots, runtime):
     if not os.path.isfile(adapter_path):
         report.add("FAIL", "adapter", f"{name}: adapter.json 없음 ({adapter_path})")
@@ -363,424 +312,6 @@ def check_registry(report, runtime):
         check_adapter(report, entry["adapter"], adapter_path, roots, runtime)
     if not current_checked:
         check_current()
-
-
-def repo_versions():
-    versions = {}
-    for key, path, pick in (
-        ("claude", os.path.join(PLUGIN, ".claude-plugin", "plugin.json"), lambda j: j.get("version")),
-        ("codex", os.path.join(PLUGIN, ".codex-plugin", "plugin.json"), lambda j: j.get("version")),
-        (
-            "marketplace",
-            os.path.join(PLUGIN, "..", "..", ".claude-plugin", "marketplace.json"),
-            lambda j: next((p.get("version") for p in j.get("plugins", []) if p.get("name") == "chef"), None),
-        ),
-    ):
-        try:
-            versions[key] = pick(read_json(path))
-        except (OSError, ValueError):
-            versions[key] = None
-    return versions
-
-
-def installed_versions():
-    home = os.path.expanduser("~")
-    claude = None
-    try:
-        info = read_json(os.path.join(home, ".claude", "plugins", "installed_plugins.json"))
-        entries = (info.get("plugins") or {}).get("chef@chef")
-        entry = entries[0] if isinstance(entries, list) and entries else entries
-        claude = (entry or {}).get("version")
-    except (OSError, ValueError, AttributeError):
-        pass
-    codex_home = os.environ.get("CODEX_HOME") or os.path.join(home, ".codex")
-    cache = os.path.join(codex_home, "plugins", "cache", "chef-codex", "chef")
-    codex = sorted(os.listdir(cache), key=version_key) if os.path.isdir(cache) else []
-    return claude, codex
-
-
-def version_key(text):
-    return tuple(int(part) if part.isdigit() else 0 for part in text.split("."))
-
-
-def check_versions(report, runtime=None):
-    repo = repo_versions()
-    claude, codex = installed_versions()
-    if repo["marketplace"] and repo["claude"] and repo["marketplace"] != repo["claude"]:
-        report.add(
-            "FAIL", "version", f"plugin.json {repo['claude']} ≠ marketplace.json {repo['marketplace']}"
-        )
-    if repo["claude"] and runtime in (None, "claude"):
-        level = "OK" if claude == repo["claude"] else "WARN"
-        report.add(level, "version", f"Claude chef 저장소 {repo['claude']} / 설치 {claude or '없음'}")
-    if repo["codex"] and runtime in (None, "codex"):
-        latest = codex[-1] if codex else None
-        level = "OK" if latest == repo["codex"] else "WARN"
-        report.add(
-            level, "version", f"Codex chef 저장소 {repo['codex']} / 설치 캐시 {', '.join(codex) or '없음'}"
-        )
-
-
-CODEX_ROLE_NAME = re.compile(r"""^name\s*=\s*(?:"([^"\n]*)"|'([^'\n]*)')""", re.MULTILINE)
-TOML_TABLE_LINE = re.compile(r"^\s*\[", re.MULTILINE)
-
-
-def codex_home():
-    return os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
-
-
-def read_role_text(path):
-    try:
-        with open(path, encoding="utf-8-sig") as f:
-            return f.read()
-    except (OSError, ValueError):
-        return ""
-
-
-def role_name_by_pattern(text):
-    table = TOML_TABLE_LINE.search(text)
-    top_level = text[: table.start()] if table else text
-    found = CODEX_ROLE_NAME.search(top_level)
-    if not found:
-        return ""
-    return found.group(1) or found.group(2) or ""
-
-
-def role_name(text):
-    try:
-        name = tomllib.loads(text).get("name")
-    except tomllib.TOMLDecodeError:
-        return role_name_by_pattern(text)
-    if isinstance(name, str):
-        return name
-    return ""
-
-
-def role_files(folder):
-    if not os.path.isdir(folder):
-        return []
-    return sorted(
-        name
-        for name in os.listdir(folder)
-        if name.endswith(".toml") and os.path.isfile(os.path.join(folder, name))
-    )
-
-
-def find_shipped_role(shipped, name, file):
-    if name:
-        if name in shipped:
-            return name
-        return None
-    for key, (shipped_file, _) in shipped.items():
-        if shipped_file == file:
-            return key
-    return None
-
-
-def check_codex_agents(report):
-    registered_dir = os.path.join(codex_home(), "agents")
-    source_dir = os.path.join(PLUGIN, "codex", "agents")
-    shipped = {}
-    for file in role_files(source_dir):
-        text = read_role_text(os.path.join(source_dir, file))
-        shipped[role_name(text) or file] = (file, text)
-    stale, extra, registered = [], [], set()
-    for file in role_files(registered_dir):
-        text = read_role_text(os.path.join(registered_dir, file))
-        name = role_name(text)
-        if not file.startswith("chef-") and not name.startswith(("chef_", "chef:")):
-            continue
-        key = find_shipped_role(shipped, name, file)
-        if key is None:
-            extra.append(file)
-        else:
-            registered.add(key)
-            if shipped[key][1] != text:
-                stale.append(file)
-    where = f"{registered_dir} (비교 기준 {source_dir})"
-    if not (extra or registered):
-        report.add(
-            "WARN",
-            "codex-agents",
-            f"{where}: 첫 조사 역할 미등록 — config register-native --runtime codex 실행 후 새 세션을 연다",
-        )
-        return
-    missing = sorted(key for key in shipped if key not in registered)
-    detail = f"{where}: 플러그인 역할 {len(shipped)}개 중 {len(registered)}개 등록"
-    if stale:
-        detail += f" — 낡은 등록(플러그인 사본과 내용이 다름): {', '.join(stale)}"
-    if missing:
-        detail += f" — 빠진 역할: {', '.join(missing)}"
-    if extra:
-        detail += f" — 플러그인에 없는 chef 역할 파일: {', '.join(extra)}"
-    if stale or missing:
-        detail += " — 플러그인 codex/agents 의 chef 역할을 모두 다시 복사해 갱신"
-    report.add("WARN" if stale or extra or missing else "OK", "codex-agents", detail)
-
-
-def grok_chef_hook(entry):
-    source = entry.get("source")
-    source_path = ""
-    if isinstance(source, dict):
-        if source.get("type") == "plugin" and source.get("plugin_name") == "chef":
-            return True
-        source_path = source.get("path", "")
-    paths = [str(entry.get("target") or ""), str(source_path)]
-    for path in paths:
-        normalized = "/" + "/".join(part for part in path.replace("\\", "/").lower().split("/") if part)
-        if "/chef/hooks/" in normalized or "/chef/grok/" in normalized or "/hooks/chef" in normalized:
-            return True
-    return False
-
-
-def grok_path(path):
-    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
-
-
-def same_grok_path(left, right):
-    if not isinstance(left, str) or not isinstance(right, str) or not left or not right:
-        return False
-    try:
-        return grok_path(left) == grok_path(right)
-    except OSError:
-        return False
-
-
-def grok_record_path(row):
-    path = row.get("path") if isinstance(row, dict) else ""
-    if not isinstance(path, str):
-        return ""
-    return path.strip()
-
-
-def grok_chef_records(rows, *, marketplace):
-    """Chef rows from a plugin list or an inspect plugins array. None means unreadable."""
-    if not isinstance(rows, list):
-        return None
-    selected = []
-    for row in rows:
-        if not isinstance(row, dict) or row.get("name") != "chef":
-            continue
-        if marketplace is not None and row.get("marketplace") != marketplace:
-            continue
-        selected.append(row)
-    return selected
-
-
-def grok_manifest_version(root):
-    try:
-        value = read_json(os.path.join(root, ".grok-plugin", "plugin.json")).get("version")
-    except (OSError, ValueError):
-        return ""
-    return value.strip() if isinstance(value, str) else ""
-
-
-def running_grok_version():
-    return grok_manifest_version(PLUGIN)
-
-
-def installed_grok_version(row, root):
-    value = row.get("version") if isinstance(row, dict) else None
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return grok_manifest_version(root) if root else ""
-
-
-def grok_record_disabled(row):
-    if row.get("enabled") is False:
-        return True
-    status = row.get("status")
-    return isinstance(status, str) and status.casefold() == "disabled"
-
-
-def resolve_grok_install(listed, inspection):
-    """Grok이 설치하고 켠 chef. 점검을 실행 중인 사본의 폴더는 기준이 아니다."""
-    found = {"root": "", "version": "", "problem": ""}
-    rows = grok_chef_records(listed, marketplace="chef")
-    if rows is None:
-        found["problem"] = "unread"
-        return found
-    plugins = inspection.get("plugins") if isinstance(inspection, dict) else None
-    inspected = grok_chef_records(plugins if isinstance(plugins, list) else [], marketplace=None)
-    if not rows:
-        found["problem"] = "missing"
-        return found
-    if len(rows) != 1:
-        found["problem"] = "duplicate"
-        return found
-    root = grok_record_path(rows[0])
-    if not root:
-        found["problem"] = "missing"
-        return found
-    found["root"] = root
-    found["version"] = installed_grok_version(rows[0], root)
-    if len(inspected) != 1 or not same_grok_path(grok_record_path(inspected[0]), root):
-        found["problem"] = "conflict"
-        return found
-    if grok_record_disabled(rows[0]) or inspected[0].get("enabled") is not True:
-        found["problem"] = "disabled"
-    return found
-
-
-GROK_INSTALL_PROBLEMS = {
-    "unread": "grok plugin list 를 읽지 못함",
-    "missing": "Grok 플러그인 목록에 chef 없음",
-    "duplicate": "chef 설치가 둘 이상",
-    "conflict": "inspect 가 고른 chef 경로가 설치된 플러그인과 다름",
-    "disabled": "chef 가 꺼져 있음",
-}
-
-
-def check_grok_agents(report, inspection, root):
-    expected = {
-        f"chef:{role}": os.path.join(root, "grok", "agents", f"{role}.md") if root else ""
-        for role in GROK_NATIVE_ROLES
-    }
-    agents = inspection.get("agents")
-    discovered = {}
-    if isinstance(agents, list):
-        for entry in agents:
-            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
-                discovered.setdefault(entry["name"], []).append(entry)
-    missing = sorted(set(expected) - set(discovered))
-    wrong_source = []
-    for name, path in expected.items():
-        entries = discovered.get(name, [])
-        if not entries:
-            continue
-        source = entries[0].get("source")
-        source_path = source.get("path", "") if isinstance(source, dict) else ""
-        if len(entries) != 1 or not same_grok_path(source_path, path):
-            wrong_source.append(name)
-    unexpected = sorted(name for name in discovered if name.startswith("chef:") and name not in expected)
-    level = "OK"
-    detail = f"native 역할 검색 {len(expected) - len(missing) - len(wrong_source)}/{len(expected)}개"
-    for label, names in (
-        ("없음", missing),
-        ("원본 경로 불일치·중복", wrong_source),
-        ("예상 밖 역할", unexpected),
-    ):
-        if names:
-            level = "WARN"
-            detail += f" — {label}: {', '.join(names)}"
-    detail += " — 검색 결과는 파견·모델·effort 실행 검증이 아님"
-    report.add(level, "grok-agents", detail)
-
-
-def check_grok_native(report, install):
-    problem = install["problem"]
-    level = "WARN" if problem else "OK"
-    detail = f"선택된 chef 경로·활성 상태 {level}"
-    if install["root"]:
-        detail += f" — Grok 설치 {install['root']}"
-    if problem:
-        detail += " — " + GROK_INSTALL_PROBLEMS[problem]
-    report.add(level, "grok-native", detail)
-
-
-def check_grok_version(report, install):
-    if not install["root"]:
-        return
-    running = running_grok_version()
-    installed = install["version"]
-    if not running or not installed:
-        report.add("WARN", "version", "Grok chef 실행 버전과 설치 버전을 비교하지 못함")
-        return
-    level = "OK" if running == installed else "WARN"
-    report.add(level, "version", f"Grok chef 실행 {running} / 설치 {installed}")
-
-
-def read_grok_plugin_list(executable):
-    try:
-        result = subprocess.run(
-            [executable, "plugin", "list", "--json"],
-            capture_output=True, text=True, encoding="utf-8", timeout=10,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if result.returncode:
-        return None
-    try:
-        return json.loads(result.stdout)
-    except ValueError:
-        return None
-
-
-def check_grok(report):
-    executable = shutil.which("grok")
-    if not executable:
-        report.add("FAIL", "grok-cli", "PATH 에 Grok 실행 파일 없음")
-        return
-    try:
-        version = subprocess.run(
-            [executable, "--version"], capture_output=True, text=True, encoding="utf-8", timeout=10
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        report.add("FAIL", "grok-cli", f"{executable}: 버전 조회 실패 ({type(exc).__name__})")
-        return
-    if version.returncode:
-        report.add("FAIL", "grok-cli", f"{executable}: 버전 조회 종료 코드 {version.returncode}")
-        return
-    report.add("OK", "grok-cli", f"{executable}: {version.stdout.strip()}")
-    try:
-        result = subprocess.run(
-            [executable, "inspect", "--json"], capture_output=True, text=True, encoding="utf-8", timeout=10
-        )
-        if result.returncode:
-            report.add(
-                "WARN", "grok-registration", f"inspect 종료 코드 {result.returncode} — 등록 상태 확인 못 함"
-            )
-            return
-        inspection = json.loads(result.stdout)
-        if not isinstance(inspection, dict):
-            raise ValueError("inspect JSON object 필요")
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        report.add("WARN", "grok-registration", f"inspect 확인 실패 ({type(exc).__name__})")
-        return
-    skills = inspection.get("skills")
-    discovered = set()
-    if isinstance(skills, list):
-        discovered = {
-            entry.get("name")
-            for entry in skills
-            if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-        }
-    skill_root = os.path.join(PLUGIN, "grok", "skills")
-    expected = {
-        name for name in os.listdir(skill_root) if os.path.isfile(os.path.join(skill_root, name, "SKILL.md"))
-    }
-    expected -= {"chef-watch", "chef-handoff"}
-    missing = sorted(expected - discovered)
-    level = "OK"
-    detail = f"스킬 검색 {len(expected & discovered)}/{len(expected)}개"
-    if missing:
-        level = "WARN"
-        detail += f" — 없음: {', '.join(missing)}"
-    report.add(level, "grok-skills", detail)
-    install = resolve_grok_install(read_grok_plugin_list(executable), inspection)
-    check_grok_agents(report, inspection, install["root"])
-    check_grok_native(report, install)
-    check_grok_version(report, install)
-    hooks = inspection.get("hooks")
-    registered = []
-    if isinstance(hooks, list):
-        registered = [entry for entry in hooks if isinstance(entry, dict) and grok_chef_hook(entry)]
-    level = "WARN"
-    if registered:
-        level = "OK"
-    report.add(level, "grok-hooks", f"chef 훅 검색 {len(registered)}개 — 검색 결과는 로드·실행 검증이 아님")
-    trusted = inspection.get("projectTrusted")
-    level, trust_text = "WARN", "확인 못 함"
-    if trusted is True:
-        level, trust_text = "OK", "신뢰됨"
-    elif trusted is False:
-        trust_text = "신뢰 안 됨"
-    report.add(level, "grok-trust", f"현재 폴더 {trust_text} — 훅별 신뢰·활성·실행 여부는 별도 확인 필요")
-    report.add(
-        "WARN",
-        "grok-capabilities",
-        "슬롯 실행은 Grok 기본 압축 설정 사용 — Claude·Codex slots.autocompact 옵션은 전달하지 않음. 하위 에이전트 상태는 저장된 metadata·lifecycle 기준",
-    )
 
 
 def check_global_config(report):

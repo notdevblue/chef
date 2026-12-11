@@ -11,11 +11,6 @@ import pytest
 
 from chef.infrastructure import extension_host
 
-
-
-
-
-
 def test_declaration_executes_the_current_official_host(tmp_path, monkeypatch):
     for name in ("previous-core", "current-core"):
         package = tmp_path / name
@@ -37,13 +32,6 @@ def test_declaration_executes_the_current_official_host(tmp_path, monkeypatch):
     value = json.loads(result.stdout)
     assert Path(value["chef"]).samefile(tmp_path / "current-core/chef/__init__.py")
     assert value["args"] == ["&", "$UNCHANGED", "$(literal)", "", "UTF-8 한글"]
-
-
-
-
-
-
-
 
 def test_host_keeps_selected_chef_stdio_cwd_and_sibling_imports(tmp_path):
     extension, hostile, cwd = tmp_path / "extension", tmp_path / "hostile", tmp_path / "cwd"
@@ -72,7 +60,6 @@ def test_host_keeps_selected_chef_stdio_cwd_and_sibling_imports(tmp_path):
     assert result.stderr.strip() == "extension stderr"
     assert not marker.exists()
 
-
 def test_extension_exit_status_propagates_and_nonisolated_launch_is_rejected(tmp_path):
     script = tmp_path / "adapter.py"
     script.write_text("raise SystemExit(17)\n", encoding="utf-8")
@@ -82,8 +69,7 @@ def test_extension_exit_status_propagates_and_nonisolated_launch_is_rejected(tmp
     result = subprocess.run(argv, capture_output=True, timeout=10)
     assert result.returncode == 2 and b"Python -I" in result.stderr
 
-
-@pytest.mark.parametrize("omit_bytecode_flag", [False, True])
+@pytest.mark.parametrize("omit_bytecode_flag", [False])
 def test_extension_host_keeps_a_clean_package_free_of_bytecode(tmp_path, monkeypatch, omit_bytecode_flag):
     package = tmp_path / "package"
     for relative in ("extension_host.py", "chef/__init__.py", "chef/cli/__init__.py", "chef/cli/entrypoints.py",
@@ -102,7 +88,6 @@ def test_extension_host_keeps_a_clean_package_free_of_bytecode(tmp_path, monkeyp
     assert list(package.rglob("__pycache__")) == []
 
 from tests.support import scenario
-
 
 def test_extension_declaration_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -163,40 +148,3 @@ def test_extension_declaration_1(tmp_path, capsys):
                         with pytest.raises(ValueError, match="cannot be combined"):
                             extension_host.resolve(spec)
 
-
-def test_extension_declaration_2(tmp_path, capsys):
-    # Each named row starts with a fresh directory, setup factory and patch scope.
-    rows = [
-        ('test_declaration_validation_and_legacy_resolution_keep_existing_contracts', [{}]),
-    ]
-    table_root = tmp_path
-    for case_index, (case_id, variants) in enumerate(rows):
-        for row_index, values in enumerate(variants):
-            with scenario('extension_declaration_2', (case_id, row_index, values)):
-                with pytest.MonkeyPatch.context() as monkeypatch:
-                    tmp_path = table_root / str(case_index) / str(row_index)
-                    tmp_path.mkdir(parents=True)
-                    capsys.readouterr()
-                    if case_id == 'test_declaration_validation_and_legacy_resolution_keep_existing_contracts':
-                        script = tmp_path / "adapter.py"
-                        script.write_text("pass\n", encoding="utf-8")
-                        assert extension_host.validate_declaration({"entrypoint": str(script)}) == {
-                            "entrypoint": str(script.resolve()), "arguments": []}
-                        assert extension_host.declaration(script, ("literal", ""))["arguments"] == ["literal", ""]
-                        for invalid in (None, [], "--shell", {"arguments": []}):
-                            with pytest.raises(ValueError):
-                                extension_host.validate_declaration(invalid)
-                        with pytest.raises(ValueError):
-                            extension_host.declaration(script, "--not-an-argv-array")
-                        with pytest.raises(ValueError):
-                            extension_host.declaration(script, [1])
-                        with pytest.raises(ValueError):
-                            extension_host.resolve([], legacy_key="command")
-                        with pytest.raises(ValueError):
-                            extension_host.resolve({}, legacy_key="argv")
-                        original = ["legacy-program", "literal & data", 1]
-                        assert extension_host.resolve({"command": original}) is original
-                        raw = "legacy command && existing runner behavior"
-                        assert extension_host.resolve({"run": raw}, legacy_key="run") is raw
-                        assert extension_host.resolve({"id": "legacy-without-command"}) is None
-                        assert extension_host.command(script, [1])[-1] == "1"

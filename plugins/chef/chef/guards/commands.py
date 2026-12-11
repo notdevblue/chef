@@ -10,7 +10,7 @@ from pathlib import Path
 
 from chef.guards.shell import command_fragments, unquote
 from chef.infrastructure.paths import same_literal_path
-from chef.infrastructure.python import launcher_directory, running_executable
+from chef.infrastructure.python import launcher_directory, same_running_image
 
 
 def tokens(command):
@@ -207,10 +207,8 @@ def trusted_python(executable):
     selected = executable if os.path.isabs(executable) else shutil.which(executable)
     if not selected:
         return False
-    if same_literal_path(selected, sys.executable):
-        return True
     try:
-        if same_literal_path(selected, running_executable()):
+        if same_running_image(selected):
             return True
     except (OSError, ValueError):
         return False
@@ -234,22 +232,51 @@ def trusted_python(executable):
         return False
 
 
+def consume_python_options(argv, start, *, allowed, error, reject_duplicates=False,
+                           stop_at_double_dash=False, x_values=(), x_inline=()):
+    """Walk leading Python options and return the index of the implementation file."""
+    index, seen = start, set()
+    while index < len(argv) and argv[index].startswith("-"):
+        option = argv[index]
+        if stop_at_double_dash and option == "--":
+            return index + 1
+        if option in allowed:
+            if reject_duplicates and option in seen:
+                raise ValueError(error)
+            seen.add(option)
+            index += 1
+            continue
+        if x_values and option == "-X" and index + 1 < len(argv) and argv[index + 1] in x_values:
+            index += 2
+            continue
+        if option in x_inline:
+            index += 1
+            continue
+        raise ValueError(error)
+    return index
+
+
+def python_script_index(command, *, flags=("-I", "-B")):
+    """Locate an exact script after the explicitly supported literal flags."""
+    index = consume_python_options(
+        command, 1, allowed=flags, reject_duplicates=True,
+        error="unsupported or duplicate Python query option",
+    )
+    if index >= len(command):
+        raise ValueError("Python query providers require an exact implementation file")
+    return index
+
+
 def _python_script_arguments(values):
-    values = list(values)
-    while values and values[0].startswith("-"):
-        option = values.pop(0)
-        if option == "--":
-            break
-        if option in ("-B", "-u", "-E", "-I", "-s", "-S", "-P", "-q"):
-            continue
-        if option == "-X" and values and values[0] in ("utf8", "utf8=0", "utf8=1", "warn_default_encoding"):
-            values.pop(0)
-            continue
-        if option in ("-Xutf8", "-Xutf8=0", "-Xutf8=1", "-Xwarn_default_encoding"):
-            continue
-        # -cCODE/-mMODULE are executable modes too, not just their spaced forms.
-        raise ValueError("worker control launcher has unsupported Python options")
-    return values
+    # -cCODE/-mMODULE are executable modes too, not just their spaced forms.
+    index = consume_python_options(
+        values, 0, allowed=("-B", "-u", "-E", "-I", "-s", "-S", "-P", "-q"),
+        stop_at_double_dash=True,
+        x_values=("utf8", "utf8=0", "utf8=1", "warn_default_encoding"),
+        x_inline=("-Xutf8", "-Xutf8=0", "-Xutf8=1", "-Xwarn_default_encoding"),
+        error="worker control launcher has unsupported Python options",
+    )
+    return list(values[index:])
 
 
 def _control_tokens(values, *, strict=False):

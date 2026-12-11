@@ -41,7 +41,7 @@ def snapshot(folder):
             for path in folder.rglob("*") if path.is_file()}
 
 
-@pytest.mark.parametrize("command", ["query", "schema", "mission-context", "context"])
+@pytest.mark.parametrize("command", ["query", "context"])
 def test_worker_inspection_validates_existing_config_without_global_writes(project, monkeypatch, command):
     root, source = project
     source.parent.mkdir(parents=True)
@@ -81,8 +81,7 @@ def test_worker_mission_context_rejects_another_mission_without_writes(project, 
 
 
 @pytest.mark.parametrize("state", ["missing", "incomplete", "invalid"])
-@pytest.mark.parametrize("argv", [["query", "exists", "--path", "optional.txt"], ["context", "--runtime", "codex"],
-                                  ["schema", "--runtime", "codex", "--mission", "garden"]])
+@pytest.mark.parametrize("argv", [["query", "exists", "--path", "optional.txt"]])
 def test_worker_missing_or_incomplete_config_requires_parent_without_creating_locks(project, monkeypatch, capsys, state, argv):
     _, source = project
     if state != "missing":

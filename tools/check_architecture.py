@@ -52,13 +52,66 @@ def inspect(plugin=PLUGIN):
     return errors
 
 
+SOURCE_LIMIT = 400
+CEILINGS = "tools/source_line_ceilings.json"
+
+
+def line_count(path):
+    return len(path.read_text(encoding="utf-8").splitlines())
+
+
+def inspect_source_lines(repo=REPO):
+    """Keep new Chef source files at 400 lines and stop grandfathered files from growing.
+
+    ``tools/source_line_ceilings.json`` lists only files that already exceed 400.
+    A shorter file must record the new count. A file that reaches 400 loses its
+    ceiling. A file that is not listed cannot exceed 400.
+    """
+    repo = Path(repo)
+    path = repo / CEILINGS
+    try:
+        ceilings = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return ["source line ceilings cannot be read: " + str(error)]
+    if not isinstance(ceilings, dict):
+        return ["source line ceilings must be an object"]
+    errors = []
+    for name, limit in ceilings.items():
+        if type(limit) is not int or limit <= SOURCE_LIMIT:
+            errors.append(f"{name} ceiling must be an integer above {SOURCE_LIMIT}")
+    if errors:
+        return errors
+    root = repo / "plugins/chef/chef"
+    seen = set()
+    for source in sorted(root.rglob("*.py")):
+        if "__pycache__" in source.parts:
+            continue
+        relative = source.relative_to(repo).as_posix()
+        seen.add(relative)
+        count = line_count(source)
+        limit = ceilings.get(relative)
+        if limit is None:
+            if count > SOURCE_LIMIT:
+                errors.append(f"{relative} has {count} lines; new source files must be {SOURCE_LIMIT} or fewer")
+            continue
+        if count <= SOURCE_LIMIT:
+            errors.append(f"{relative} has {count} lines; remove its ceiling")
+        elif count > limit:
+            errors.append(f"{relative} has {count} lines; the ceiling is {limit}")
+        elif count < limit:
+            errors.append(f"{relative} has {count} lines; lower its ceiling from {limit}")
+    for name in sorted(set(ceilings) - seen):
+        errors.append(f"{name} is not a Chef source file; remove its ceiling")
+    return errors
+
+
 def main():
-    errors = inspect() + inspect_versions()
+    errors = inspect() + inspect_versions() + inspect_source_lines()
     for error in errors:
         print(error)
     if errors:
         return 1
-    print("Deployment tests, package imports, infrastructure dependencies, and release versions verified")
+    print("Deployment tests, package imports, infrastructure dependencies, release versions, and source line ceilings verified")
     return 0
 
 

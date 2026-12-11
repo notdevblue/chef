@@ -18,6 +18,7 @@ python tools/check_test_budget.py
 
 - Integration tests cover runtime behavior, unit tests cover core implementation, and contract tests cover installed copies and compatibility entrypoints. Report what actually ran. CI covers Python 3.11 and 3.13 on Linux, macOS, and Windows, with a separate provider-free Hermes host check.
 - Keep test/data files at 400 lines or fewer. The collection target is 300 and the hard ceiling is 999. Count drift and existing failures separately from regressions.
+- `tools/check_architecture.py` also limits `plugins/chef/chef` source files to 400 lines. Files already over that limit are listed with their current count in `tools/source_line_ceilings.json`. A shorter file must lower that recorded count, and a file that is not listed cannot exceed 400.
 - Update generated artifacts with the relevant tool's `--write`. Entry paths come from `tools/entrypoints.json`; shared Codex references are pointers. Role tool lines come from `chef.roles.tool_policy` through `tools/generate_role_tools.py`; then regenerate Claude long-cache profiles. A role-default change also requires regenerating native headers.
 - For adapter policy changes, use `python plugins/chef/chef_cli.py guard-check --runtime <host> <adapter>`. Runtime mocks do not verify real logins, model dispatch, or gateway restart. Confirm those in the target host when affected.
 

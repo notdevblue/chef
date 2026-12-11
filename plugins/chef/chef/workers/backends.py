@@ -163,7 +163,7 @@ def native_settings(runtime, role, settings, *, registered=True):
     settings = {key: value for key, value in settings.items() if key != "resolvedRoleDefinitions"}
     path, custom = definition_path(runtime, role_name(role), settings)
     if runtime == "codex" and not custom and registered:
-        registered = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "agents" / path.name
+        registered = Path(accounts.codex_home()) / "agents" / path.name
         if registered.is_file():
             path = registered
     config = read_definition(runtime, path)

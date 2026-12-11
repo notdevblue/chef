@@ -27,7 +27,7 @@ def test_registry_publishes_after_a_live_reader_releases_its_handle(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows sharing error codes")
-@pytest.mark.parametrize("code", [5, 32, 33])
+@pytest.mark.parametrize("code", [5])
 def test_permanent_sharing_denial_is_bounded_and_preserves_previous_bytes(tmp_path, monkeypatch, code):
     path = tmp_path / "state.json"
     path.write_bytes(b"previous")

@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 
-HOME_VARIABLES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "grok": "GROK_HOME"}
+from chef.infrastructure.native_inventory import HOME_VARIABLES, codex_home
 AUTH_OVERRIDES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
                   "CLAUDE_SECURESTORAGE_CONFIG_DIR", "ANTHROPIC_PROFILE",
                   "CODEX_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY", "XAI_API_KEY")
@@ -72,7 +72,7 @@ def identity(runtime, env, status):
             account = user.get("userId") or user.get("email")
     if runtime == "codex":
         try:
-            path = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / "auth.json"
+            path = Path(codex_home(env)) / "auth.json"
             with path.open("rb") as stream:
                 raw = stream.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:

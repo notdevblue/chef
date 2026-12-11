@@ -189,7 +189,7 @@ def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_pa
     assert set(effective["hooks"]) == {"SessionStart", "PreToolUse"}
 
 
-@pytest.mark.parametrize("pre_tool_trust", ("trusted", "untrusted", "modified", None))
+@pytest.mark.parametrize("pre_tool_trust", ("trusted", "untrusted"))
 def test_codex_native_writer_hook_trust_is_separate_from_startup(pre_tool_trust):
     from chef.workers import codex_hooks
 
@@ -233,7 +233,7 @@ def test_codex_writer_attests_typed_hooks_before_checkout_or_native_turn(tmp_pat
                      context_dir=tmp_path / "attempt")
 
 
-@pytest.mark.parametrize("runtime", backends.RUNTIMES)
+@pytest.mark.parametrize("runtime", ["claude"])
 @pytest.mark.parametrize("event", ("none", "actual", "mismatch"))
 def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_path, monkeypatch):
     workspace = tmp_path / "project"

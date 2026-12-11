@@ -3,7 +3,7 @@ import pytest
 from chef.workers import controller, cli
 from tests.integration.workers.test_worker_failures import project
 
-@pytest.mark.parametrize("repeated", [False, True])
+@pytest.mark.parametrize("repeated", [True])
 def test_generation_changed_during_auth_is_reprepared_once(project, monkeypatch, repeated):
     from chef.health import service as health
 

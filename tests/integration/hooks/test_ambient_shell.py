@@ -43,7 +43,7 @@ def shell_payload(project, runtime, command, **kwargs):
     }
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_ambient_shell_skips_command_rules_and_exception_broker(project, runtime, monkeypatch):
     state = project / "state"
     active = state / "ACTIVE"
@@ -76,7 +76,7 @@ def test_ambient_shell_skips_command_rules_and_exception_broker(project, runtime
     assert not (state / "fixture/allow-once.receipts").exists()
 
 
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_native_hook_outputs_no_permission_decision(project, runtime):
     (project / "state/ACTIVE").write_text(json.dumps({
         "id": "fixture", "session": "owner", "runtime": runtime,

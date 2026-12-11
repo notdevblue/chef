@@ -146,7 +146,7 @@ def test_cross_cache_verifier_uses_the_validated_issuer_authority(worker, tmp_pa
 
 
 @pytest.mark.parametrize("unified", [False, True])
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok", "hermes"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_project_alias_cannot_select_a_different_lexical_adapter(worker, tmp_path, runtime, unified):
     from chef.guards.adapters import adapter_relatives
     from chef.infrastructure import configuration

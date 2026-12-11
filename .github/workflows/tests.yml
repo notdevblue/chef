@@ -73,7 +73,7 @@ jobs:
       - name: Check shared runtime contracts
         id: shared
         run: python tools/check_shared.py
-      - name: Check package and deployment boundaries
+      - name: Check package boundaries and source line ceilings
         run: python tools/check_architecture.py
       - name: Check generated runtime entry points
         run: python tools/generate_entrypoints.py

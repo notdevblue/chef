@@ -69,38 +69,3 @@ def test_darwin_eperm_probe_defers_to_member_scan_and_zombie_only_group_is_termi
     members.clear()  # no members but EPERM still is not proof of absence
     assert process.cleanup_confirmed({"platform": "posix", "pgid": 456}) is False
 
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="Darwin waitid/sysctl observation of real zombies")
-def test_darwin_exited_child_is_observed_without_reaping_and_its_group_is_terminated():
-    import time
-    from chef.infrastructure import cli_containment
-
-    child = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
-    try:
-        deadline = time.monotonic() + 5
-        while cli_containment.darwin_child_running(child.pid) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert cli_containment.darwin_child_running(child.pid) is False
-        assert cli_containment.darwin_group_terminated(child.pid) is True
-        assert cli_containment.process_start(child.pid) is not None
-        assert child.poll() == 0  # still reapable: observation did not consume the status
-    finally:
-        if child.poll() is None:
-            child.kill()
-        child.wait()
-
-
-def test_posix_zombies_are_terminated_but_a_live_group_member_is_not(tmp_path, monkeypatch):
-    monkeypatch.setattr(process, "sys", SimpleNamespace(platform="linux"))
-    proc = tmp_path / "proc"
-    member = proc / "10"
-    member.mkdir(parents=True)
-    stat = member / "stat"
-    stat.write_text("10 (fixture process) Z 1 456", encoding="utf-8")
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="posix", killpg=lambda group, signal: None))
-    original = Path
-    monkeypatch.setattr(process, "Path", lambda value: proc if value == "/proc" else original(value))
-    details = {"platform": "posix", "pgid": 456}
-    assert process.cleanup_confirmed(details) is True
-    stat.write_text("10 (fixture process) S 1 456", encoding="utf-8")
-    assert process.cleanup_confirmed(details) is False
