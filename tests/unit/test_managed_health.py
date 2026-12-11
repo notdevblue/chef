@@ -72,3 +72,69 @@ def test_managed_generation_recovery_1(tmp_path, capsys):
                             managed.reconcile(directory, "foreign", {output: b"generated"}, repair=True)
                         assert output.read_bytes() == b"edited"
 
+def test_managed_generation_recovery_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_validation_failure_rolls_back_every_file', [{}]),
+        ('test_killed_writer_is_recovered_before_next_repair', [{}]),
+        ('test_concurrent_edit_between_plan_and_write_is_preserved', [{}]),
+        ('test_owned_removal_is_recoverable_and_unowned_removal_conflicts', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('managed_generation_recovery_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    if case_id == 'test_validation_failure_rolls_back_every_file':
+                        directory, one, two = tmp_path / "state", tmp_path / "one", tmp_path / "two"
+                        managed.reconcile(directory, "example", {one: b"old", two: b"old"}, repair=True)
+                        calls = []
+
+                        def validate(outputs):
+                            calls.append(True)
+                            if len(calls) == 2:
+                                raise ValueError("injected post-write failure")
+
+                        with pytest.raises(ValueError, match="injected"):
+                            managed.reconcile(directory, "example", {one: b"new", two: b"new"}, repair=True, validate=validate)
+                        assert one.read_bytes() == two.read_bytes() == b"old"
+                        assert not (directory / "transaction.json").exists()
+                    if case_id == 'test_killed_writer_is_recovered_before_next_repair':
+                        directory, one, two = tmp_path / "state", tmp_path / "one", tmp_path / "two"
+                        managed.reconcile(directory, "example", {one: b"old", two: b"old"}, repair=True)
+                        original = managed.replace
+
+                        def interrupt(path, data, expected):
+                            if path == two and data == b"new":
+                                raise SystemExit("simulated stop")
+                            return original(path, data, expected)
+
+                        # A real terminated process cannot execute the exception handler.
+                        with monkeypatch.context() as patch:
+                            patch.setattr(managed, "replace", interrupt)
+                            patch.setattr(managed, "recover", lambda *_: None)
+                            with pytest.raises(SystemExit):
+                                managed.reconcile(directory, "example", {one: b"new", two: b"new"}, repair=True)
+                        assert (directory / "transaction.json").exists()
+                        assert managed.reconcile(directory, "example", {one: b"new", two: b"new"}, repair=True)["status"] == "repaired"
+                        assert one.read_bytes() == two.read_bytes() == b"new"
+                    if case_id == 'test_concurrent_edit_between_plan_and_write_is_preserved':
+                        directory, output = tmp_path / "state", tmp_path / "output"
+                        managed.reconcile(directory, "example", {output: b"old"}, repair=True)
+
+                        def concurrent(_):
+                            output.write_bytes(b"concurrent")
+
+                        result = managed.reconcile(directory, "example", {output: b"new"}, repair=True, validate=concurrent)
+                        assert result["status"] == "conflict"
+                        assert output.read_bytes() == b"concurrent"
+                    if case_id == 'test_owned_removal_is_recoverable_and_unowned_removal_conflicts':
+                        directory, output = tmp_path / "state", tmp_path / "output"
+                        managed.reconcile(directory, "example", {output: b"old"}, repair=True)
+                        assert managed.reconcile(directory, "example", {output: None}, repair=True)["status"] == "repaired"
+                        assert not output.exists()
+                        output.write_bytes(b"user")
+                        assert managed.reconcile(directory, "example", {output: None}, repair=True)["status"] == "conflict"

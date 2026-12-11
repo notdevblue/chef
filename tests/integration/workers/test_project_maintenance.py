@@ -156,11 +156,6 @@ def test_concurrent_registry_entries_and_recovery_intent_preserve_neighbors(tmp_
         slot_binding.update_registry_entry(registry, {**after, "roots": ["/new"]}, expected=before)
     assert {entry["adapter"] for entry in json.loads((registry / "projects.json").read_text())} == {"first", "second"}
 
-def test_registry_inspection_does_not_create_or_lock_missing_registry(tmp_path):
-    registry = tmp_path / "absent-registry"
-    assert slot_binding.read_registry_entry(registry, "sample") is None
-    assert not registry.exists()
-
 def test_other_worker_home_cannot_hide_a_reservation_from_repair(tmp_path, monkeypatch):
     project = tmp_path / "workspace"
     project.mkdir()

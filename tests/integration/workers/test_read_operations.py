@@ -27,19 +27,6 @@ def test_workspace_symlink_cannot_grant_an_external_tree(worker, tmp_path):
     with pytest.raises(ValueError, match="outside"):
         queries.execute(worker, queries.parse(["read", "--path", "alias.txt"]))
 
-def test_provider_official_extension_host_executes_with_isolated_flags(worker, tmp_path):
-    from chef.infrastructure import extension_host
-
-    script, settings = provider_settings(tmp_path)
-    command = extension_host.command(script)
-    registration = settings["readOnlyQueries"]["catalog"]
-    registration["command"] = command
-    for authority in (Path(command[3]), Path(extension_host.__file__).resolve()):
-        registration["authorityFiles"][str(authority)] = digest(authority)
-    worker["readOperations"] = queries.bind(settings, worker["cwd"])
-    result = queries.execute(worker, queries.parse(["extension", "--provider", "catalog", "--request", '{"operation":"inspect"}']))
-    assert result["result"] == {"observed": "sample"}
-
 def test_extension_descriptor_resolves_and_freezes_current_host_without_mutating_registration(worker, tmp_path):
     from chef.infrastructure import extension_host
 

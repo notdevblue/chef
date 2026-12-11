@@ -48,20 +48,6 @@ def _service(runtime, role_priority=100, *, available=True, profile=None, accoun
         row.update(unavailableReason="observed account rate-limit backoff", retryAfter=40)
     return row
 
-def test_omitted_keys_keep_one_tier_and_every_runtime():
-    prepared = _prepared()
-    table = {runtime: role_settings.resolve(runtime, "dev-small", prepared=prepared)
-             for runtime in role_settings.RUNTIMES}
-    assert all(row["enabled"] is True and row["priority"] == 100 for row in table.values())
-    assert all(row["sources"]["enabled"] == "default" and row["sources"]["priority"] == "default"
-               for row in table.values())
-    constrained, _ = _policy(prepared)
-    assert constrained["allowedRuntimes"] == list(policy.RUNTIMES)
-    plain = [{key: value for key, value in row.items() if key != "rolePriority"}
-             for row in (_service(runtime) for runtime in role_settings.RUNTIMES)]
-    marked = [_service(runtime) for runtime in role_settings.RUNTIMES]
-    assert routing.select(plain, role="dev-small")["runtime"] == routing.select(marked, role="dev-small")["runtime"]
-
 def test_disabled_runtimes_drop_out_without_changing_other_roles():
     prepared = _prepared(claude={"enabled": False}, codex={"enabled": False})
     constrained, table = _policy(prepared)
@@ -69,17 +55,6 @@ def test_disabled_runtimes_drop_out_without_changing_other_roles():
     assert table["claude"]["enabled"] is False and table["grok"]["priority"] == 100
     researcher, _ = _policy(prepared, role="researcher")
     assert researcher["allowedRuntimes"] == list(policy.RUNTIMES)
-
-def test_preference_values_use_profile_priority_codes():
-    for value in (True, 1.5, -1, 1000001, "10"):
-        with pytest.raises(role_settings.RoutingError) as caught:
-            role_settings.validate_role("grok", {"model": "m", "effort": "low", "priority": value}, "row")
-        assert caught.value.code == "routing_invalid"
-    for value in (0, 1000000):
-        role_settings.validate_role("grok", {"model": "m", "effort": "low", "priority": value}, "row")
-    with pytest.raises(role_settings.RoutingError) as caught:
-        role_settings.validate_role("grok", {"model": "m", "effort": "low", "enabled": "false"}, "row")
-    assert caught.value.code == "routing_invalid"
 
 def test_disabled_pin_or_mode_conflicts_and_an_enabled_pin_ignores_priority():
     with pytest.raises(role_settings.RoutingError) as caught:

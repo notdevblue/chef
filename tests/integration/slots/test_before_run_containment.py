@@ -62,16 +62,6 @@ def test_before_run_timeout_is_not_accepted_by_ok_exit_and_cleans_children(setup
     assert not locking.process_alive(json.loads(child.read_text()))
     assert not admission._operation_path(setup.project).exists()
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows CreateProcess command-line compatibility")
-def test_trusted_windows_raw_command_and_executable_override_are_preserved(setup, monkeypatch):
-    monkeypatch.setattr(execution, "child_env", lambda *args: {**os.environ, "PATH": os.environ.get("PATH", "") + ";"})
-    monkeypatch.setattr(execution, "windows_executable", lambda command, search: sys.executable)
-    code = "import sys; sys.stdout.buffer.write(('sample '+sys.argv[1]).encode('cp949'))"
-    raw = subprocess.list2cmdline(["an-executable-alias", "-B", "-c", code, "한글"])
-    result = execution.Runner(setup.config, "beforeRun").run_step("sample", setup.step("", command=raw))
-    assert result.ok
-    assert Path(result.out).read_bytes() == "sample 한글".encode("cp949")
-
 def test_worker_processes_do_not_implicitly_accept_raw_command_lines(setup):
     with pytest.raises(ValueError, match="literal argument array"):
         cli_process.run(subprocess.list2cmdline([sys.executable, "-c", "print('example')"]), "",

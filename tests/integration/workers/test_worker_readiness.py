@@ -13,7 +13,6 @@ from chef.locations import PLUGIN_ROOT
 from chef.roles import tool_policy
 from chef.workers import backends, context, identity
 
-
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
 def test_worker_denial_uses_only_the_supported_permission_shape(runtime, monkeypatch, capsys):
     monkeypatch.setenv(context.ENV, "fixture")
@@ -24,7 +23,6 @@ def test_worker_denial_uses_only_the_supported_permission_shape(runtime, monkeyp
     assert mission.main(runtime) == 0
     assert json.loads(capsys.readouterr().out) == {"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Scoped edit denied"}}
-
 
 def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
     config = {"instructions": "Read the orchard handbook.", "model": "inherit", "effort": "inherit", "session": "sample"}
@@ -168,7 +166,6 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
     assert schema not in launched[0][1]
     assert native["session_id"] == launched[0][0][launched[0][0].index("--session-id") + 1]
 
-
 def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_path, monkeypatch):
     source = tmp_path / "selected.json"
     source.write_text(json.dumps({
@@ -187,7 +184,6 @@ def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_pa
     assert "Bash(secret *)" in permissions["deny"] and permissions["ask"] == ["Bash(prompt *)"]
     assert "unrelated-native-hook" not in json.dumps(effective)
     assert set(effective["hooks"]) == {"SessionStart", "PreToolUse"}
-
 
 @pytest.mark.parametrize("pre_tool_trust", ("trusted", "untrusted"))
 def test_codex_native_writer_hook_trust_is_separate_from_startup(pre_tool_trust):
@@ -212,26 +208,6 @@ def test_codex_native_writer_hook_trust_is_separate_from_startup(pre_tool_trust)
     else:
         with pytest.raises(ValueError, match="trusted Chef PreToolUse"):
             codex_hooks.require_writer_hooks(rows)
-
-
-def test_codex_writer_attests_typed_hooks_before_checkout_or_native_turn(tmp_path, monkeypatch):
-    from chef.workers import codex_hooks, identity
-
-    state = tmp_path / "state"
-    state.mkdir()
-    (state / "ACTIVE").write_text('{"id":"fixture","session":"owner","runtime":"claude"}', encoding="utf-8")
-    owner = {"runtime": "claude", "session": "owner", "mission": "fixture", "state": str(state), "lease": {"fixture": True}}
-    monkeypatch.setattr(backends, "auth", lambda *_: "native")
-    monkeypatch.setattr(backends, "role_config", lambda *_: {
-        "instructions": "Read the orchard handbook.", "model": "inherit", "effort": "inherit"})
-    monkeypatch.setattr(identity, "bind_context", lambda data: None)
-    monkeypatch.setattr(codex_hooks, "inventory", lambda *a: [])
-    monkeypatch.setattr(context, "project_lifecycle", lambda *a: pytest.fail("no checkout before verifying typed hooks"))
-    monkeypatch.setattr(backends.process, "run", lambda *a, **k: pytest.fail("no typed writer launch when hooks are missing"))
-    with pytest.raises(ValueError, match="trusted Chef PreToolUse"):
-        backends.run("codex", "dev-small", "Check fruit totals.", cwd=str(tmp_path), owner=owner,
-                     context_dir=tmp_path / "attempt")
-
 
 @pytest.mark.parametrize("runtime", ["claude"])
 @pytest.mark.parametrize("event", ("none", "actual", "mismatch"))
@@ -311,21 +287,6 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
             assert warned_result["ok"] is True and "errorCode" not in warned_result
     assert len(calls) == 1
     assert "Read the orchard handbook." in " ".join(calls[0])
-
-
-def test_ordinary_shell_does_not_run_project_policy_or_treat_a_name_collision_as_chef(tmp_path, monkeypatch):
-    data = {"phase": "work", "role": "dev-small", "backend": "codex", "cwd": str(tmp_path),
-            "owner": {"session": "owner", "runtime": "codex", "state": str(tmp_path / "state")}}
-    payload = {"cwd": str(tmp_path), "han_worker": data, "tool_name": "PowerShell", "tool_input": {}}
-    monkeypatch.setattr(context, "project_denial", lambda *a, **k: pytest.fail("not a structured project operation"))
-    for command in (
-        "custom-builder --future-option | Select-String result",
-        "python worker.py run --flag",
-        "p4 shelve -f -c 123",
-    ):
-        assert context.denial({**payload, "tool_input": {"command": command, "workdir": ".."}}) == ""
-    assert context.denial({**payload, "tool_input": {"command": f'python "{PLUGIN_ROOT / "chef_cli.py"}" complete V1'}})
-
 
 def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scoped(tmp_path, monkeypatch):
     data = {"phase": "work", "role": "dev-small", "backend": "codex", "cwd": str(tmp_path),

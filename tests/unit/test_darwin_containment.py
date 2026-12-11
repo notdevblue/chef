@@ -57,3 +57,44 @@ def test_darwin_observation_1(tmp_path, capsys):
                         assert containment._darwin_process_info(23) is None
                         assert containment.darwin_group_terminated(23) is False
 
+def test_darwin_observation_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_darwin_group_query_is_scoped_and_live_members_prevent_confirmation', [{'status': status, 'expected': expected} for status, expected in [(5, True), (2, False)]]),
+        ('test_darwin_unknown_empty_or_truncated_group_results_never_confirm', [{}]),
+        ('test_darwin_permission_failure_never_becomes_an_empty_group', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('darwin_observation_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    if case_id == 'test_darwin_group_query_is_scoped_and_live_members_prevent_confirmation':
+                        status = values['status']
+                        expected = values['expected']
+                        calls = []
+
+                        def members(selector, group):
+                            calls.append((selector, group))
+                            return [{"pid": 23, "group": group, "status": status}]
+
+                        monkeypatch.setattr(containment, "_darwin_sysctl_processes", members)
+                        assert containment.darwin_group_terminated(23) is expected
+                        assert calls == [(containment._DARWIN_KERN_PROC_PGRP, 23)]
+                    if case_id == 'test_darwin_unknown_empty_or_truncated_group_results_never_confirm':
+                        assert containment._darwin_kinfo(b"") == []
+                        with pytest.raises(containment.ContainmentError):
+                            containment._darwin_kinfo(b"truncated")
+                        with pytest.raises(containment.ContainmentError):
+                            containment._darwin_kinfo(bytes(containment._KINFO_SIZE))
+                        monkeypatch.setattr(containment, "_darwin_sysctl_processes", lambda *args: [])
+                        monkeypatch.setattr(containment, "os", SimpleNamespace(killpg=lambda *args: None))
+                        assert not containment.darwin_group_terminated(23)
+                    if case_id == 'test_darwin_permission_failure_never_becomes_an_empty_group':
+                        def denied(*args):
+                            raise PermissionError()
+                        monkeypatch.setattr(containment, "_darwin_sysctl_processes", denied)
+                        assert not containment.darwin_group_terminated(23)

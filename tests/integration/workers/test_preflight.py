@@ -96,3 +96,92 @@ def test_backend_preflight_1(tmp_path, capsys):
                         assert not report.failed
                         assert any(row["level"] == "WARN" and "codex" in row["text"] for row in report.rows)
 
+def test_backend_preflight_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_missing_native_custom_definition_requires_observation', [{}]),
+        ('test_missing_external_custom_definition_fails', [{}]),
+        ('test_preflight_uses_one_global_snapshot', [{}]),
+        ('test_static_selection_agrees_with_actual_dispatch_candidates', [{}]),
+        ('test_hermes_external_backend_does_not_require_native_project_contracts', [{'backend': backend} for backend in ['codex', 'claude']]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('backend_preflight_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    environment = make_environment(tmp_path, monkeypatch)
+                    if case_id == 'test_missing_native_custom_definition_requires_observation':
+                        configure(environment, {"mode": "native", "runtimes": ["codex"]})
+                        report = inspect({"roles": {"research": "host-reader"}}, "codex")
+                        assert not report.failed
+                        assert any(row["level"] == "WARN" and "running host" in row["text"] for row in report.rows)
+                    if case_id == 'test_missing_external_custom_definition_fails':
+                        configure(environment, {"mode": "claude", "runtimes": ["claude"]})
+                        report = inspect({"roles": {"research": "project-reader"}}, "codex")
+                        assert report.failed
+                    if case_id == 'test_preflight_uses_one_global_snapshot':
+                        calls = []
+
+                        def read():
+                            calls.append(True)
+                            return {"workers": {"mode": "codex", "runtimes": ["codex"]}} if len(calls) == 1 else {"workers": "changed"}
+
+                        monkeypatch.setattr(user_config, "read", read)
+                        rows = preflight.inspect({}, "claude")
+                        assert calls == [True]
+                        assert all(row["level"] == "OK" for row in rows)
+                    if case_id == 'test_static_selection_agrees_with_actual_dispatch_candidates':
+                        configure(environment, {"mode": "claude", "runtimes": ["claude"]})
+                        adapter = {"roles": {"research": "project-reader"}, "workers": {
+                            "roleDefinitions": {"claude": {"project-reader": role_file(tmp_path, "claude")}}}}
+                        selected = policy.resolve({}, adapter["workers"], owner_runtime="codex", role="researcher")
+                        request = {"role": "researcher", "actualRole": "project-reader", "project": str(tmp_path),
+                                   "allowedRuntimes": selected["allowedRuntimes"], "hostRoles": [], "hostTools": [],
+                                   "managedExecution": True, "resolvedRoleSettings": {
+                                       "claude": {"model": "inherit", "effort": "high", "sources": {}}}}
+                        monkeypatch.setattr(backends, "auth", lambda *_: None)
+                        candidates = controller.available_candidates(adapter, request, {"runtime": "codex"})
+                        assert [row["runtime"] for row in candidates if row["available"]] == ["claude"]
+                        assert not inspect(adapter, "codex").failed
+                    if case_id == 'test_hermes_external_backend_does_not_require_native_project_contracts':
+                        backend = values['backend']
+                        adapter = {"workers": {"backend": backend, "roleContracts": {"researcher": "not consumed"},
+                                               "roleDefinitions": {"grok": {"unused": "/nonexistent"}}}}
+                        assert not inspect(adapter, "hermes").failed
+
+def test_backend_preflight_3(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_hermes_native_source_only_contract_requires_workspace', [{}]),
+        ('test_empty_malformed_hermes_native_contract_is_not_ignored', [{'settings': settings} for settings in [{'roleContracts': []}, {'roleContracts': None}, {'readOnlySources': []}]]),
+        ('test_unused_prefixed_definition_does_not_report_the_bundled_fallback_as_valid', [{}]),
+        ('test_invalid_selected_mapping_is_a_structured_resolver_error', [{'definitions': definitions} for definitions in [[], {'codex': []}, {'codex': {'researcher': None}}]]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('backend_preflight_3', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    environment = make_environment(tmp_path, monkeypatch)
+                    if case_id == 'test_hermes_native_source_only_contract_requires_workspace':
+                        adapter = {"workers": {"readOnlySources": {"/nonexistent": "0" * 64}}}
+                        assert inspect(adapter, "hermes").failed
+                    if case_id == 'test_empty_malformed_hermes_native_contract_is_not_ignored':
+                        settings = values['settings']
+                        assert inspect({"workers": settings}, "hermes").failed
+                    if case_id == 'test_unused_prefixed_definition_does_not_report_the_bundled_fallback_as_valid':
+                        configure(environment, {"mode": "codex", "runtimes": ["codex"]})
+                        report = inspect({"workers": {"roleDefinitions": {"codex": {"chef:researcher": "/missing.toml"}}}}, "codex")
+                        assert not report.failed
+                        assert any(row["level"] == "WARN" and "prefix" in row["text"] for row in report.rows)
+                    if case_id == 'test_invalid_selected_mapping_is_a_structured_resolver_error':
+                        definitions = values['definitions']
+                        with pytest.raises(ValueError, match="worker role definition"):
+                            backends.definition_path("codex", "researcher", {"roleDefinitions": definitions})

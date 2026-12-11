@@ -136,3 +136,75 @@ def test_doctor_role_readiness_1(tmp_path, capsys):
                         assert not report.failed
                         assert any("grok/unused-alternative" in row["text"] for row in report.rows if row["level"] == "WARN")
 
+def test_doctor_role_readiness_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_doctor_checks_hermes_role_contract_hash_without_dispatch', [{}]),
+        ('test_doctor_creates_and_completes_only_the_shared_config', [{}]),
+        ('test_doctor_reports_invalid_config_without_resetting_it', [{}]),
+        ('test_in_tree_project_does_not_require_an_external_registry', [{'runtime': runtime} for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('doctor_role_readiness_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    isolated_codex_home = make_isolated_codex_home(tmp_path, monkeypatch)
+                    if case_id == 'test_doctor_checks_hermes_role_contract_hash_without_dispatch':
+                        path = synthetic_role(tmp_path, "codex")
+                        adapter = {"workers": {"roleContracts": {"researcher": {
+                            "path": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "modelPolicy": "definition"}}}}
+                        report = doctor.Report()
+                        doctor.check_worker_roles(report, "sample", adapter, [str(tmp_path)], "hermes")
+                        assert not report.failed
+                        path.write_text('developer_instructions = "Changed evidence."', encoding="utf-8")
+                        report = doctor.Report()
+                        doctor.check_worker_roles(report, "sample", adapter, [str(tmp_path)], "hermes")
+                        assert report.failed
+                    if case_id == 'test_doctor_creates_and_completes_only_the_shared_config':
+                        from chef.infrastructure import user_config
+
+                        path = tmp_path / "preferences/config.json"
+                        monkeypatch.setattr(user_config, "path", lambda: path)
+                        report = doctor.Report()
+                        doctor.check_global_config(report)
+                        assert levels(report, "global-config") == ["OK"]
+                        value = json.loads(path.read_text(encoding="utf-8"))
+                        value["workers"]["roles"]["dev-small"]["codex"]["model"] = "chosen-model"
+                        del value["workers"]["roles"]["dev-small"]["codex"]["effort"]
+                        path.write_text(json.dumps(value), encoding="utf-8")
+                        report = doctor.Report()
+                        doctor.check_global_config(report)
+                        assert levels(report, "global-config") == ["OK"]
+                        assert "completed" in next(row["text"] for row in report.rows if row["area"] == "global-config")
+                        assert user_config.read()["workers"]["roles"]["dev-small"]["codex"] == {"model": "chosen-model", "effort": "high"}
+                    if case_id == 'test_doctor_reports_invalid_config_without_resetting_it':
+                        from chef.infrastructure import user_config
+
+                        path = tmp_path / "config.json"
+                        path.write_text("broken JSON", encoding="utf-8")
+                        monkeypatch.setattr(user_config, "path", lambda: path)
+                        report = doctor.Report()
+                        doctor.check_global_config(report)
+                        assert levels(report, "global-config") == ["FAIL"]
+                        assert path.read_text(encoding="utf-8") == "broken JSON"
+                    if case_id == 'test_in_tree_project_does_not_require_an_external_registry':
+                        runtime = values['runtime']
+                        from chef.guards.adapters import adapter_relatives
+                        from chef.guards.contracts import USER_CONFIG_ENV
+
+                        for variable in ("HAN_ADAPTERS_DIR", "HAN_REPO", "CLAUDE_PROJECT_DIR", USER_CONFIG_ENV):
+                            monkeypatch.delenv(variable, raising=False)
+                        monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes-home"))
+                        monkeypatch.chdir(tmp_path)
+                        adapter = tmp_path.joinpath(*adapter_relatives(runtime)[0])
+                        adapter.parent.mkdir(parents=True)
+                        adapter.write_text(json.dumps({"schema": 1, "project": "Garden", "paths": {"stateDir": "state"}}), encoding="utf-8")
+                        report = doctor.Report()
+                        doctor.check_registry(report, runtime)
+                        assert not report.failed
+                        assert any(row["area"] == "adapter" and row["level"] == "OK" for row in report.rows)
+                        assert levels(report, "registry") == ["OK"]

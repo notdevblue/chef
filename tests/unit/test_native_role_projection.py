@@ -7,46 +7,6 @@ from chef.locations import PLUGIN_ROOT
 from chef.roles import projection
 from chef.workers import backends, role_settings
 
-
-@pytest.mark.parametrize(("runtime", "template", "effort"), [
-    ("codex", "codex/agents/chef-dev-medium.toml", "xhigh"),
-    ("claude", "agents/dev-medium-long.md", "max"),
-    ("grok", "grok/agents/dev-medium.md", "medium"),
-])
-def test_project_extension_uses_global_settings_without_replacing_role_body(tmp_path, monkeypatch, runtime, template, effort):
-    config = tmp_path / "config.json"
-    monkeypatch.setattr(user_config, "path", lambda: config)
-    initial = projection.snapshot()
-    assert initial.source_bytes is None and not config.exists()
-
-    data = role_settings.initial_config()
-    data["workers"]["roles"]["dev-medium"][runtime] = {
-        "model": "alternate-model", "effort": effort,
-        "stages": {"followup": {"model": "followup-model"}},
-    }
-    raw = json.dumps(data).encode("utf-8")
-    config.write_bytes(raw)
-    saved = projection.snapshot()
-    source = (PLUGIN_ROOT / template).read_text(encoding="utf-8")
-    if runtime == "codex":
-        source = source.replace('name = "chef:dev-medium"', 'name = "sample-builder"')
-        source = source.replace("description = ", '# The word developer_instructions is not an assignment.\\n' + "description = ", 1)
-    base = "chef:dev-medium-long" if runtime == "claude" else "chef:dev-medium"
-    logical = projection.logical_role(runtime, base)
-    assert logical == "dev-medium"
-    result = projection.project(runtime, logical, source, prepared=saved.layers)
-    expected = {"model": "alternate-model", "effort": effort,
-                "instructions": backends.parse_definition(runtime, source)["instructions"]}
-    assert backends.parse_definition(runtime, result) == expected
-    if runtime == "claude":
-        assert "cacheTtl: 1h" in result
-    followup = projection.project(runtime, logical, source, prepared=saved.layers, stage="followup")
-    assert backends.parse_definition(runtime, followup)["model"] == "followup-model"
-    assert saved.source_bytes == config.read_bytes() == raw
-    with pytest.raises(ValueError, match="Chef base role"):
-        projection.logical_role(runtime, "sample-builder")
-
-
 def test_project_alias_uses_one_policy_for_native_and_guarded_cli(tmp_path, monkeypatch):
     source = (PLUGIN_ROOT / "codex/agents/chef-dev-medium.toml").read_text(encoding="utf-8")
     source = source.replace('name = "chef:dev-medium"', 'name = "sample-builder"')

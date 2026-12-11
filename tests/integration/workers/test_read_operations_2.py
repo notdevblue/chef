@@ -165,3 +165,25 @@ def test_native_read_scope_1(tmp_path, capsys):
                         assert queries.main(["exists", "--path", "sample"]) == 1
                         assert "live Chef worker context" in json.loads(capsys.readouterr().out)["error"]
 
+def test_native_read_scope_2(tmp_path, capsys):
+    # Each named row starts with a fresh directory, setup factory and patch scope.
+    rows = [
+        ('test_cli_discards_a_read_result_after_context_changes', [{}]),
+    ]
+    table_root = tmp_path
+    for case_index, (case_id, variants) in enumerate(rows):
+        for row_index, values in enumerate(variants):
+            with scenario('native_read_scope_2', (case_id, row_index, values)):
+                with pytest.MonkeyPatch.context() as monkeypatch:
+                    tmp_path = table_root / str(case_index) / str(row_index)
+                    tmp_path.mkdir(parents=True)
+                    capsys.readouterr()
+                    worker = make_worker(tmp_path)
+                    if case_id == 'test_cli_discards_a_read_result_after_context_changes':
+                        from chef.workers import context
+
+                        values = iter((worker, {**worker, "revoked": True}))
+                        monkeypatch.setattr(context, "read", lambda: next(values))
+                        assert queries.main(["read", "--path", "chapter.txt"]) == 1
+                        output = json.loads(capsys.readouterr().out)
+                        assert "context changed" in output["error"] and "lines" not in output
