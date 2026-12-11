@@ -185,16 +185,17 @@ class WindowsJob:
             self.handle = None
 
 
-def run(argv, prompt, *, cwd, env, timeout, cancelled=None, on_start=None, complete=None,
+def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, complete=None,
         executable=None, allow_raw_command=False, text=True, merge_stderr=False):
     """Return capped UTF-8 output only after contained descendants are terminated.
 
     Only the trusted Windows slot runner opts into CreateProcess command-line
     strings and its existing executable override. Worker/provider argv stays
-    literal and retains the shell-shim checks by default.
+    literal and retains the shell-shim checks by default. A timeout bounds a
+    short helper. Worker execution omits it and waits until the process ends.
     """
-    if timeout <= 0:
-        raise ValueError("worker timeout must be positive")
+    if timeout is not None and timeout <= 0:
+        raise ValueError("process timeout must be positive")
     if type(text) is not bool or type(merge_stderr) is not bool:
         raise ValueError("process output options must be booleans")
     if type(allow_raw_command) is not bool:
@@ -346,16 +347,17 @@ def run(argv, prompt, *, cwd, env, timeout, cancelled=None, on_start=None, compl
         writer.start()
         threads.append(writer)
         stream_threads[process.stdin] = writer
-        deadline = time.monotonic() + timeout
+        deadline = None if timeout is None else time.monotonic() + timeout
         while _running_without_reaping(process):
             if complete and complete(bytes(output[0])):
                 break
             if cancelled and cancelled():
                 raise Cancelled("worker cancelled or ownership lost")
-            if time.monotonic() >= deadline:
+            if deadline is not None and time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired(argv, timeout)
             if os.name != "nt" and (sys.platform == "darwin" or hasattr(os, "WNOWAIT")):
-                time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+                pause = 0.1 if deadline is None else min(0.1, max(0, deadline - time.monotonic()))
+                time.sleep(pause)
             else:
                 try:
                     process.wait(timeout=0.1)
