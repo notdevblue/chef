@@ -76,6 +76,7 @@ print('{"ok":true}')
         from agent.subagent_lifecycle import bind_subagent_parent
         from tools import delegate_tool, delegate_tool_config
         from tools.delegate_tool_toolsets import _resolve_child_toolsets
+        from chef.roles import tool_policy
         from chef.runtimes.hermes import native, workers
 
         subprocess.run(["git", "init", "-q", str(slot)], check=True)
@@ -96,9 +97,9 @@ print('{"ok":true}')
             child.session_id = "fern-worker-session-" + str(sequence)
             child._subagent_id = "sa-test-" + str(sequence)
             expected = [native.READ_TOOLSET]
-            if current_role in native.DEVELOPERS:
+            if tool_policy.can(current_role, "write"):
                 expected.append(native.WRITE_TOOLSET)
-            if current_role not in workers.READ_ONLY:
+            if tool_policy.can(current_role, "execute"):
                 expected.append(native.SHELL_TOOLSET)
             assert _resolve_child_toolsets(parent_agent, toolsets, role)[0] == expected
             plugins.invoke_hook("subagent_start", parent_session_id=parent_agent.session_id,
@@ -116,14 +117,14 @@ print('{"ok":true}')
             assert observed == {"head": head}, observed
             write = {"operation": "write", "path": "sample.py", "content": "value = 2\n"}
             written = json.loads(registry.dispatch(native.WRITE, write, **child_request))
-            if current_role in native.DEVELOPERS:
+            if tool_policy.can(current_role, "write"):
                 assert written.get("bytes") == 10, written
                 shell = {"command": shlex.quote(sys.executable) + ' -c "from sample import value; assert value == 2; print(value)"'}
             else:
                 assert "error" in written, written
                 shell = {"command": "printf verified"}
             checked = json.loads(registry.dispatch(native.SHELL, shell, **child_request))
-            assert (checked.get("exit_code") == 0) == (current_role not in workers.READ_ONLY), checked
+            assert (checked.get("exit_code") == 0) == tool_policy.can(current_role, "execute"), checked
             assert plugins.resolve_pre_tool_block("delegate_task", {}, **child_request)
             foreign_state = json.loads(registry.dispatch(native.READ, {"operation": "read", "path": "state/ACTIVE"}, **child_request))
             assert "error" in foreign_state

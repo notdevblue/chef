@@ -6,6 +6,8 @@ with samples, successes and rework counts. A worker's own success text is not a
 quality observation. Active job counts are tie breakers, never admission caps.
 """
 
+from chef.roles.tool_policy import covers
+
 RUNTIMES = ("claude", "codex", "grok")
 ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "reviewer-small")
 ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall": "dev-small",
@@ -67,7 +69,7 @@ def select(candidates, *, role, required_tools=(), jobs=(), quality=(), previous
             raise ValueError("duplicate eligible worker profile")
         seen.add(key)
         if (row.get("available") is True and role in {role_name(item) for item in row.get("roles", [])}
-                and set(required_tools).issubset(row.get("tools", []))):
+                and covers(row.get("tools", []), required_tools)):
             eligible.append(row)
     if not eligible:
         raise ValueError("no available worker satisfies the role and required tools")
@@ -138,7 +140,7 @@ def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(),
         if not isinstance(roles, (list, tuple)) or not isinstance(tools, (list, tuple)):
             raise ValueError("candidate roles and tools must be arrays")
         if (candidate.get("available") is True and role in {role_name(item) for item in roles}
-                and set(required_tools).issubset(tools)):
+                and covers(tools, required_tools)):
             eligible[runtime] = candidate
     if not eligible:
         raise ValueError("no available worker satisfies the role and required tools")

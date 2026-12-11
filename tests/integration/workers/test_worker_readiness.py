@@ -10,6 +10,7 @@ import pytest
 
 from chef.guards import mission
 from chef.locations import PLUGIN_ROOT
+from chef.roles import tool_policy
 from chef.workers import backends, context, identity
 
 
@@ -31,41 +32,82 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
     shell_queries = backends.read_operations.instructions()
     for role in ("dev-small", "dev-medium"):
         argv = backends.command("grok", "grok", role, *tail)
-        assert argv[argv.index("--tools") + 1].split(",") == ["Read", "Grep", "Glob", "Bash"]
-        assert "Bash" not in argv[argv.index("--disallowed-tools") + 1].split(",")
+        assert argv[argv.index("--tools") + 1].split(",") == list(tool_policy.tools("grok", role))
+        denied = argv[argv.index("--disallowed-tools") + 1].split(",")
+        assert "Bash" not in denied and "run_terminal_cmd" not in denied
         assert "--allow" not in argv
         assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
         if os.name != "nt":
-            assert argv[argv.index("--sandbox") + 1] == "workspace"
+            assert argv[argv.index("--sandbox") + 1] == tool_policy.grok_sandbox(role)
         assert shell_queries in backends.role_config("grok", role)["instructions"]
     assert shell_queries in backends.role_config("claude", "dev-small")["instructions"]
     verifier = backends.command("grok", "grok", "verifier", *tail)
-    assert "Bash" in verifier[verifier.index("--tools") + 1].split(",")
+    assert verifier[verifier.index("--tools") + 1].split(",") == list(tool_policy.tools("grok", "verifier"))
     if os.name != "nt":
-        assert verifier[verifier.index("--sandbox") + 1] == "workspace"
+        assert verifier[verifier.index("--sandbox") + 1] == tool_policy.grok_sandbox("verifier")
     assert "--json-schema" in argv, "Grok still returns scoped edit proposals"
-    for role, owner in (("researcher", {}), ("verifier", {"supervisedVerification": True})):
+    for role, owner in (
+        ("researcher", {}), ("code-reviewer", {}), ("reviewer-small", {}),
+        ("verifier", {"supervisedVerification": True}),
+    ):
         read = backends.command("grok", "grok", role, *tail, worker_data={"owner": owner})
-        assert "Bash" not in read[read.index("--tools") + 1].split(",")
+        names = read[read.index("--tools") + 1].split(",")
+        assert names == list(tool_policy.tools("grok", role))
+        assert "run_terminal_cmd" in names
+        assert "Bash" not in read[read.index("--disallowed-tools") + 1].split(",")
+        assert "--json-schema" not in read
         assert read[read.index("--permission-mode") + 1] == "bypassPermissions"
         if os.name != "nt":
-            assert read[read.index("--sandbox") + 1] == "read-only"
+            assert read[read.index("--sandbox") + 1] == tool_policy.grok_sandbox(role)
     assert "--json-schema" not in backends.command("grok", "grok", "dev-small", *tail, json_schema=False)
     home = tmp_path / "grok-home"
     home.mkdir()
     auth = home / "auth.json"
+    env = {"GROK_HOME": str(home)}
+    xai_scope = "https://auth.x.ai::00000000-0000-4000-8000-000000000001"
 
-    def write_auth(issuer, mode="oidc"):
-        auth.write_text(json.dumps({"login": {"auth_mode": mode, "oidc_issuer": issuer, "key": "secret-token"}}),
+    def write_auth(store):
+        auth.write_text(json.dumps(store), encoding="utf-8")
+
+    write_auth({"cursor::session": {"auth_mode": "oidc", "oidc_issuer": "https://cursor.com"}})
+    assert backends.grok_native_schema(env) is False
+    write_auth({"cursor::session": {"auth_mode": "oidc"}})
+    assert backends.grok_native_schema(env) is False
+    write_auth({xai_scope: {"auth_mode": "oidc", "oidc_issuer": "https://auth.x.ai"}})
+    assert backends.grok_native_schema(env) is True
+    write_auth({"login": {"auth_mode": "api_key"}})
+    assert backends.grok_native_schema(env) is True
+    write_auth({"login": {"auth_mode": "web_login"}})
+    assert backends.grok_native_schema(env) is True
+    write_auth({"login": {"auth_mode": "api_key", "oidc_issuer": "https://cursor.com"}})
+    assert backends.grok_native_schema(env) is False
+    write_auth({"login": {"auth_mode": "oidc", "oidc_issuer": "https://example.test"}})
+    assert backends.grok_native_schema(env) is False
+    write_auth({"auth_mode": "oidc", "oidc_issuer": "https://auth.x.ai"})
+    assert backends.grok_native_schema(env) is True
+    mixed = {
+        "cursor::session": {"auth_mode": "oidc", "oidc_issuer": "https://cursor.com"},
+        xai_scope: {"auth_mode": "oidc", "oidc_issuer": "https://auth.x.ai"},
+    }
+    write_auth(mixed)
+    assert backends.grok_native_schema(env) is False
+    override = tmp_path / "selected-auth.json"
+    override.write_text(json.dumps({xai_scope: {"auth_mode": "oidc", "oidc_issuer": "https://auth.x.ai"}}),
                         encoding="utf-8")
-
-    write_auth("https://cursor.com")
-    assert backends.grok_cursor_managed({"GROK_HOME": str(home)}) is True
-    write_auth("https://auth.x.ai")
-    assert backends.grok_cursor_managed({"GROK_HOME": str(home)}) is False
-    write_auth("https://cursor.com", mode="api_key")
-    assert backends.grok_cursor_managed({"GROK_HOME": str(home)}) is False
-    write_auth("https://cursor.com")
+    assert backends.grok_native_schema({**env, "GROK_AUTH_PATH": str(override)}) is True
+    write_auth({})
+    assert backends.grok_native_schema(env) is False
+    auth.unlink()
+    assert backends.grok_native_schema(env) is False
+    auth.write_text("{", encoding="utf-8")
+    assert backends.grok_native_schema(env) is False
+    real = home / "real-auth.json"
+    real.write_text("{}", encoding="utf-8")
+    auth.unlink()
+    auth.symlink_to(real)
+    assert backends.grok_native_schema(env) is False
+    auth.unlink()
+    write_auth(mixed)
     workspace = tmp_path / "orchard"
     state = workspace / "state"
     state.mkdir(parents=True)
@@ -98,34 +140,33 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
     calls = []
 
     def cursor_login(argv, prompt, *, env, **kwargs):
-        calls.append(Path(argv[argv.index("--prompt-file") + 1]).read_text(encoding="utf-8"))
+        calls.append((list(argv), Path(argv[argv.index("--prompt-file") + 1]).read_text(encoding="utf-8")))
         assert "--json-schema" not in argv
         return accept(argv, prompt, env=env)
 
     monkeypatch.setattr(backends.process, "run", cursor_login)
     ran = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
-                       context_dir=tmp_path / "cursor-attempt", timeout=10)
+                       context_dir=tmp_path / "cursor-attempt")
     assert ran["ok"] is True and ran["result"] == "counted" and fruit.read_text(encoding="utf-8") == "two\n"
     schema = json.dumps(backends.edits.SCHEMA, separators=(",", ":"))
-    assert len(calls) == 1 and schema in calls[0]
+    assert len(calls) == 1 and schema in calls[0][1]
+    assert ran["session_id"] == calls[0][0][calls[0][0].index("--session-id") + 1]
 
-    write_auth("https://auth.x.ai")
+    write_auth({xai_scope: {"auth_mode": "oidc", "oidc_issuer": "https://auth.x.ai"}})
     fruit.write_text("one\n", encoding="utf-8")
-    rejected = []
+    launched = []
 
-    def reject_then_accept(argv, prompt, *, env, **kwargs):
-        rejected.append(list(argv))
-        if "--json-schema" in argv:
-            return SimpleNamespace(returncode=2, stdout="", stderr="outputSchema (--json-schema) does not apply to Cursor-managed inference")
+    def xai_login(argv, prompt, *, env, **kwargs):
+        launched.append((list(argv), Path(argv[argv.index("--prompt-file") + 1]).read_text(encoding="utf-8")))
+        assert "--json-schema" in argv
         return accept(argv, prompt, env=env)
 
-    monkeypatch.setattr(backends.process, "run", reject_then_accept)
-    retried = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
-                           context_dir=tmp_path / "retry-attempt", timeout=10)
-    assert retried["ok"] is True and fruit.read_text(encoding="utf-8") == "two\n"
-    assert "--json-schema" in rejected[0] and "--json-schema" not in rejected[1] and len(rejected) == 2
-    launched = [argv[argv.index("--session-id") + 1] for argv in rejected]
-    assert launched[0] != launched[1] and retried["session_id"] == launched[1]
+    monkeypatch.setattr(backends.process, "run", xai_login)
+    native = backends.run("grok", "dev-small", "Count the fruit.", cwd=str(workspace), owner=owner,
+                          context_dir=tmp_path / "xai-attempt")
+    assert native["ok"] is True and fruit.read_text(encoding="utf-8") == "two\n" and len(launched) == 1
+    assert schema not in launched[0][1]
+    assert native["session_id"] == launched[0][0][launched[0][0].index("--session-id") + 1]
 
 
 def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_path, monkeypatch):
@@ -189,7 +230,7 @@ def test_codex_writer_attests_typed_hooks_before_checkout_or_native_turn(tmp_pat
     monkeypatch.setattr(backends.process, "run", lambda *a, **k: pytest.fail("no typed writer launch when hooks are missing"))
     with pytest.raises(ValueError, match="trusted Chef PreToolUse"):
         backends.run("codex", "dev-small", "Check fruit totals.", cwd=str(tmp_path), owner=owner,
-                     context_dir=tmp_path / "attempt", timeout=10)
+                     context_dir=tmp_path / "attempt")
 
 
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
@@ -231,7 +272,7 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
 
     monkeypatch.setattr(backends.process, "run", actual_tool_event)
     args = (runtime, "researcher", "Check fruit totals.")
-    kwargs = {"cwd": str(workspace), "owner": owner, "context_dir": tmp_path / "attempt", "timeout": 10}
+    kwargs = {"cwd": str(workspace), "owner": owner, "context_dir": tmp_path / "attempt"}
     if event == "actual":
         assert backends.run(*args, **kwargs)["ok"]
     else:

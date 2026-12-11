@@ -24,6 +24,7 @@ from chef.guards import mission, questions
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.process import child_env
+from chef.roles import tool_policy
 from chef.runtimes.hermes import research, workers
 
 READ = "chef_worker_read"
@@ -33,7 +34,6 @@ READ_TOOLSET = "chef-worker-read"
 WRITE_TOOLSET = "chef-worker-write"
 SHELL_TOOLSET = "chef-worker-shell"
 TOOLS = (READ, WRITE, SHELL)
-DEVELOPERS = ("dev-small", "dev-medium")
 OUTPUT_LIMIT = 64 * 1024
 WRITE_LIMIT = 256 * 1024
 ROLE_CONTEXT = {
@@ -194,9 +194,9 @@ class NativeJob(research.ResearchJob):
             self.check()
             if tool == READ:
                 result = self.read(args, task_id)
-            elif tool == WRITE and self.role in DEVELOPERS:
+            elif tool == WRITE and tool_policy.can(self.role, "write"):
                 result = self.write(args, task_id)
-            elif tool == SHELL and self.role not in workers.READ_ONLY:
+            elif tool == SHELL and tool_policy.can(self.role, "execute"):
                 result = self.shell(args, task_id)
             else:
                 raise ValueError("this tool is unavailable to the assigned role")
@@ -500,8 +500,10 @@ class NativeWorkers(research.ResearchWorkers):
         with self.assignment(role, cwd, state, active, checker, slot, settings=settings) as job:
             call = uuid.uuid4().hex
             goal = f"Chef {role} assignment {call}\n{prompt}"
-            toolsets = [READ_TOOLSET] + ([WRITE_TOOLSET] if role in DEVELOPERS else [])
-            if role not in workers.READ_ONLY:
+            toolsets = [READ_TOOLSET]
+            if tool_policy.can(role, "write"):
+                toolsets.append(WRITE_TOOLSET)
+            if tool_policy.can(role, "execute"):
                 toolsets.append(SHELL_TOOLSET)
             context = (ROLE_CONTEXT[role] + " Read AGENTS.md and the project workflow, then follow the self-contained brief's "
                        "scope, file ownership, approved contracts and verification requirements. Return missing prerequisites "
@@ -516,7 +518,7 @@ class NativeWorkers(research.ResearchWorkers):
                     ("taskKind", "actualRole", "taskScopeFiles")}, ensure_ascii=False)
             context += "\nOwned mission selectors: " + json.dumps({"project": str(job.cwd), "runtime": active.runtime,
                                                                       "mission": active.id}, ensure_ascii=False)
-            if role not in workers.READ_ONLY:
+            if tool_policy.command_shell(role):
                 from chef.workers.verification import UNIFIED, control_read
 
                 arguments = ["mission", "context", "--project", str(job.cwd), "--runtime", active.runtime,

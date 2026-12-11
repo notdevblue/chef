@@ -13,6 +13,6 @@ The plugin ships six TOMLs in `codex/agents/`. Register them under `${CODEX_HOME
 
 Use the merged adapter's role names and actual definitions. Audit defaults to review. Legacy `chef_*` and `chef_developer_*` aliases resolve to the new names, but register only `chef:*`. Native permissions inherit from the host, not a role-level sandbox.
 
-Use fresh context for review, not an implementation fork. Pass the same pinned references and current diff/evidence. Follow [review policy](usage-policy.md). `rolePolicy.subagents: false` tells medium developers to return a proposed split instead of spawning. It does not remove tools. `runtimes.codex.rolePolicy` overrides base policy only for mission dispatch.
+Use fresh context for review, not an implementation fork. Pass the same pinned references and current diff/evidence. Follow [review policy](usage-policy.md). `rolePolicy.noDelegation: true` tells medium developers to return a proposed split instead of spawning. It does not remove tools. `runtimes.codex.rolePolicy` overrides base policy only for mission dispatch.
 
 See [model authority](../../../../skills/mission/references/cross-runtime-workers.md#role-models). Use `config show --runtime codex` to check effective settings. Use managed dispatch if native model/effort cannot be confirmed. `config sync-native --runtime codex` updates existing bundled headers, not unrelated registrations, and needs a restart.

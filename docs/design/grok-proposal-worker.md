@@ -1,6 +1,6 @@
 # Grok 워커의 셸
 
-상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.28다. `74ac34e`가 Bash를 뺀 것은 되돌렸다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.33다. 역할 도구 정책은 `plugins/chef/chef/roles/tool_policy.py` 한 곳이다.
 
 근거는 Grok Build CLI `2.0.15`의 `--help`와 그 바이너리의 샌드박스 문서다. `--sandbox-writable` 같은 플래그는 없고, 없는 프로필 이름은 `sandbox.toml` 형식을 오류로 보여 준다.
 
@@ -8,7 +8,9 @@
 
 Grok 워커는 `--permission-mode bypassPermissions`로 시작한다. `dontAsk`는 미리 허용되지 않은 셸을 헤드리스에서 거절하고, 승인 카드가 없어 턴이 `permission was denied`로 끝날 수 있다. `bypassPermissions`는 그 카드를 만들지 않는다. `deny` 규칙과 PreToolUse 훅은 그대로다.
 
-POSIX에서는 `--sandbox workspace`를 쓴다. 읽기 전용 역할과 감독 검증은 `--sandbox read-only`이고 Bash가 없다. `dev-small`과 `dev-medium`은 Bash와 셸 쿼리 지시를 가진다. 명령마다 `--allow`를 달지 않는다. `Write`, `Edit`, `apply_patch`는 도구 목록에서 빠지고, 제안은 감독자가 검증한 뒤 적용한다.
+능력은 read / execute / write다. 런타임 도구 이름(Claude `Bash`, Grok `run_terminal_cmd` 등)은 그 옆 표다. 네이티브 Claude·Grok 역할 파일의 `tools` 줄은 `tools/generate_role_tools.py`가 그 표에서 만든다. Codex 에이전트 TOML에는 도구 목록 필드가 없고, 샌드박스는 같은 표가 고른 CLI 플래그다.
+
+POSIX에서 조회 역할 `researcher`, `code-reviewer`, `reviewer-small`은 `--sandbox read-only`와 조회용 셸이다. `verifier`는 등록 계획이 있어도 `--sandbox workspace`와 셸을 유지한다. 등록 계획 영수증은 감독자가 실행하고, 모델은 그 영수증을 다시 실행하지 않는다. `dev-small`과 `dev-medium`은 셸과 `workspace` 샌드박스다. 관리형 Grok CLI에서는 쓰기 도구가 빠지고, 제안은 감독자가 검증한 뒤 적용한다. 네이티브 Grok 개발 역할만 `search_replace`와 `write`를 받는다. 명령마다 `--allow`를 달지 않는다.
 
 ## 워커 프로세스 밖의 경로
 

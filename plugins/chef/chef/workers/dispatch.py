@@ -143,6 +143,53 @@ def existing(request, store):
     return controller.status(controller.read_json(submission)["key"], store=store)
 
 
+def _matches(candidate, mission, unit, role):
+    return (isinstance(candidate, dict) and candidate.get("mission") == mission
+            and candidate.get("unit") == unit and candidate.get("role") == role)
+
+
+def _admitted(saved, mission, unit, role, store):
+    """The last request that reserved a job. An unadmitted retry is not a handle."""
+    if saved.get("snapshot", {}).get("active", {}).get("id") != mission:
+        return None
+
+    def accept(candidate):
+        if not _matches(candidate, mission, unit, role) or existing(candidate, store) is None:
+            return None
+        return candidate
+
+    found = accept(saved.get("pending")) or accept(saved.get("request"))
+    if found is not None:
+        return found
+    request = saved.get("request")
+    previous = request.get("previous") if isinstance(request, dict) else None
+    if not isinstance(previous, str) or not previous:
+        return None
+    try:
+        job = store.get(previous, reconcile=False)
+    except (OSError, ValueError):
+        return None
+    return accept(job.get("request"))
+
+
+def _continue_session(job):
+    if reservation_released(job):
+        return False
+    session = (job.get("result") or {}).get("session_id")
+    return isinstance(session, str) and bool(session.strip())
+
+
+def _remember(path, command):
+    """Publish the unit handle only after the attempt has a job."""
+    with FileLock(str(path) + ".lock", "Chef dispatch context", timeout=10):
+        saved = controller.read_json(path)
+        if saved.get("request") == command and not saved.get("pending"):
+            return
+        if saved.get("pending") not in (None, command) and saved.get("request") != command:
+            return
+        atomic_write_json(path, {**saved, "request": command, "pending": None}, durable=True)
+
+
 def prepare(payload, argv):
     """Called by the native hook after ordinary Chef command policy succeeds."""
     args = arguments(argv)
@@ -151,37 +198,49 @@ def prepare(payload, argv):
     make_private_directory(path.parent)
     with FileLock(str(path) + ".lock", "Chef dispatch context", timeout=10):
         saved = controller.read_json(path) if path.exists() else {}
-        same_mission = saved.get("snapshot", {}).get("active", {}).get("id") == snapshot["active"]["id"]
-        prior = saved.get("request") if same_mission else None
+        mission_id = snapshot["active"]["id"]
+        same_mission = saved.get("snapshot", {}).get("active", {}).get("id") == mission_id
+        store = Store()
+        prior = _admitted(saved, mission_id, args.unit, args.role, store)
         collecting = args.status or args.cancel or args.reconcile
         if collecting and prior is None:
             raise ValueError("no dispatch exists for this unit and role in the current mission")
-        if prior is not None:
+        # A host can invoke the same pre-tool hook more than once for one call.
+        call = payload.get("tool_use_id") or payload.get("tool_call_id") or payload.get("call_id")
+        reuse = (args.retry and call and saved.get("retryCall") == call and same_mission
+                 and isinstance(saved.get("pending"), dict))
+        inflight = saved.get("request")
+        anchor = prior or (inflight if same_mission and _matches(inflight, mission_id, args.unit, args.role)
+                           and not inflight.get("previous") else None)
+        pending = None
+        if reuse:
+            request = saved["pending"]
+            pending = request
+        elif anchor is not None:
             if options(args) != saved["options"] and not (collecting or args.retry):
                 raise ValueError("dispatch instructions changed; use --retry after the previous job has stopped")
             if (not (collecting or args.retry)
-                    and prior.get("unitContract") != request.get("unitContract")):
+                    and anchor.get("unitContract") != request.get("unitContract")):
                 raise ValueError("unit brief changed; use --retry after the previous job has stopped")
-            job = existing(prior, Store())
-            # A host can invoke the same pre-tool hook more than once for one call.
-            call = payload.get("tool_use_id") or payload.get("tool_call_id") or payload.get("call_id")
+            job = existing(anchor, store)
             new_retry = args.retry and (not call or saved.get("retryCall") != call)
             if new_retry and job is not None:
                 if job["status"] not in ("completed", "failed", "cancelled"):
                     raise ValueError("previous dispatch is active or needs inspection; inspect changes and use --reconcile before retrying")
                 request["requestId"] = str(uuid.uuid4())
-                if (args.role not in ("code-reviewer", "reviewer-small")
-                        and not reservation_released(job)):
+                if args.role not in ("code-reviewer", "reviewer-small") and _continue_session(job):
                     request["previous"] = job["key"]
+                pending = request
             else:
-                request = prior
+                request = anchor
         if request["requestId"] == "pending-dispatch":
             request["requestId"] = str(uuid.uuid4())
         atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "consumed": False,
                                 "implementation": execution_digest(), "snapshot": snapshot,
                                 "payload": {key: payload[key] for key in ("cwd", "session_id", "han_runtime")},
                                 "argv": argv, "options": options(args) if not collecting else saved["options"],
-                                "request": request, "retryCall": call if prior is not None and args.retry else None}, durable=True)
+                                "request": prior if pending is not None else request, "pending": pending,
+                                "retryCall": call if pending is not None else None}, durable=True)
 
 
 def execute(argv):
@@ -201,15 +260,17 @@ def execute(argv):
         _, snapshot = current(payload, args)
         if snapshot != saved["snapshot"]:
             raise ValueError("mission owner or adapter changed after dispatch authorization")
+        command = saved["pending"] if isinstance(saved.get("pending"), dict) else saved["request"]
         if not (args.status or args.cancel or args.reconcile):
-            controller.ownership({**saved["request"], "ownerRuntime": payload["han_runtime"],
+            controller.ownership({**command, "ownerRuntime": payload["han_runtime"],
                                   "ownerSession": payload["session_id"]})
         atomic_write_json(path, {**saved, "consumed": True}, durable=True)
-    request = saved["request"]
+    request = command
     store = Store()
     job = existing(request, store)
     if job is not None:
         if reservation_released(job):
+            _remember(path, request)
             return job
         if any(job["request"][key] != payload[value] for key, value in (
                 ("ownerRuntime", "han_runtime"), ("ownerSession", "session_id"))):
@@ -231,6 +292,7 @@ def execute(argv):
         request = {**request, "ownerRuntime": payload["han_runtime"], "ownerSession": payload["session_id"]}
         job = controller.dispatch(request, store=store)
         job = controller.status(job["key"], store=store)
+    _remember(path, command)
     if args.wait and job["status"] in ("reserved", "running"):
         job = controller.wait(job["key"], seconds=args.wait, store=store)
     if job.get("reviewRecord", {}).get("status") == "interrupted":

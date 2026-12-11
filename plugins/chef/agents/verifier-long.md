@@ -4,6 +4,7 @@ name: verifier-long
 description: Run the fixed verification plan; return results, logs and gaps without implementing or declaring completion. For 5–60 minute idle/resume gaps.
 model: claude-sonnet-5-5[1m]
 effort: low
+tools: Read, Grep, Glob, Bash, PowerShell
 maxTurns: 60
 autoCompactWindow: 150000
 experimental:

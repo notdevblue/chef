@@ -14,6 +14,7 @@ from chef.infrastructure import configuration
 from chef.health import service as health
 from chef.mission import state
 from chef.verification.contracts import VerificationError
+from chef.roles import tool_policy
 from chef.workers import backends, context, controller, identity, read_operations, role_settings, routing, verification
 from chef.workers.store import Store
 from tests.support import open_mission
@@ -48,7 +49,7 @@ def verification_job(tmp_path, monkeypatch):
     return data, root, folder, directory, adapter
 
 
-def test_all_model_candidates_advertise_registered_verification_not_shell(tmp_path, monkeypatch):
+def test_bound_verifier_keeps_shell_and_advertises_registered_verification(tmp_path, monkeypatch):
     monkeypatch.setattr(backends, "auth", lambda *a, **k: "fixture")
     monkeypatch.setattr(backends, "role_config", lambda *a, **k: {"model": "fixture", "effort": "", "sources": {}})
     monkeypatch.setattr(backends, "role_policy", lambda *a, **k: "fixture")
@@ -57,12 +58,12 @@ def test_all_model_candidates_advertise_registered_verification_not_shell(tmp_pa
     for row in rows:
         assert row["available"] is True
         assert backends.REGISTERED_VERIFICATION in row["capabilities"]
-        assert not {"Bash", "PowerShell"}.intersection(row["tools"])
+        assert tool_policy.covers(row["tools"], ["Bash"])
     ordinary = backends.candidates({}, str(tmp_path), "dev-small", bound_verification=True)
     assert all(backends.REGISTERED_VERIFICATION not in row["capabilities"] for row in ordinary)
 
 
-def test_admission_can_route_bound_verifier_to_grok_but_not_as_shell(verification_job, monkeypatch):
+def test_admission_routes_bound_verifier_shell_and_refuses_write(verification_job, monkeypatch):
     data, root, folder, _, _ = verification_job
     (folder.parent / "ACTIVE").write_text('{"id":"m1","session":"s1","runtime":"claude"}', encoding="utf-8")
     monkeypatch.setattr(health, "run", lambda *a, **k: {"status": "healthy"})
@@ -76,9 +77,12 @@ def test_admission_can_route_bound_verifier_to_grok_but_not_as_shell(verificatio
     candidates = controller.available_candidates(adapter, request, owner)
     assert routing.select(candidates, role="verifier", required_tools=request["requiredTools"])["runtime"] == "grok"
     explicit, adapter, owner = controller.prepare({**value, "requiredTools": ["Bash"]})
+    assert routing.select(controller.available_candidates(adapter, explicit, owner), role="verifier",
+                          required_tools=explicit["requiredTools"])["runtime"] == "grok"
+    blocked, adapter, owner = controller.prepare({**value, "requiredTools": ["Write"]})
     with pytest.raises(ValueError, match="no available worker"):
-        routing.select(controller.available_candidates(adapter, explicit, owner), role="verifier",
-                       required_tools=explicit["requiredTools"])
+        routing.select(controller.available_candidates(adapter, blocked, owner), role="verifier",
+                       required_tools=blocked["requiredTools"])
 
 
 def private_policy(data, root, *, allow):
@@ -128,7 +132,7 @@ def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend,
     data["owner"]["adapterDigest"] = controller.digest(configuration.read_adapter(location.adapter_path, owner_runtime))
     reserve_attempt(data, root)
     private_policy(data, root, allow=True)
-    evidence = backends.run_registered_verification(data, duration=35, directory=directory)
+    evidence = backends.run_registered_verification(data, directory=directory)
     assert evidence["status"] == "pass"
     assert evidence["executionCounts"] == {"executed": 1, "reused": 0}
     assert Path(evidence["receipt"]).is_file() and (root / "runs").read_text() == "x"
@@ -140,7 +144,7 @@ def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend,
     argv = observed["tool_input"]["argv"]
     assert argv[argv.index("--runtime") + 1] == owner_runtime
     with pytest.raises(ValueError, match="already has an interpreter result"):
-        backends.run_registered_verification(data, duration=35, directory=directory)
+        backends.run_registered_verification(data, directory=directory)
     assert (root / "runs").read_text() == "x"
 
 
@@ -148,7 +152,7 @@ def test_guard_denial_does_not_start_registered_command(verification_job):
     data, root, _, directory, _ = verification_job
     private_policy(data, root, allow=False)
     with pytest.raises(ValueError, match="project scope denied"):
-        backends.run_registered_verification(data, duration=35, directory=directory)
+        backends.run_registered_verification(data, directory=directory)
     assert not (root / "runs").exists()
     assert not verification.supervisor_result_path(data).exists()
 
@@ -156,7 +160,7 @@ def test_guard_denial_does_not_start_registered_command(verification_job):
 def test_failed_verification_is_not_a_pass_and_tampered_receipt_is_rejected(verification_job):
     data, root, _, directory, _ = verification_job
     (root / "check.py").write_text("raise SystemExit(7)\n", encoding="utf-8")
-    evidence = backends.run_registered_verification(data, duration=35, directory=directory)
+    evidence = backends.run_registered_verification(data, directory=directory)
     assert evidence["status"] == "fail"
     assert evidence["executionCounts"] == {"executed": 1, "reused": 0}
     with pytest.raises(VerificationError, match="conflicting owner, unit or outcome"):
@@ -192,7 +196,7 @@ def test_attempt_uses_verified_outcome_even_when_model_summary_says_pass(verific
                                "cwd": str(root)}, "grok")
         assert live["verificationStatus"] == "finished"
         assert "Do not execute it again" in path.with_name("prompt.txt").read_text(encoding="utf-8")
-        assert context.denial({"han_worker": live, "tool_name": "Bash"})
+        assert context.denial({"han_worker": live, "tool_name": "Bash", "tool_input": {}}) == ""
         return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"type": "result", "result": "pass"}))
 
     monkeypatch.setattr(backends.process, "run", process_run)
@@ -208,7 +212,7 @@ def test_child_rejects_a_revoked_reservation_even_without_project_policy(verific
     reserve_attempt(data, root)
     Path(data["cancelPath"]).write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="did not produce authentic evidence"):
-        backends.run_registered_verification(data, duration=35, directory=directory)
+        backends.run_registered_verification(data, directory=directory)
     assert "revoked" in (directory / "verification.stderr.log").read_text(encoding="utf-8")
     assert not (root / "runs").exists()
 

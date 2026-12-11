@@ -2,6 +2,8 @@
 
 Verify actual role names and source paths under `grok/agents/` in `grok inspect --json`: `chef:researcher`, `chef:dev-small`, `chef:dev-medium`, `chef:verifier`, `chef:code-reviewer`, and `chef:reviewer-small`. Use merged `roles` and `runtimes.grok.roles`. Audit defaults to review. Map known `chef_*`, `chef_developer_*`, `code-reviewer`, and `chef:reviewer` aliases to shipped names. Do not replace missing explicit roles with generic ones.
 
+Call `spawn_subagent` when `workers.roles.<role>.grok.enabled` is not false and model/effort match the role file. `rolePolicy.noDelegation: true` adds a no-delegation brief and does not turn `spawn_subagent` off.
+
 The root alone spawns. If a child needs to split work, it returns proposed ownership, contracts and verification to the root. No deeper dispatch even if a profile would allow it. Use the exposed tool schema:
 
 - `spawn_subagent`: pass `subagent_type`, `description`, complete `prompt`, and actual `cwd`; background is optional. Do not invent a worktree.
@@ -13,4 +15,4 @@ The root alone spawns. If a child needs to split work, it returns proposed owner
 
 Use the Chef [verification and findings workflow](../../../../skills/mission/references/verification-workflow.md), including review limits and conditions for closed-low. Default to a fresh `chef:code-reviewer` for deep review and fresh `chef:reviewer-small` for narrow review. Provide the same pinned source, scope, evidence and comparison to each role. Keep suggestions separate; do not run the generic implement skill's nit-fix loop.
 
-See [global model settings](../../../../skills/mission/references/cross-runtime-workers.md#role-models). Shipped native roles inherit the Grok model. Confirm actual `current_model_id` and `reasoning_effort` in the child `summary.json`; report unsupported effort or missing evidence. Use managed dispatch if native settings differ rather than spawning both. Read-only role prompts do not create a sandbox.
+See [global model settings](../../../../skills/mission/references/cross-runtime-workers.md#role-models). Shipped native roles inherit the Grok model. Confirm actual `current_model_id` and `reasoning_effort` in the child `summary.json`; report unsupported effort or missing evidence. If observed model or effort differs from the role file, use dispatch instead of another spawn. Read-only role prompts do not create a sandbox.

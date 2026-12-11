@@ -11,10 +11,10 @@ from chef.infrastructure.fingerprints import execution_digest as implementation_
 from chef.infrastructure.locking import process_alive
 from chef.infrastructure.paths import inside_real_root, is_link, same_literal_path, same_path
 from chef.locations import PLUGIN_ROOT
+from chef.roles import tool_policy
 
 ENV = "CHEF_WORKER_CONTEXT"
-READ_ONLY = ("researcher", "code-reviewer", "reviewer-small")
-SHELL_TOOLS = ("Bash", "PowerShell")
+SHELL_TOOLS = tool_policy.SHELL_NAMES
 PROJECT_LIFECYCLE_TIMEOUT = 330
 CONTROL_ENTRYPOINTS = tuple(PLUGIN_ROOT / name for name in (
     "chef_cli.py", "mission_control.py", "worker.py", "hooks/mission_entry.py",
@@ -169,9 +169,9 @@ def chef_controls(payload, data):
 
 
 def ambient_shell(payload, data):
-    """An ordinary role's shell is authorized by its host, not the project callback."""
-    return (payload.get("tool_name") in SHELL_TOOLS and data["role"] not in READ_ONLY
-            and not data["owner"].get("supervisedVerification") and not chef_controls(payload, data))
+    """A command role's shell is authorized by its host, not the project callback."""
+    return (payload.get("tool_name") in SHELL_TOOLS and tool_policy.command_shell(data["role"])
+            and not chef_controls(payload, data))
 
 
 def denial(payload):
@@ -188,10 +188,10 @@ def denial(payload):
         return ""
     # A structured patch may use a native string payload. It is still a
     # structured edit and uses the same scoped target extraction.
-    if not isinstance(inputs, dict) and not (tool in ("apply_patch", "ApplyPatch") and isinstance(inputs, str)):
+    if not isinstance(inputs, dict) and not (tool in tool_policy.PATCH_NAMES and isinstance(inputs, str)):
         return "worker tool input must be an object"
     command = str(inputs.get("command") or "") if isinstance(inputs, dict) else ""
-    if data["owner"].get("supervisedVerification") and tool in ("Bash", "PowerShell", "ChefVerification"):
+    if data["owner"].get("supervisedVerification") and tool == "ChefVerification":
         return "registered verification runs once through the Chef supervisor"
     if tool in ("Agent", "Task", "spawn_subagent") or tool.endswith("spawn_agent"):
         return "role workers cannot delegate more work"
@@ -241,11 +241,8 @@ def denial(payload):
         read_scope = readonly_shell_denial(payload)
         if read_scope:
             return read_scope
-    allowed = {"Read", "Grep", "Glob", "WebFetch", "WebSearch"}
-    if data["role"] not in READ_ONLY or readonly(command, tool) or control_read:
-        allowed.update(("Bash", "PowerShell"))
-    if data["role"] in ("dev-small", "dev-medium"):
-        allowed.update(("Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "ApplyPatch"))
+    allowed = tool_policy.hook_names(
+        data["role"], shell=tool_policy.command_shell(data["role"]) or readonly(command, tool) or control_read)
     if tool not in allowed:
         return "tool is outside the assigned worker role; the requested operation is not an available read capability"
     if tool in SHELL_TOOLS:

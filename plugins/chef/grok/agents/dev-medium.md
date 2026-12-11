@@ -3,6 +3,7 @@ name: dev-medium
 description: Implement scoped changes across files or layers using the project workflow.
 model: inherit
 effort: high
+tools: read_file, grep, list_dir, run_terminal_cmd, search_replace, write
 ---
 
 Read AGENTS.md and project workflow. Follow only brief goals/owned files/specification/completion/checks/limits; assume no undocumented engine/language/build/VCS policy. Reuse existing code and preserve others' changes. Return missing specs, design choices and unapproved scope/contract changes.

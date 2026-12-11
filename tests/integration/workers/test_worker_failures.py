@@ -95,7 +95,7 @@ def test_worker_admission_failure_1(tmp_path, capsys):
                         choose(monkeypatch, "grok")
                         first = project.request()
                         controller.dispatch(first, store=project.store, launch=lambda *args: None)
-                        for difference in ({"timeout": 40}, {"attempt": 2}, {"hostTools": ["Read"]}):
+                        for difference in ({"attempt": 2}, {"hostTools": ["Read"]}):
                             with pytest.raises(ValueError, match="scope conflicts"):
                                 controller.dispatch({**first, "requestId": "operation-2", **difference}, store=project.store, launch=lambda *args: None)
                         other = controller.dispatch({
