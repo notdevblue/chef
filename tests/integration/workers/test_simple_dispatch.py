@@ -106,7 +106,7 @@ def test_owner_and_unit_changes_are_checked_again_before_execution(project):
     assert "brief changed" in mission.decide(payload).deny
 
 
-def test_explicit_retry_and_status_use_the_saved_unit_handle(project):
+def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatch):
     root, launches = project
     base = ["R1", "--role", "researcher"]
     assert not mission.decide(host(root, base)).deny
@@ -117,10 +117,34 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project):
     retry = [*base, "--retry"]
     assert not mission.decide(host(root, retry, tool_use_id="retry-1")).deny
     second = dispatch.execute(retry)
-    assert second["key"] != first["key"] and len(launches) == 2
+    assert second["key"] != first["key"] and "previous" not in second["request"] and len(launches) == 2
     assert not mission.decide(host(root, retry, tool_use_id="retry-1")).deny
     assert dispatch.execute(retry)["key"] == second["key"]
     assert len(launches) == 2
+    original = controller.dispatch
+
+    def blocked(value, **kwargs):
+        raise ValueError("admission stopped")
+
+    monkeypatch.setattr(controller, "dispatch", blocked)
+    failed = [*base, "--retry"]
+    assert not mission.decide(host(root, failed, tool_use_id="retry-fail")).deny
+    with pytest.raises(ValueError):
+        dispatch.execute(failed)
+    monkeypatch.setattr(controller, "dispatch", original)
+    path = dispatch.receipt_path(root, dispatch.arguments(base))
+    saved = json.loads(path.read_text())
+    assert saved["request"]["requestId"] == second["request"]["requestId"]
+    assert saved["pending"]["requestId"] != second["request"]["requestId"]
+    assert not mission.decide(host(root, query, tool_use_id="status-after")).deny
+    assert dispatch.execute(query)["key"] == second["key"]
+    poisoned = {**saved["request"], "requestId": "not-admitted", "previous": second["key"]}
+    path.write_text(json.dumps({**saved, "request": poisoned, "pending": None, "consumed": True}))
+    recovered = [*base, "--retry"]
+    assert not mission.decide(host(root, recovered, tool_use_id="retry-poison")).deny
+    third = dispatch.execute(recovered)
+    assert third["key"] not in (first["key"], second["key"]) and "previous" not in third["request"]
+    assert len(launches) == 3
 
 
 def test_plain_native_roles_need_no_worker_registration(project):
@@ -139,6 +163,13 @@ def test_new_owner_collects_existing_work_without_copying_ids(project):
     argv = ["R1", "--role", "researcher"]
     assert not mission.decide(host(root, argv)).deny
     first = dispatch.execute(argv)
+    store = Store()
+    with store._lock():
+        registry = store._read()
+        job = registry["jobs"][first["key"]]
+        job.pop("resultRef", None)
+        job["result"] = {"ok": True, "result": "three apples", "session_id": "11111111-1111-4111-8111-111111111111"}
+        store._write(registry)
     (root / "state/ACTIVE").write_text('{"id":"sample","session":"new-owner","runtime":"claude"}')
     payload = {**host(root, argv, "claude"), "session_id": "new-owner"}
     (root / "state/ACTIVE").write_text('{"id":"sample","session":"new-owner","runtime":"claude"}')
@@ -146,6 +177,13 @@ def test_new_owner_collects_existing_work_without_copying_ids(project):
     collected = dispatch.execute(argv)
     assert collected["key"] == first["key"] and len(launches) == 1
     assert collected["request"]["ownerSession"] == "new-owner"
+    retry = [*argv, "--retry"]
+    payload = {**host(root, retry, "claude"), "session_id": "new-owner", "tool_use_id": "retry-owner"}
+    (root / "state/ACTIVE").write_text('{"id":"sample","session":"new-owner","runtime":"claude"}')
+    assert not mission.decide(payload).deny
+    second = dispatch.execute(retry)
+    assert second["key"] != first["key"] and second["request"]["previous"] == first["key"]
+    assert second["request"]["ownerSession"] == "new-owner" and len(launches) == 2
 
 
 def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatch):

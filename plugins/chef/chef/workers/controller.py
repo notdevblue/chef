@@ -192,8 +192,7 @@ def ownership(request, *, brief=False):
     if request.get("unitContract") and request["unitContract"] != binding:
         raise ValueError("worker unit brief changed")
     owner = {"runtime": runtime, "session": active.session, "mission": active.id,
-             "state": state, "unitContract": binding,
-             "timeboxSeconds": int(row["timebox"]) * 60 if str(row.get("timebox", "")).isdecimal() else 0}
+             "state": state, "unitContract": binding}
     if adapter.get("taskContracts"):
         from chef.mission import unit_scope
 
@@ -207,6 +206,8 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     if not isinstance(value, dict):
         raise ValueError("worker request must be an object")
     request = dict(value)
+    # Older requests stored a work deadline. It is not enforced.
+    request.pop("timeout", None)
     for flag in ("managedExecution", "recordReview", "closeLow"):
         if type(request.get(flag, False)) is not bool:
             raise ValueError(f"{flag} must be a boolean")
@@ -222,10 +223,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     prompt = request.get("prompt", "" if reuse else None)
     if not isinstance(prompt, str) or (not reuse and not prompt.strip()) or "\x00" in prompt:
         raise ValueError("prompt must be nonempty text unless using the stored brief")
-    timeout = request.get("timeout", 600)
-    if type(timeout) is not int or not 10 <= timeout <= 86400:
-        raise ValueError("timeout must be 10..86400 seconds")
-    request["timeout"] = timeout
     if "independent" in request and type(request["independent"]) is not bool:
         raise ValueError("independent must be a boolean")
     if request.get("previous") is not None:
@@ -251,14 +248,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")
-    maximum = settings.get("maxTimeoutSeconds", 7200)
-    if "timeout" not in value and type(maximum) is int:
-        timeout = min(timeout, maximum, owner.get("timeboxSeconds") or maximum)
-        request["timeout"] = timeout
-    if type(maximum) is not int or not 10 <= maximum <= 86400 or timeout > maximum:
-        raise ValueError("worker timeout exceeds workers.maxTimeoutSeconds")
-    if owner.get("timeboxSeconds", 0) > 0 and timeout > owner["timeboxSeconds"]:
-        raise ValueError("worker timeout exceeds the approved unit timebox")
     role_key = requested_role if requested_role in ("audit", "research", "implement", "implementSmall", "verify", "review", "reviewSmall") else ROLE_KEYS[request["role"]]
     roles = contracts.task_roles(adapter, request)
     default_role = roles.get(role_key, roles.get("review") if role_key == "audit" else None) or "chef:" + request["role"]
@@ -505,9 +494,9 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     previous_key = request.get("previous")
     if previous_key and not request.get("independent", False):
         prior = require_record(store, previous_key)
-        for name in ("project", "mission", "unit", "role", "ownerRuntime", "ownerSession"):
+        for name in ("project", "mission", "unit", "role"):
             if prior["request"].get(name) != request[name]:
-                raise ValueError("previous worker does not belong to this owner, unit and role")
+                raise ValueError("previous worker does not belong to this unit and role")
         runtime = prior["route"]["runtime"]
         candidate = next((item for item in candidates if candidate_key(item) == candidate_key(prior["route"])
                           and item.get("available") and item.get("accountKey") == prior["route"].get("accountKey")), None)
@@ -645,10 +634,9 @@ def supervise(key, token, *, store=None):
             if (candidate_key(previous["route"]) == candidate_key(record["route"])
                     and previous["route"].get("accountKey") == record["route"].get("accountKey")):
                 owner["resumeSession"] = request["resumeSession"]
-        deadline = time.monotonic() + request["timeout"]
 
         def cancelled():
-            if (directory / "cancel.json").exists() or time.monotonic() >= deadline:
+            if (directory / "cancel.json").exists():
                 return True
             try:
                 ownership(request)
@@ -675,7 +663,7 @@ def supervise(key, token, *, store=None):
                                       cwd=request["project"], owner=owner,
                                       settings={**worker_settings(adapter, request),
                                                 **({"activeProfile": record["route"]["binding"]} if record["route"].get("binding") else {})},
-                                      timeout=max(1, int(deadline - time.monotonic())), context_dir=run_directory,
+                                      context_dir=run_directory,
                                       cancelled=cancelled, on_start=started)
                 atomic_write_json(execution, {"schema": 1, "status": "drained"}, durable=True)
                 if result.get("errorCode") == "rate_limited":

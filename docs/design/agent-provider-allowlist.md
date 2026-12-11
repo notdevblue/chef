@@ -1,6 +1,6 @@
 # 역할 런타임의 enabled와 priority
 
-상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.29이고 `configVersion`은 2다.
+상태: 이 문서대로 구현되어 있다. 플러그인 버전은 0.14.31이고 `configVersion`은 2다.
 
 이전 초안의 `workers.roleRouting.<역할>.allowedRuntimes`는 넣지 않는다. 켜기/끄기와 순위는 역할 모델 표 안의 런타임 행에 둔다. 표의 위치는 `plugins/chef/templates/user-config.json`과 같은 `workers.roles.<역할>.<런타임>`이다.
 
