@@ -5,11 +5,12 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from chef.locations import PLUGIN_ROOT
+from chef.roles.tool_policy import NAMES, SHELL_NAMES, STRUCTURED_EDITS
 
-GUARDED_TOOLS = ("Bash", "PowerShell")
+GUARDED_TOOLS = SHELL_NAMES
 
 
-WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+WRITE_TOOLS = (*NAMES["claude"]["write"], *STRUCTURED_EDITS)
 
 
 SUPPORTED_SCHEMA = 1

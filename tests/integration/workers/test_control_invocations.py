@@ -57,8 +57,8 @@ def test_codex_sandbox_options_preserve_role_policy_and_verifier_cache_scope(wor
         assert argv[argv.index("--sandbox") + 1] == "read-only"
     supervised = {**worker, "owner": {**worker["owner"], "supervisedVerification": True}}
     argv = backends.command(*args, worker_data=supervised)
-    assert "--add-dir" not in argv
-    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert [argv[index + 1] for index, value in enumerate(argv) if value == "--add-dir"] == [str(expected)]
+    assert argv[argv.index("--sandbox") + 1] == "workspace-write"
     with pytest.raises(ValueError, match="sandbox project differs"):
         verification.writable_directories(worker, str(other))
     with pytest.raises(ValueError, match="sandbox project differs"):

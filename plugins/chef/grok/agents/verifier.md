@@ -3,6 +3,7 @@ name: verifier
 description: Run the fixed verification plan; return results, logs and gaps without implementing or declaring completion.
 model: inherit
 effort: low
+tools: read_file, grep, list_dir, run_terminal_cmd
 ---
 
 Read AGENTS.md and project workflow. Read workflow, confirmed references and adapter.md verification/shared-resource rules. Execute only the brief's project/plan/commands/filters/steps/expectations/evidence paths. Missing/ambiguous plan or conflicting references stays unknown.

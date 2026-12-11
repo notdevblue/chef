@@ -20,13 +20,10 @@ from chef.infrastructure.paths import inside_real_root, same_path
 from chef.infrastructure.process import child_env
 from chef.infrastructure.python import python_environment
 from chef.locations import PLUGIN_ROOT
+from chef.roles import tool_policy
 from chef.runtimes.hermes.home import active_home, process_home
 
-READ_ONLY = ("researcher", "code-reviewer", "reviewer-small")
-ROLES = (*READ_ONLY, "dev-small", "dev-medium", "verifier")
-READ_TOOLS = ("Read", "Grep", "Glob", "WebFetch", "WebSearch")
-WRITE_TOOLS = ("Read", "Grep", "Glob", "Bash", "Write", "Edit")
-VERIFY_TOOLS = ("Read", "Grep", "Glob", "Bash")
+ROLES = tool_policy.ROLES
 PROBE = "echo han-mission open chef-worker-probe"
 WORKER_ENV = "CHEF_HERMES_WORKER"
 AUTH_KEYS = ("apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh",
@@ -124,7 +121,7 @@ def executable(cwd=None, settings_path=None):
     authentication = auth_settings(settings_path)
     with tempfile.TemporaryDirectory(prefix="chef-claude-auth-") as directory:
         effective = Path(directory) / "settings.json"
-        write_settings(effective, READ_TOOLS, authentication)
+        write_settings(effective, tool_policy.tools("claude", "researcher"), authentication)
         return checked_executable(cwd, effective, environment(cwd), explicit=settings_path is not None)
 
 
@@ -191,7 +188,7 @@ def role_config(role, settings=None):
 
 
 def tools_for(role):
-    return READ_TOOLS if role in READ_ONLY else VERIFY_TOOLS if role == "verifier" else WRITE_TOOLS
+    return tool_policy.tools("claude", role)
 
 
 def validate_payload(payload):

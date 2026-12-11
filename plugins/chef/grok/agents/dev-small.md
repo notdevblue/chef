@@ -3,6 +3,7 @@ name: dev-small
 description: Write approved documents and implement small, fully specified changes; return design or cross-layer work.
 model: inherit
 effort: medium
+tools: read_file, grep, list_dir, run_terminal_cmd, search_replace, write
 ---
 
 Read AGENTS.md and project workflow. Follow only brief goals/owned files/specification/completion/checks/limits; assume no undocumented engine/language/build/VCS policy. Reuse existing code and preserve others' changes. Return missing specs, design choices and unapproved scope/contract changes.

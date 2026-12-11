@@ -1,6 +1,7 @@
 import os
 
 from chef.locations import PLUGIN_ROOT
+from chef.roles import tool_policy
 
 
 def runtime_of(payload, runtime=""):
@@ -45,20 +46,7 @@ def normalize_payload(payload, runtime=""):
     tool_input = dict(tool_input)
     tool = result.get("tool_name")
     if runtime == "grok":
-        tool = {
-            "read_file": "Read",
-            "list_dir": "Glob",
-            "grep": "Grep",
-            "glob": "Glob",
-            "web_search": "WebSearch",
-            "run_terminal_command": "Bash",
-            "Shell": "Bash",
-            "search_replace": "Edit",
-            "hashline_edit": "Edit",
-            "StrReplace": "Edit",
-            "write": "Write",
-            "EditNotebook": "NotebookEdit",
-        }.get(tool, tool)
+        tool = tool_policy.ALIASES.get(tool, tool)
         if "file_path" not in tool_input:
             path = tool_input.get("path") or tool_input.get("target_notebook")
             if path:

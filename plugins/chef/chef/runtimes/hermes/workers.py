@@ -18,11 +18,11 @@ from chef.infrastructure.paths import inside_real_root, same_path
 from chef.infrastructure.process import child_env
 from chef.infrastructure.python import python_environment
 from chef.locations import PLUGIN_ROOT
+from chef.roles import tool_policy
 from chef.runtimes.hermes.home import active_home, process_home
 
 WORKER_ENV = "CHEF_HERMES_WORKER"
-ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "reviewer-small")
-READ_ONLY = ("researcher", "code-reviewer", "reviewer-small")
+ROLES = tool_policy.ROLES
 # Session-flag hooks would need persisted hook trust that headless workers never get, so project
 # checks use workers.guardCommand inside Chef's trusted worker hook instead of `-c hooks...`.
 PINNED_SETTINGS = ("model_provider", "model_providers", "forced_login_method", "developer_instructions", "model",
@@ -331,7 +331,7 @@ def command_for(executable, role, cwd, extra=()):
     # The shared daemon has its own environment and lifecycle. A standalone
     # process must inherit this worker's hook context and process group.
     command = [executable, "--no-daemon", "exec", "--json", "--color", "never", "--enable", "hooks", "--disable", "multi_agent",
-               "--sandbox", "read-only" if role in READ_ONLY else "workspace-write",
+               "--sandbox", tool_policy.codex_sandbox(role, inherit_dev=False),
                "--skip-git-repo-check", "-C", cwd,
                "-c", 'model_provider="openai"', "-c", 'forced_login_method="chatgpt"',
                "-c", "developer_instructions=" + json.dumps(instructions, ensure_ascii=False)]

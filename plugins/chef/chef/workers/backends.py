@@ -21,7 +21,7 @@ from chef.runtimes.hermes import claude
 from chef.runtimes.hermes.workers import extra_arguments
 from chef.runtimes import accounts
 from chef.workers import context, edits, observations, process, read_operations, role_settings
-from chef.roles import bindings
+from chef.roles import bindings, tool_policy
 
 RUNTIMES = ("claude", "grok", "codex")
 REGISTERED_VERIFICATION = "verify.registered"
@@ -143,7 +143,7 @@ def role_config(runtime, role, settings=None):
     config["instructions"] += ("\nYou are a leaf Chef role worker. Read AGENTS.md, CLAUDE.md and the exact "
         "references in your assigned brief. Preserve other changes. Return observed evidence and unverified "
         "scope. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
-    if role in context.READ_ONLY:
+    if tool_policy.query_only(role):
         config["instructions"] += (
             "\nRead-only execution: use the host's Read/Grep/Glob tools when available. "
             "For shell reads use literal rg, cat, Get-Content, Get-ChildItem, Select-String or git queries. "
@@ -238,34 +238,20 @@ def auth(runtime, cwd, settings=None):
     return path
 
 
-def tools_for(role):
-    role = role_name(role)
-    tools = ["Read", "Grep", "Glob"]
-    tools.extend(("Bash", "PowerShell"))
-    if role in ("dev-small", "dev-medium"):
-        tools.extend(("Write", "Edit", "apply_patch"))
-    return tools
-
-
-def grok_tools(role, *, supervised=False):
-    tools = ["Read", "Grep", "Glob"]
-    if not supervised and role not in context.READ_ONLY:
-        tools.append("Bash")
-    return tools
-
-
 def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtimes=RUNTIMES,
                bound_verification=False):
     settings = bindings.settings(adapter, cwd, runtimes=allowed_runtimes)
     result = []
+    actual = role_name(role)
     definitions = settings.get("resolvedProfiles")
     entries = [(None, {"runtime": runtime}) for runtime in RUNTIMES] if definitions is None else list(definitions.items())
     for name, profile in entries:
         runtime = profile["runtime"]
         if runtime not in allowed_runtimes:
             continue
-        item = {"runtime": runtime, "available": False, "roles": [role, role_name(role), "chef:" + role_name(role)],
-                "tools": tools_for(role), "capabilities": tools_for(role), "model": "", "effort": ""}
+        names = list(tool_policy.advertised(runtime, actual))
+        item = {"runtime": runtime, "available": False, "roles": [role, actual, "chef:" + actual],
+                "tools": names, "capabilities": list(names), "model": "", "effort": ""}
         active = {**profile} if name is not None else None
         selected_settings = {**settings, "activeProfile": active} if active is not None else settings
         use_native = runtime == native and (active is None or accounts.native(active))
@@ -288,17 +274,7 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
                     auth(runtime, cwd, selected_settings)
             else:
                 auth(runtime, cwd, selected_settings)
-                if runtime == "claude":
-                    item["tools"] = [tool for tool in item["tools"] if tool not in ("PowerShell", "apply_patch")]
-                    item["capabilities"] = list(item["tools"])
-                elif runtime == "grok":
-                    item["tools"] = grok_tools(role_name(role), supervised=bound_verification and role_name(role) == "verifier")
-                    if role_name(role) in ("dev-small", "dev-medium"):
-                        # Structured edit proposals are applied by the supervisor.
-                        item["tools"].extend(("Write", "Edit", "Delete"))
-                    item["capabilities"] = list(item["tools"])
-                if bound_verification and role_name(role) == "verifier":
-                    item["tools"] = [tool for tool in item["tools"] if tool not in ("Bash", "PowerShell")]
+                if bound_verification and actual == "verifier":
                     item["capabilities"] = [*item["tools"], REGISTERED_VERIFICATION]
             item.update(available=True, model=config["model"], effort=config["effort"])
             item["capabilities"].extend(read_operations.capabilities(
@@ -520,11 +496,8 @@ def append_edit_schema(prompt):
 
 
 def command(runtime, executable, role, config, cwd, directory, settings, *, worker_data=None, json_schema=None):
-    supervised = bool(worker_data and worker_data.get("owner", {}).get("supervisedVerification"))
     if runtime == "claude":
-        tools = [tool for tool in tools_for(role) if tool not in ("apply_patch", "PowerShell")]
-        if supervised:
-            tools = [tool for tool in tools if tool != "Bash"]
+        tools = list(tool_policy.tools("claude", role))
         effective = directory / "settings.json"
         owned_tools = claude_worker_settings(effective, tools, cwd, settings)
         argv = claude.command_for(executable, role, config, settings_path=effective, tools=tools)
@@ -538,11 +511,10 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
                 "-c", 'forced_login_method="chatgpt"', "-c", "developer_instructions=" + json.dumps(config["instructions"])]
         # Guarded implementation workers inherit the selected Codex policy.
         # Forcing a Linux PID namespace hides the supervisor from scoped queries.
-        if supervised or role in context.READ_ONLY:
-            argv.extend(("--sandbox", "read-only"))
-        elif role not in ("dev-small", "dev-medium"):
-            argv.extend(("--sandbox", "workspace-write"))
-        if not supervised and role == "verifier" and worker_data and worker_data.get("owner", {}).get("verification"):
+        sandbox = tool_policy.codex_sandbox(role)
+        if sandbox:
+            argv.extend(("--sandbox", sandbox))
+        if role == "verifier" and worker_data and worker_data.get("owner", {}).get("verification"):
             from chef.workers.verification import writable_directories
 
             for path in writable_directories(worker_data, cwd):
@@ -558,19 +530,16 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
             argv += ["resume", config["session"]]
         return argv + ["-"]
     prompt = directory / "prompt.txt"
-    tools = grok_tools(role, supervised=supervised)
+    tools = list(tool_policy.tools("grok", role))
     argv = [executable, "--cwd", cwd, "--prompt-file", str(prompt), "--rules", config["instructions"],
             "--output-format", "streaming-json", "--no-subagents", "--no-memory",
             "--permission-mode", "bypassPermissions",
             "--tools", ",".join(tools),
             "--resume" if config.get("resume") else "--session-id", config["session"]]
     if os.name != "nt":
-        argv.extend(("--sandbox", "read-only" if supervised or role in context.READ_ONLY else "workspace"))
+        argv.extend(("--sandbox", tool_policy.grok_sandbox(role)))
     argv.extend(("--deny", "MCPTool(*)"))
-    denied = ["PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "spawn_subagent"]
-    if "Bash" not in tools:
-        denied.append("Bash")
-    argv.extend(("--disallowed-tools", ",".join(denied)))
+    argv.extend(("--disallowed-tools", ",".join(tool_policy.grok_denied(role))))
     if role in ("dev-small", "dev-medium") and json_schema is not False:
         argv.extend(("--json-schema", json.dumps(edits.SCHEMA if json_schema is None else json_schema)))
     if config["model"] not in ("", "inherit"):

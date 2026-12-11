@@ -3,6 +3,7 @@ name: verifier
 description: Run the fixed verification plan; return results, logs and gaps without implementing or declaring completion.
 model: claude-sonnet-5-5[1m]
 effort: low
+tools: Read, Grep, Glob, Bash, PowerShell
 maxTurns: 60
 autoCompactWindow: 150000
 ---

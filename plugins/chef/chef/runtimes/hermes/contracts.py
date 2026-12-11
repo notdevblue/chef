@@ -97,12 +97,12 @@ def task_assignment(adapter, arguments, cwd, folder):
 
 def native_requirements(request):
     """Advertise only native tools and operations this host actually exposes."""
-    role = request["role"]
-    tools = {"Read"}
-    if role in ("dev-small", "dev-medium"):
-        tools.update(("Write", "Edit", "Bash"))
-    elif role == "verifier":
-        tools.add("Bash")
+    from chef.roles import tool_policy
+
+    role = str(request["role"]).removeprefix("chef:")
+    # chef_worker_read covers Read. Grep, Glob, and web tools are not this host.
+    # Shell and write follow the role table.
+    tools = set(tool_policy.tools("claude", role)) & {"Read", "Write", "Edit", "Bash"}
     missing = sorted(set(request.get("requiredTools", [])) - tools)
     if missing:
         raise ValueError("Hermes native worker does not support required tools: " + ", ".join(missing))

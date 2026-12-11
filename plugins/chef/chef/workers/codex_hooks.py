@@ -8,10 +8,11 @@ import re
 from chef.infrastructure.fingerprints import execution_digest
 from chef.infrastructure.paths import same_path
 from chef.locations import PLUGIN_ROOT
+from chef.roles.tool_policy import NAMES, WRITE_FAMILY
 from chef.workers import process
 
 
-WRITES = frozenset(("Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "ApplyPatch"))
+WRITES = frozenset((*NAMES["claude"]["write"], *WRITE_FAMILY))
 
 
 def messages(raw):

@@ -151,7 +151,7 @@ def test_scoped_query_3(tmp_path, capsys):
                         candidate, = rows
                         assert candidate["available"]
                         assert "read.file" in candidate["capabilities"]
-                        assert ("query:catalog" in candidate["capabilities"]) is (runtime != "grok")
+                        assert "query:catalog" in candidate["capabilities"]
                     if case_id == 'test_native_candidate_does_not_advertise_external_context_query':
                         _, settings = provider_settings(tmp_path)
                         monkeypatch.setattr(backends, "auth", lambda *_: None)
@@ -164,7 +164,6 @@ def test_scoped_query_3(tmp_path, capsys):
 def test_scoped_query_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
-        ('test_grok_read_roles_cannot_obtain_unadvertised_shell_access', [{'role': role} for role in ['researcher', 'code-reviewer', 'reviewer-small']]),
         ('test_exact_query_invocation_is_authorized', [{'tool': tool} for tool in ['Bash', 'PowerShell']]),
         ('test_query_does_not_accept_other_python_invocation_modes', [{'flags': flags} for flags in ['-I', '-B -B', '-cprint(1)', '-mexample', '-E']]),
         ('test_query_requires_a_new_frozen_entrypoint_binding', [{}]),
@@ -179,12 +178,6 @@ def test_scoped_query_4(tmp_path, capsys):
                     tmp_path.mkdir(parents=True)
                     capsys.readouterr()
                     worker = make_worker(tmp_path)
-                    if case_id == 'test_grok_read_roles_cannot_obtain_unadvertised_shell_access':
-                        role = values['role']
-                        config = {**backends.role_config("grok", role), "session": "00000000-0000-0000-0000-000000000001"}
-                        argv = backends.command("grok", "/fictional/grok", role, config, worker["cwd"], tmp_path, {})
-                        assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
-                        assert "Bash" in argv[argv.index("--disallowed-tools") + 1].split(",")
                     if case_id == 'test_exact_query_invocation_is_authorized':
                         tool = values['tool']
                         python = worker["readOperations"]["entrypoint"]["python"]

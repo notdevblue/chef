@@ -10,6 +10,7 @@ import pytest
 
 from chef.guards import mission
 from chef.locations import PLUGIN_ROOT
+from chef.roles import tool_policy
 from chef.workers import backends, context, identity
 
 
@@ -31,25 +32,32 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
     shell_queries = backends.read_operations.instructions()
     for role in ("dev-small", "dev-medium"):
         argv = backends.command("grok", "grok", role, *tail)
-        assert argv[argv.index("--tools") + 1].split(",") == ["Read", "Grep", "Glob", "Bash"]
-        assert "Bash" not in argv[argv.index("--disallowed-tools") + 1].split(",")
+        assert argv[argv.index("--tools") + 1].split(",") == list(tool_policy.tools("grok", role))
+        denied = argv[argv.index("--disallowed-tools") + 1].split(",")
+        assert "Bash" not in denied and "run_terminal_cmd" not in denied
         assert "--allow" not in argv
         assert argv[argv.index("--permission-mode") + 1] == "bypassPermissions"
         if os.name != "nt":
-            assert argv[argv.index("--sandbox") + 1] == "workspace"
+            assert argv[argv.index("--sandbox") + 1] == tool_policy.grok_sandbox(role)
         assert shell_queries in backends.role_config("grok", role)["instructions"]
     assert shell_queries in backends.role_config("claude", "dev-small")["instructions"]
     verifier = backends.command("grok", "grok", "verifier", *tail)
-    assert "Bash" in verifier[verifier.index("--tools") + 1].split(",")
+    assert verifier[verifier.index("--tools") + 1].split(",") == list(tool_policy.tools("grok", "verifier"))
     if os.name != "nt":
-        assert verifier[verifier.index("--sandbox") + 1] == "workspace"
+        assert verifier[verifier.index("--sandbox") + 1] == tool_policy.grok_sandbox("verifier")
     assert "--json-schema" in argv, "Grok still returns scoped edit proposals"
-    for role, owner in (("researcher", {}), ("verifier", {"supervisedVerification": True})):
+    for role, owner in (
+        ("researcher", {}), ("code-reviewer", {}), ("reviewer-small", {}),
+        ("verifier", {"supervisedVerification": True}),
+    ):
         read = backends.command("grok", "grok", role, *tail, worker_data={"owner": owner})
-        assert "Bash" not in read[read.index("--tools") + 1].split(",")
+        names = read[read.index("--tools") + 1].split(",")
+        assert names == list(tool_policy.tools("grok", role))
+        assert "run_terminal_cmd" in names
+        assert "Bash" not in read[read.index("--disallowed-tools") + 1].split(",")
         assert read[read.index("--permission-mode") + 1] == "bypassPermissions"
         if os.name != "nt":
-            assert read[read.index("--sandbox") + 1] == "read-only"
+            assert read[read.index("--sandbox") + 1] == tool_policy.grok_sandbox(role)
     assert "--json-schema" not in backends.command("grok", "grok", "dev-small", *tail, json_schema=False)
     home = tmp_path / "grok-home"
     home.mkdir()
