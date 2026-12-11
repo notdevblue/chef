@@ -710,7 +710,7 @@ def decide_write(payload):
     if not located:
         return outcome
     problems = []
-    adapter = load_adapter(located.adapter_path, problems, runtime=payload.get("han_runtime", "claude"))
+    adapter = load_adapter(located.adapter_path, problems, runtime=payload.get("han_runtime", "claude"), project=located.project)
     globs = coordinator_write_globs(adapter, problems)
     if globs is None:
         return outcome
@@ -895,7 +895,7 @@ def _ambient_heartbeat(payload):
             located, adapter = contexts[0]
         else:
             located = find_adapter(payload)
-            adapter = load_adapter(located.adapter_path, runtime=payload.get("han_runtime", "claude"))
+            adapter = load_adapter(located.adapter_path, runtime=payload.get("han_runtime", "claude"), project=located.project)
         heartbeat(state_dir_of(located.project, adapter), payload)
     except Exception:  # Activity reporting must never decide an ordinary shell call.
         pass
@@ -1030,7 +1030,7 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
                 outcome.messages.append(f"미션 가드 꺼짐: 어댑터 못 찾음 — {e}")
             return outcome
     problems = []
-    adapter = load_adapter(located.adapter_path, problems, runtime=payload.get("han_runtime", "claude"))
+    adapter = load_adapter(located.adapter_path, problems, runtime=payload.get("han_runtime", "claude"), project=located.project)
     state_dir = state_dir_of(located.project, adapter)
     stale_hours = stale_hours_of(adapter)
     try:
@@ -1105,7 +1105,7 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
                                 raise mission_entry.EntryError(
                                     "mission entry state directory changed before the marker"
                                 )
-                    current_adapter = load_adapter(located.adapter_path, runtime=payload.get("han_runtime", "claude"))
+                    current_adapter = load_adapter(located.adapter_path, runtime=payload.get("han_runtime", "claude"), project=located.project)
                     if current_adapter != adapter:
                         raise mission_entry.EntryError("mission policy adapter changed before the marker")
                     outcome.deny = mission_policy_denial(current_adapter, payload)

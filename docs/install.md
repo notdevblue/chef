@@ -14,6 +14,7 @@ Find the actual `<plugin-root>` using Claude's `claude plugin list --json` (`ins
 
 - Use `.claude/orchestrator/`, `.codex/orchestrator/`, `.grok/orchestrator/`, or `.hermes/orchestrator/` for local adapters. If the host will not allow writes there, save the draft in a private registry and map the project in `projects.json`.
 - For a registry, set `HAN_ADAPTERS_DIR` to its absolute path in the launch environment. Use [the example registry](../adapters/projects.example.json) and [Comet adapter](../adapters/example/adapter.md). Copy `local.example.json` to private `local.json` with actual `vars.main` and `slots.root`. See the [adapter reference](../plugins/chef/skills/mission/references/adapter-schema.md).
+- Keep one adapter for a project and its slots. Express slot differences only by `{slot}` and `{name}` substitution. Do not copy an adapter directory per slot. Launchers must not create a slot adapter directory, prepend `projects.json`, or write a per-slot overlay or `local.json`.
 - POSIX hooks look for Python 3.11+ as `python3`, then `python`. Windows uses `python`. If the agent sees a different interpreter, use its verified absolute Python path. `python3 <plugin-root>/runtime.py <host>` exposes both names to the POSIX child only.
 - Slot `terminal: auto` uses `wt` on Windows and interactive `foreground` on POSIX. Set a GUI backend (`macos-terminal`, `gnome-terminal`, `konsole`) or use `tmux` for detached operation. Hermes joins an existing task with `chef_slot`. Use `argv` for portable prepare/`beforeRun` steps or `run` for shell syntax, never both.
 

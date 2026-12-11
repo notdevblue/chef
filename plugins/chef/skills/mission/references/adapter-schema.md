@@ -19,6 +19,12 @@ Search ancestor directories from the actual cwd (Claude prefers `CLAUDE_PROJECT_
 
 A source checkout can fall back to its `adapters/`, unlike a marketplace cache. Registry `projects.json` maps `{"adapter":"example","roots":["<absolute-project>","<absolute-slots>/*"]}` entries to adapter folders. Use the same loader for slots, guards, and mission commands. Missing or unreadable effective context blocks mission transitions. [Registered entry](mission-entry.md) can prepare a missing adapter before opening.
 
+Keep one adapter directory for a project and its slots. Do not copy that directory per slot, and do not keep per-slot settings. Slot differences are path substitution only. A launcher must not create a slot adapter directory, prepend `projects.json`, or write a per-slot overlay or `local.json`.
+
+When the loaded project is a bound slot, `{name}` and `{slot}` expand in `health.providers` command and extension fields, `workers.guardCommand`, `guard.missionPolicyCommand`, `workers.roleDefinitions`, `workers.readOnlyQueries` command and extension fields, `authorityFiles` keys, and Hermes `roleContracts` paths. The character after `{slot}` selects the spelling: `/` uses forward slashes and `\` uses backslashes. A bare `{slot}` keeps its stored absolute spelling. Hash checks use the expanded path. Keep `roleContracts.path` workspace-relative, so use `{name}` there. An exact registry root outranks a glob. Among globs, more literal segments win. Equal rank is an error, not file order. The in-tree orchestrator adapter above still wins before the registry. Slot create records the one winning adapter on `.chef/binding.json`.
+
+`workers.readOnlyQueries.*.authorityFiles` values are a SHA-256, or `generated` when the slot creates the file and the bytes depend on the slot path. `generated` is not a stored digest. At worker bind, Chef hashes that file inside the slot and pins the snapshot for the run. Static files still require a SHA-256. `workers.readOnlySources` does not accept `generated`.
+
 ## Core fields
 
 | Key | Contract |

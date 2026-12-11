@@ -148,6 +148,16 @@ def test_exclusive_registry_claims_1(tmp_path, capsys):
                                      "identities": [{"kind": "projectId", "value": "fictional-group"}]}
                             slot_binding.update_registry_entry(registry, entry, expected=None)
                         assert len(json.loads((registry / "projects.json").read_text())) == 3
+                        (tmp_path / "first").mkdir()
+                        (tmp_path / "second").mkdir()
+                        ranked = json.loads((registry / "projects.json").read_text())
+                        assert slot_binding.select_entry(ranked, str(tmp_path / "first"))["adapter"] == "first"
+                        with pytest.raises(slot_binding.AdapterTie):
+                            slot_binding.select_entry(
+                                [{"adapter": "wide", "roots": [str(tmp_path / "*")]},
+                                 {"adapter": "also", "roots": [str(tmp_path / "*")]}],
+                                str(tmp_path / "first"),
+                            )
                     if case_id == 'test_idempotent_retry_also_rechecks_current_exclusive_claims':
                         registry = tmp_path / "registry"
                         first = {"adapter": "first", "roots": [str(tmp_path / "workspace")]}

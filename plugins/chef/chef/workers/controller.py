@@ -172,7 +172,7 @@ def ownership(request, *, brief=False):
     located = configuration.locate(project, runtime)
     if not paths.same_path(located.project, project):
         raise ValueError("worker project must be the registered project root")
-    adapter = configuration.read_adapter(located.adapter_path, runtime)
+    adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
     state = os.path.realpath(mission.state_dir_of(located.project, adapter))
     active = mission.read_active(state)
     if (not active.corrupt and active.id == request.get("mission")

@@ -6,10 +6,10 @@ from chef.guards import adapters as mission_guard
 from chef.infrastructure.errors import UsageError
 
 
-def read_adapter(adapter_path, runtime="claude"):
+def read_adapter(adapter_path, runtime="claude", project=None):
     problems = []
     try:
-        adapter = mission_guard.load_adapter(adapter_path, problems, runtime=runtime)
+        adapter = mission_guard.load_adapter(adapter_path, problems, runtime=runtime, project=project)
     except mission_guard.GuardOff as e:
         raise UsageError(str(e))
     if problems:

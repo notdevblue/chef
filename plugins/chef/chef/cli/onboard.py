@@ -159,7 +159,7 @@ def inspect(args):
             raise
         check("adapter", not args.project, "Run adapter-init to connect this project. " + str(error))
     else:
-        adapter = configuration.read_adapter(located.adapter_path, args.runtime)
+        adapter = configuration.read_adapter(located.adapter_path, args.runtime, project=located.project)
         check("adapter", True, str(located.adapter_path))
         if adapter.get("slots", {}).get("enabled"):
             try:

@@ -27,7 +27,7 @@ def make_project(tmp_path, monkeypatch):
     adapter = {"schema": 1, "paths": {"stateDir": "state"}}
     monkeypatch.setattr(controller.configuration, "locate", lambda path, runtime: SimpleNamespace(
         project=str(root), adapter_path=str(root / "adapter.json")))
-    monkeypatch.setattr(controller.configuration, "read_adapter", lambda *args: adapter)
+    monkeypatch.setattr(controller.configuration, "read_adapter", lambda *args, **_extra: adapter)
 
     def request(owner="claude", role="implement"):
         (state / "ACTIVE").write_text(json.dumps({

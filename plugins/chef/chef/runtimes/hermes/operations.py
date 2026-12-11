@@ -28,7 +28,7 @@ def prepare(bridge, args, session, task):
     located = mission.locate_adapter(payload)
     if located is None:
         raise ValueError("no Chef adapter for this task; select its workspace first")
-    adapter = read_adapter(located.adapter_path, "hermes")
+    adapter = read_adapter(located.adapter_path, "hermes", project=located.project)
     from chef.runtimes.hermes.plugin import configuration_problem
 
     problem = configuration_problem(located)

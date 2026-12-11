@@ -79,7 +79,7 @@ def main(argv=None, runtime="claude"):
             print(__doc__)
             return 0
         located = infrastructure_configuration.locate(options["project"], runtime)
-        adapter = infrastructure_configuration.read_adapter(located.adapter_path, runtime)
+        adapter = infrastructure_configuration.read_adapter(located.adapter_path, runtime, project=located.project)
     except infrastructure_errors.UsageError as e:
         return fail(e)
     expected = mission_guard.expected_p4_client(located.project, adapter)

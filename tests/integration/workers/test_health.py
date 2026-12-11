@@ -214,7 +214,7 @@ def test_managed_health_2(tmp_path, capsys):
                         value["health"] = {"providers": [{"id": "example", "command": [os.path.abspath("python")]}]}
                         monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "repaired", "rolesChanged": True})
                         monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"project": str(project), "adapter_path": "adapter"})())
-                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a: value)
+                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a, **_extra: value)
                         first = service.run(project, "codex", adapter=value, repair=True, roles=("researcher",), request={"ownerSession": "old"})
                         assert first["reloadRequired"]
                         monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "healthy", "cached": True})
@@ -230,7 +230,7 @@ def test_managed_health_2(tmp_path, capsys):
                         monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "healthy", "cached": True,
                                                                                "reloadSessions": {"codex": ["previous"]}})
                         monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"project": str(project), "adapter_path": "adapter"})())
-                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a: value)
+                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a, **_extra: value)
                         assert service.run(project, "codex", adapter=value, repair=True, roles=("researcher",),
                                            request={"ownerSession": "previous"})["reloadRequired"]
                         assert not service.run(project, "codex", adapter=value, repair=True, roles=("researcher",),
@@ -244,8 +244,8 @@ def test_managed_health_2(tmp_path, capsys):
                         state.mkdir()
                         active = state / "ACTIVE"
                         active.write_text(json.dumps({"id": "current", "session": "current-owner", "runtime": "codex"}))
-                        monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"adapter_path": "adapter"})())
-                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a: {"paths": {"stateDir": "state"}})
+                        monkeypatch.setattr(service.configuration, "locate", lambda *a: type("Located", (), {"project": str(project), "adapter_path": "adapter"})())
+                        monkeypatch.setattr(service.configuration, "read_adapter", lambda *a, **_extra: {"paths": {"stateDir": "state"}})
                         before = path.read_bytes()
                         assert not service.busy(project)
                         assert path.read_bytes() == before

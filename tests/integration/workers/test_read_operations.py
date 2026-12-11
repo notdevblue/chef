@@ -34,6 +34,17 @@ def test_workspace_symlink_cannot_grant_an_external_tree(worker, tmp_path):
 
 def test_registered_extension_executes_fixed_argv_and_json_stdin(worker, tmp_path):
     script, settings = provider_settings(tmp_path)
+    policy = Path(worker["cwd"]) / "policy.json"
+    policy.write_text('{"root":"slot"}', encoding="utf-8")
+    settings["readOnlyQueries"]["catalog"]["authorityFiles"][str(policy)] = "generated"
+    worker["readOperations"] = queries.bind(settings, worker["cwd"])
+    assert worker["readOperations"]["queries"]["catalog"]["authorityFiles"][str(policy.resolve())] == digest(policy)
+    outside = tmp_path / "outside-policy.json"
+    outside.write_text("x", encoding="utf-8")
+    settings["readOnlyQueries"]["catalog"]["authorityFiles"][str(outside)] = "generated"
+    with pytest.raises(ValueError):
+        queries.bind(settings, worker["cwd"])
+    del settings["readOnlyQueries"]["catalog"]["authorityFiles"][str(outside)]
     worker["readOperations"] = queries.bind(settings, worker["cwd"])
     request = queries.parse(["extension", "--provider", "catalog", "--request", '{"operation":"inspect"}'])
     assert queries.execute(worker, request) == {"provider": "catalog", "result": {"observed": "sample"}}

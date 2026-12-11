@@ -44,6 +44,17 @@ def test_task_contract_1(tmp_path, capsys):
                         }
                         local = {"requirements": {"verifyGrades": []}, "verify": {"grades": ["local-only"], "readiness": {"ready": True}}}
                         path = tmp_path / "adapter.json"
+                        base["health"] = {"providers": [{"extension": {"arguments": ["--slot", "{name}"]}}]}
+                        base["guard"] = {"missionPolicyCommand": ["{slot}/.temp/lane-policy.json"]}
+                        base["workers"] = {
+                            "guardCommand": ["{slot}/.temp/lane-policy.json"],
+                            "roleDefinitions": {"codex": {"dev-medium": "{slot}\\.codex\\agents\\dev.toml"}},
+                            "readOnlyQueries": {"orchard": {
+                                "command": ["{slot}\\.temp\\lane-policy.json", "--project", "{slot}"],
+                                "authorityFiles": {"{slot}\\.temp\\lane-policy.json": "generated"},
+                            }},
+                            "roleContracts": {"dev": {"path": "roles/{name}.toml"}},
+                        }
                         path.write_text(json.dumps(base), encoding="utf-8")
                         (tmp_path / "local.json").write_text(json.dumps(local), encoding="utf-8")
                         loaded = adapters.load_adapter(str(path), runtime=runtime)
@@ -53,6 +64,28 @@ def test_task_contract_1(tmp_path, capsys):
                         }
                         assert loaded["requirements"]["workerCapabilities"] == ["read.file"]
                         assert json.loads(path.read_text(encoding="utf-8")) == base
+                        assert loaded["guard"]["missionPolicyCommand"][0].startswith("{slot}")
+                        slot = tmp_path / "north-slot"
+                        (slot / ".chef").mkdir(parents=True)
+                        (slot / ".chef" / "binding.json").write_text(json.dumps({
+                            "schema": 1, "registry": str(tmp_path), "slot": "north",
+                            "project": str(tmp_path), "adapter": "shared", "adapterPath": str(path),
+                        }), encoding="utf-8")
+                        expanded = adapters.load_adapter(str(path), runtime=runtime, project=str(slot))
+                        native = os.path.abspath(slot)
+                        forward, backward = native.replace("\\", "/"), native.replace("/", "\\")
+                        assert expanded["verify"]["grades"] == loaded["verify"]["grades"]
+                        assert expanded["health"]["providers"][0]["extension"]["arguments"][1] == "north"
+                        assert expanded["guard"]["missionPolicyCommand"] == [forward + "/.temp/lane-policy.json"]
+                        assert expanded["workers"]["roleDefinitions"]["codex"]["dev-medium"] == backward + "\\.codex\\agents\\dev.toml"
+                        query = expanded["workers"]["readOnlyQueries"]["orchard"]
+                        policy = backward + "\\.temp\\lane-policy.json"
+                        assert query["command"][0] == policy and query["command"][2] == native
+                        assert query["authorityFiles"] == {policy: "generated"}
+                        assert expanded["workers"]["roleContracts"]["dev"]["path"] == "roles/north.toml"
+                        path.write_text(json.dumps({**base, "guard": {"missionPolicyCommand": ["{not_a_token}"]}}), encoding="utf-8")
+                        with pytest.raises(adapters.GuardOff):
+                            adapters.load_adapter(str(path), runtime=runtime, project=str(slot))
                     if case_id == 'test_only_selected_runtime_and_platform_requirements_apply':
                         monkeypatch.setattr(adapters, "platform_name", lambda: "windows")
                         source = {"schema": 1, "platforms": {"linux": {"requirements": {"verifyGrades": ["linux-only"]}}},

@@ -221,7 +221,7 @@ def runtime_ready(runtime, project=None):
     try:
         if project:
             located = slots.locate(project["path"], runtime)
-            config = slots.Config(located, slots.read_adapter(located.adapter_path, runtime), runtime)
+            config = slots.Config(located, slots.read_adapter(located.adapter_path, runtime, project=located.project), runtime)
         else:
             config = SimpleNamespace(runtime=runtime, terminal="auto")
         return not launcher_problem(config, unattended=True)
@@ -231,7 +231,7 @@ def runtime_ready(runtime, project=None):
 
 def observe(project, slot, runtime, mission=""):
     located = slots.locate(project["path"], runtime)
-    adapter = slots.read_adapter(located.adapter_path, runtime)
+    adapter = slots.read_adapter(located.adapter_path, runtime, project=located.project)
     config = slots.Config(located, adapter, runtime)
     config.check_name(slot)
     active = slots.active_of(config, slot)

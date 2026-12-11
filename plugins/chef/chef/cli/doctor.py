@@ -317,7 +317,7 @@ def check_registry(report, runtime):
         from chef.slots.configuration import Config
 
         try:
-            adapter = configuration.read_adapter(located.adapter_path, runtime)
+            adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
             if adapter.get("slots", {}).get("enabled"):
                 Config(located, adapter, runtime)
         except (UsageError, ValueError, OSError) as error:
@@ -346,6 +346,11 @@ def check_registry(report, runtime):
         return
     report.add("OK" if entries else "WARN", "registry",
                f"{registry.path} (출처 {registry.source}) 항목 {len(entries)}개")
+    from chef.guards.slot_binding import selection_warnings
+
+    for kind, names in selection_warnings(entries):
+        label = "같은 폴더에 어댑터가 동률로 맞음" if kind == "tie" else "슬롯마다 복사된 것으로 보이는 어댑터"
+        report.add("WARN", "registry", label + ": " + ", ".join(names))
     current_path = os.path.normcase(os.path.abspath(located.adapter_path)) if located else None
     current_checked = False
     for entry in entries:

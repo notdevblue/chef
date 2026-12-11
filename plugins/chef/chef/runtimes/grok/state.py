@@ -265,7 +265,7 @@ def build_snapshot(project, runtime="grok"):
     start = os.path.abspath(project or os.getcwd())
     located = mission_guard.find_adapter({"cwd": start, "han_runtime": "grok"})
     problems = []
-    adapter = mission_guard.load_adapter(located.adapter_path, problems, runtime=runtime)
+    adapter = mission_guard.load_adapter(located.adapter_path, problems, runtime=runtime, project=located.project)
     main = os.path.normpath(str((adapter.get("vars") or {}).get("main") or located.project))
     state_dir = mission_guard.state_dir_of(main, adapter)
     state_rel = (adapter.get("paths") or {}).get("stateDir")

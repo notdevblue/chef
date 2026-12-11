@@ -216,7 +216,7 @@ def _preview(args, located, active):
 
 def run(args, argv):
     located = configuration.locate(args.project, args.runtime)
-    adapter = configuration.read_adapter(located.adapter_path, args.runtime)
+    adapter = configuration.read_adapter(located.adapter_path, args.runtime, project=located.project)
     state = mission.state_dir_of(located.project, adapter)
     active = mission.read_active(state)
     if active.corrupt or active.id != args.mission:
@@ -269,7 +269,7 @@ def release_abandoned(project, active, caller_runtime, caller_session):
     if os.environ.get("CHEF_WORKER_CONTEXT") or os.environ.get("CHEF_HERMES_WORKER"):
         raise ValueError("a worker cannot take over a mission reservation")
     located = configuration.locate(project, caller_runtime)
-    adapter = configuration.read_adapter(located.adapter_path, caller_runtime)
+    adapter = configuration.read_adapter(located.adapter_path, caller_runtime, project=located.project)
     state = mission.state_dir_of(located.project, adapter)
     released = []
     with active_lock(state), FileLock(admission.project_path(located.project), "project recovery", timeout=10):

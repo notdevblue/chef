@@ -25,7 +25,7 @@ def native_routing(value):
 
 def settings_for(cwd):
     located = mission.locate_adapter({"cwd": str(cwd), "han_runtime": "hermes"})
-    adapter = read_adapter(located.adapter_path, "hermes") if located else {}
+    adapter = read_adapter(located.adapter_path, "hermes", project=located.project) if located else {}
     if adapter.get("taskContracts"):
         raise ValueError("Hermes task contracts require settings bound by chef_delegate to a registered unit")
     return adapter.get("workers", {})

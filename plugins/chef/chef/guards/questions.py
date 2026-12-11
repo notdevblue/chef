@@ -104,7 +104,7 @@ def adapter_contexts(payload, targets, guard):
             pending.append(chain)
     if pending:
         try:
-            from chef.guards.slot_binding import discover_slot_binding, entry_matches
+            from chef.guards.slot_binding import AdapterTie, discover_slot_binding, select_entry
 
             seed = pending[0][0] if pending and pending[0] else None
             _, binding = discover_slot_binding(seed) if seed else ("", {})
@@ -117,23 +117,31 @@ def adapter_contexts(payload, targets, guard):
         except guard.GuardOff as error:
             errors.append(error)
             entries = []
+            registry = guard.Registry("", "")
+        allow_basename = registry.source == "slotBinding"
         for chain in pending:
             for folder in chain:
-                matches = [
-                    entry
-                    for entry in entries
-                    if entry_matches(folder, entry, slot_name=os.path.basename(folder.rstrip(os.sep)))
-                ]
-                if matches:
+                try:
+                    chosen = select_entry(
+                        entries, folder,
+                        slot_name=os.path.basename(folder.rstrip(os.sep)),
+                        allow_basename=allow_basename,
+                    )
+                except AdapterTie as error:
+                    errors.append(guard.GuardOff(", ".join(error.names)))
+                    chosen = None
+                    break
+                if chosen is not None:
                     item = guard.Located(
-                        folder, os.path.join(registry.path, matches[0]["adapter"], "adapter.json")
+                        folder, os.path.join(registry.path, chosen["adapter"], "adapter.json")
                     )
                     found[(canonical_path(item.project), canonical_path(item.adapter_path))] = item
                     break
     contexts = []
     for located in found.values():
         try:
-            contexts.append((located, guard.load_adapter(located.adapter_path, runtime=runtime)))
+            contexts.append((located, guard.load_adapter(
+                located.adapter_path, runtime=runtime, project=located.project)))
         except guard.GuardOff as error:
             errors.append(error)
     if not contexts and errors:

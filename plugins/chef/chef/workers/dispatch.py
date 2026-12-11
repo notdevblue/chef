@@ -105,7 +105,7 @@ def current(payload, args):
     located = configuration.locate(cwd, payload["han_runtime"])
     if not cwd or not same_path(cwd, located.project):
         raise ValueError("run chef dispatch from the project root")
-    adapter = configuration.read_adapter(located.adapter_path, payload["han_runtime"])
+    adapter = configuration.read_adapter(located.adapter_path, payload["han_runtime"], project=located.project)
     active = mission.read_active(mission.state_dir_of(located.project, adapter))
     if active.corrupt or active.session != payload["session_id"] or active.runtime != payload["han_runtime"]:
         raise ValueError("chef dispatch caller does not own the ACTIVE mission")

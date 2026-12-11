@@ -94,7 +94,7 @@ def location(payload):
     from chef.guards import mission
 
     located = mission.find_adapter(payload)
-    adapter = mission.load_adapter(located.adapter_path, runtime=payload["han_runtime"])
+    adapter = mission.load_adapter(located.adapter_path, runtime=payload["han_runtime"], project=located.project)
     state = os.path.realpath(mission.state_dir_of(located.project, adapter))
     return located, adapter, state
 

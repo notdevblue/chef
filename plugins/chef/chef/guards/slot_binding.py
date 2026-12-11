@@ -14,7 +14,7 @@ import glob
 import os
 import re
 
-from chef.infrastructure.paths import canonical_path, same_path
+from chef.infrastructure.paths import canonical_path, normalize_path, same_path
 from chef.infrastructure.storage import atomic_write_text
 from chef.infrastructure.locking import FileLock
 
@@ -123,29 +123,108 @@ def write_slot_binding(slot, payload):
     return path
 
 
-def entry_matches(folder, entry, *, slot_name="", allow_basename=False):
+def root_rank(root):
+    """Exact roots outrank globs. Globs rank by how many segments contain no pattern."""
+    parts = [part for part in normalize_path(root).split("/") if part]
+    literal = sum(not glob.has_magic(part) for part in parts)
+    return (int(not any(glob.has_magic(part) for part in parts)), literal)
+
+
+def match_rank(folder, entry, *, slot_name="", allow_basename=False):
     from chef.guards.adapters import root_matches
 
-    roots = entry.get("roots") or []
-    if any(isinstance(root, str) and root_matches(folder, root) for root in roots):
-        return True
+    ranks = [root_rank(root) for root in entry.get("roots") or []
+             if isinstance(root, str) and root_matches(folder, root)]
+    if ranks:
+        return max(ranks)
     if identities_match(folder, entry.get("identities") or []):
-        return True
+        return (-1, 0)
     if allow_basename and slot_name:
-        for root in roots:
+        for root in entry.get("roots") or []:
             if isinstance(root, str) and os.path.basename(root.rstrip("/\\")) == slot_name:
-                return True
-    return False
+                return (-2, 0)
+    return None
+
+
+def entry_matches(folder, entry, *, slot_name="", allow_basename=False):
+    return match_rank(folder, entry, slot_name=slot_name, allow_basename=allow_basename) is not None
+
+
+class AdapterTie(ValueError):
+    """Several registry entries match one folder at the same specificity."""
+
+    def __init__(self, names):
+        self.names = tuple(names)
+        super().__init__(", ".join(str(name) for name in self.names))
+
+
+def select_entry(entries, folder, *, slot_name="", allow_basename=False):
+    """Pick the most specific registry entry. Equal specificity is an error."""
+    ranked = []
+    for entry in entries:
+        rank = match_rank(folder, entry, slot_name=slot_name, allow_basename=allow_basename)
+        if rank is not None:
+            ranked.append((rank, entry))
+    if not ranked:
+        return None
+    best = max(rank for rank, _entry in ranked)
+    winners = [entry for rank, entry in ranked if rank == best]
+    names = list(dict.fromkeys(entry.get("adapter") for entry in winners))
+    if len(names) != 1:
+        raise AdapterTie(names)
+    return winners[0]
 
 
 def associate_entry(entries, slot, name):
-    matches = [entry for entry in entries if entry_matches(slot, entry, slot_name=name, allow_basename=True)]
-    if len(matches) == 1:
-        return matches[0]
-    exact = [entry for entry in entries if entry_matches(slot, entry, slot_name=name, allow_basename=False)]
-    if len(exact) == 1:
-        return exact[0]
-    return None
+    return select_entry(entries, slot, slot_name=name, allow_basename=True)
+
+
+def selection_warnings(entries):
+    from chef.guards.adapters import root_matches
+
+    notes, seen, folders = [], set(), []
+    for entry in entries:
+        for root in entry.get("roots") or []:
+            if not isinstance(root, str):
+                continue
+            text = root.replace("\\", "/")
+            if glob.has_magic(root):
+                star = min((text.find(mark) for mark in "*?[" if mark in text), default=-1)
+                slash = text.rfind("/", 0, star) if star >= 0 else -1
+                parent = text[:slash] if slash >= 0 and "/" not in text[slash + 1:] else ""
+                if parent and os.path.isdir(parent):
+                    with contextlib.suppress(OSError):
+                        folders.extend(
+                            os.path.join(parent, name) for name in os.listdir(parent)
+                            if os.path.isdir(os.path.join(parent, name))
+                        )
+            elif os.path.isdir(root):
+                folders.append(root)
+    for folder in folders:
+        key = os.path.normcase(os.path.abspath(folder))
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            select_entry(entries, folder)
+        except AdapterTie as error:
+            notes.append(("tie", error.names)) if ("tie", error.names) not in notes else None
+    copies = []
+    for entry in entries:
+        roots = [root for root in entry.get("roots") or [] if isinstance(root, str) and not glob.has_magic(root)]
+        if len(roots) != 1:
+            continue
+        base = os.path.basename(roots[0].rstrip("/\\"))
+        name = str(entry.get("adapter") or "")
+        if not base or not name.endswith("-" + base):
+            continue
+        if any(isinstance(root, str) and glob.has_magic(root) and root_matches(roots[0], root)
+               for other in entries if other is not entry for root in other.get("roots") or []):
+            copies.append(name)
+    distinct = tuple(dict.fromkeys(copies))
+    if len(distinct) >= 2:
+        notes.append(("copies", distinct))
+    return notes
 
 
 def merge_entry_identities(entry, identities):

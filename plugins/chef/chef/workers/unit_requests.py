@@ -17,7 +17,7 @@ def build(args, *, managed=False):
     if args.stored_brief:
         raise ValueError("unit dispatch already uses the stored brief")
     located = configuration.locate(args.project, args.runtime)
-    adapter = configuration.read_adapter(located.adapter_path, args.runtime)
+    adapter = configuration.read_adapter(located.adapter_path, args.runtime, project=located.project)
     active = mission.read_active(mission.state_dir_of(located.project, adapter))
     request = {"project": located.project, "mission": active.id, "unit": args.unit, "role": args.role,
                "ownerRuntime": args.runtime, "ownerSession": args.session, "requestId": args.request_id,
