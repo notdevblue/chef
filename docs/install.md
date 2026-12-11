@@ -4,7 +4,7 @@ Start with the [runtime install commands](../README.md#install). Keep adapters o
 
 ## First dispatch
 
-Find the actual `<plugin-root>` using Claude's `claude plugin list --json` (`installPath`), Grok's `grok inspect --json` (active Chef path), or the Codex installer. Codex also lists the version with `codex plugin list --marketplace chef-codex --json`, under `${CODEX_HOME:-~/.codex}/plugins/cache/chef-codex/chef/<version>`.
+Find the actual `<plugin-root>` using Claude's `claude plugin list --json` (`installPath`), Grok's enabled chef `path` from `grok plugin list --json` (the same path `grok inspect --json` must select), or the Codex installer. Codex also lists the version with `codex plugin list --marketplace chef-codex --json`, under `${CODEX_HOME:-~/.codex}/plugins/cache/chef-codex/chef/<version>`.
 
 1. In the project, run `python "<plugin-root>/chef_cli.py" onboard --runtime <host>` to see role, model, and host readiness. Complete host trust and [Codex role setup](#codex-roles-and-hooks) if needed.
 2. Run the adapter skill. Start a mission and ask `chef:researcher` to read one known value. For a managed rehearsal, use `onboard --runtime <host> --dispatch managed --mode native --project .`, register a unit, then run `dispatch <unit> --role researcher --mode native` through the host. Repeat to collect. Compare the response with the file. `executionChecked: false` means a real dispatch is still unverified.
@@ -35,12 +35,13 @@ Optionally set the registry with `claude plugin install chef@chef --scope user -
 
 ## Grok registration
 
-A legacy link or Claude's marketplace copy may win discovery. Compare the path in `grok inspect --json` with `grok plugin list --json`.
+Claude and Grok each keep their own Chef install. Grok checks use the chef plugin Grok has installed and enabled. They do not use the folder of the Chef copy that is running doctor.
 
 - Install native `chef@chef` from the official marketplace, then move old Chef symlinks or junctions out of Grok's plugin directory. Back up stale `han` registrations or Chef-specific `[skills].paths` before removing them.
-- If Claude's path wins, back up existing Grok installs, set `install_dir = "~/.grok/plugins"` under `[plugins]` in `~/.grok/config.toml`, and reinstall affected packages. This changes the location for **all** Grok plugins. If needed, add `[[marketplace.sources]]` with `name = "chef"` and `git = "https://github.com/notdevblue/chef.git"`.
-- Verify the selected marketplace copy, eight skills, one hook, and six native roles. Restart sessions and review trust in the project.
-- To revert, use `grok plugin uninstall chef --confirm --keep-data`, restore saved settings and links, and recheck the active path.
+- `grok plugin list --json` must list one `chef` plugin from the `chef` marketplace. The plugins section of `grok inspect --json` must select that same path and show it enabled. Each `chef:<role>` agent must resolve to exactly one source at `<that-plugin>/grok/agents/<role>.md`. A missing, disabled, duplicate, or conflicting install, or an agent that resolves to another copy, means the registration is stale: move it aside and install again. If needed, add `[[marketplace.sources]]` with `name = "chef"` and `git = "https://github.com/notdevblue/chef.git"`.
+- Doctor warns when that installed version differs from the Chef that is running the check. Update the copy that is behind. Do not point Grok at Claude's plugin cache.
+- Verify eight skills, one hook, and six native roles from that installed plugin. Restart sessions and review trust in the project.
+- To revert, use `grok plugin uninstall chef --confirm --keep-data`, restore saved settings and links, and recheck `grok plugin list --json`.
 
 ## Updates
 
