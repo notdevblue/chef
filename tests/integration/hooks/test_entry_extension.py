@@ -16,8 +16,6 @@ from chef.cli import mission_entry as mission_entry
 
 from chef.guards import mission as mission_guard
 
-from chef.guards.slot_binding import write_slot_binding
-
 from chef.infrastructure import extension_host
 
 from tests.paths import PLUGIN_ROOT

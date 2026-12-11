@@ -7,7 +7,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 PLUGIN = REPO / "plugins/chef"
-PACKAGE = PLUGIN / "chef"
 
 
 def inspect(plugin=PLUGIN):

@@ -71,7 +71,7 @@ def host_checks(runtime, cwd, role, native_tool, *, env=None, local=True, overri
             raise ValueError("Compare grok inspect and grok plugin list; follow the Grok marketplace migration in docs/install.md")
         root = Path(package["path"]).resolve()
         if (local and not inventory.get("projectTrusted")) or not any(
-                doctor.grok_han_hook(row) and Path(row.get("target", "")).resolve() == root / "hooks/hooks.json"
+                doctor.grok_chef_hook(row) and Path(row.get("target", "")).resolve() == root / "hooks/hooks.json"
                 for row in inventory["hooks"]):
             raise ValueError("Review folder trust in this project's Grok /hooks before starting a mission")
         if native_tool and not any(row.get("name") == role and

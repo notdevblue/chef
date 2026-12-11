@@ -97,7 +97,7 @@ def query_only(role):
 
 
 def command_shell(role):
-    """Unrestricted shell. Query roles keep the readonly-command gate."""
+    """Unrestricted shell. Query roles run a Chef read query, not a general shell read."""
     return can(role, "execute") and not query_only(role)
 
 

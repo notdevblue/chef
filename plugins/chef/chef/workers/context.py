@@ -197,8 +197,8 @@ def denial(payload):
         return "role workers cannot delegate more work"
     if isinstance(inputs, dict) and inputs.get("run_in_background"):
         return "role workers cannot detach background commands"
-    from chef.guards.commands import readonly, single_control_invocation
-    from chef.workers.read_operations import invocation_denial as read_query_denial, native_read_denial, readonly_shell_denial
+    from chef.guards.commands import single_control_invocation
+    from chef.workers.read_operations import invocation_denial as read_query_denial, native_read_denial
 
     read_query = read_query_denial(payload)
     if read_query:
@@ -237,17 +237,12 @@ def denial(payload):
             if read_denial:
                 return read_denial
             control_read = True
-    if tool in SHELL_TOOLS and not control_read:
-        read_scope = readonly_shell_denial(payload)
-        if read_scope:
-            return read_scope
     allowed = tool_policy.hook_names(
-        data["role"], shell=tool_policy.command_shell(data["role"]) or readonly(command, tool) or control_read)
+        data["role"], shell=tool_policy.command_shell(data["role"]) or control_read)
     if tool not in allowed:
         return "tool is outside the assigned worker role; the requested operation is not an available read capability"
     if tool in SHELL_TOOLS:
-        # Explicit Chef controls and scoped reads were validated above by their
-        # own interfaces. Do not judge their shell text again in an extension.
+        # Chef controls and query commands were validated above.
         return ""
     targets = questions.tool_targets(payload)
     for target in targets:

@@ -7,14 +7,9 @@ import re
 from chef.guards import mission as mission_guard
 from chef.infrastructure import paths as infrastructure_paths
 from chef.mission.contracts import (
-    ANSWER_DATE,
-    APPROVED,
-    ASK_FILE,
-    CONFIRM_FILE,
     QUESTION_FILE,
     SHARED_DOCUMENTS_FILE,
     SHARED_DOCUMENTS_HEADER,
-    SKIPPED,
     SYSTEM_DOCUMENTS,
     StateError,
 )
@@ -22,10 +17,6 @@ from chef.mission.storage import read_table, read_text, write_table
 from chef.questions import records as question_records
 from chef.questions.summary import (
     QuestionSummary,
-    is_answer_section,
-    markdown_lines,
-    plain_text,
-    summarize_question,
 )
 
 
@@ -192,42 +183,6 @@ def hide_documents(folder, names):
     if hidden:
         write_table(path, SHARED_DOCUMENTS_HEADER, [row for row in rows if row["path"] not in hidden])
     return [name for name in requested if name in hidden]
-
-
-def confirm_approved(fields, letter, number):
-    whole = fields.get(f"확인 {letter}", "")
-    if whole.startswith((APPROVED, SKIPPED)):
-        return True
-    key = f"{letter}{number}"
-    return bool(number) and (
-        fields.get(f"확인 {key}", "").startswith(APPROVED)
-        or re.search(rf"\b{key}\s*{APPROVED}", whole) is not None
-    )
-
-
-def summarize_question_document(name, text, fields) -> QuestionSummary:
-    pending = True
-    confirm = CONFIRM_FILE.match(name)
-    if confirm:
-        pending = not confirm_approved(fields, confirm.group(1).upper(), confirm.group(2))
-    elif ASK_FILE.match(name):
-        body = markdown_lines(text)
-        heading = -1
-        for index, line in enumerate(body):
-            match = re.match(r"^#{2,3}[ \t]+(.+?)[ \t]*$", line)
-            if match and is_answer_section(plain_text(re.sub(r"[ \t]+#+$", "", match.group(1)))):
-                heading = index
-                break
-        below = []
-        dated = False
-        if heading >= 0:
-            for line in body[heading + 1 :]:
-                if line.startswith("## "):
-                    break
-                below.append(line)
-            dated = any(ANSWER_DATE.search(line) for line in [body[heading], *below])
-        pending = not dated or not any(line.strip() for line in below)
-    return summarize_question(name, text, pending)
 
 
 def question_inspections(folder):

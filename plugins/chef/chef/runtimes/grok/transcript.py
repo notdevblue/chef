@@ -169,10 +169,6 @@ def iter_events(path, tail_bytes=0):
         }
 
 
-def read_events(path):
-    return list(iter_events(path))
-
-
 def read_messages(path):
     messages = []
     pending = {}

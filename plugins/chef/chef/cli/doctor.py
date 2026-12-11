@@ -18,10 +18,10 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 
 from chef.locations import PLUGIN_ROOT
 
-HERE = str(PLUGIN_ROOT / "skills/doctor/scripts")
 PLUGIN = str(PLUGIN_ROOT)
 
 from chef.cli import check_guard as check_guard
@@ -448,10 +448,6 @@ def role_name_by_pattern(text):
 
 def role_name(text):
     try:
-        import tomllib
-    except ImportError:
-        return role_name_by_pattern(text)
-    try:
         name = tomllib.loads(text).get("name")
     except tomllib.TOMLDecodeError:
         return role_name_by_pattern(text)
@@ -522,7 +518,7 @@ def check_codex_agents(report):
     report.add("WARN" if stale or extra or missing else "OK", "codex-agents", detail)
 
 
-def grok_han_hook(entry):
+def grok_chef_hook(entry):
     source = entry.get("source")
     source_path = ""
     if isinstance(source, dict):
@@ -768,7 +764,7 @@ def check_grok(report):
     hooks = inspection.get("hooks")
     registered = []
     if isinstance(hooks, list):
-        registered = [entry for entry in hooks if isinstance(entry, dict) and grok_han_hook(entry)]
+        registered = [entry for entry in hooks if isinstance(entry, dict) and grok_chef_hook(entry)]
     level = "WARN"
     if registered:
         level = "OK"
