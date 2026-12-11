@@ -108,7 +108,8 @@ def project_denial(payload, data, *, supervisor=False):
     if not isinstance(argv, list) or any(not isinstance(arg, str) or not arg for arg in argv):
         return "invalid managed worker project policy command"
     owner = data["owner"]
-    request = {key: value for key, value in payload.items() if key not in ("han_worker", "han_hermes_worker")}
+    request = {key: value for key, value in payload.items()
+               if key not in ("han_worker", "han_hermes_worker", "chef_supervisor_edit")}
     if owner.get("lease"):
         from chef.workers import identity
 

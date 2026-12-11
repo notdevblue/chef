@@ -220,7 +220,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", required=True, choices=role_settings.RUNTIMES)
     parser.add_argument("--dispatch", choices=("host", "managed"), default="host")
-    parser.add_argument("--mode", choices=policy.MODES, help="Preview a managed dispatch mode")
+    parser.add_argument(
+        "--mode", choices=policy.MODES,
+        help="managed dispatch service: auto, native (this host runtime and login), claude, codex, or grok",
+    )
     parser.add_argument("--profile", help="Preview a registered account for managed dispatch")
     parser.add_argument("--role", choices=role_settings.ROLES, default="researcher")
     parser.add_argument("--project", help="Require a usable adapter for this project")

@@ -42,7 +42,11 @@ def live(tmp_path, monkeypatch):
 
 
 def test_verified_owner_and_worker_are_distinct(live):
-    data, _, payload = live
+    from chef.guards import mission
+    from chef.infrastructure.fingerprints import execution_digest
+    from chef.workers import edits
+
+    data, record, payload = live
     result = identity.from_hook({**payload, "ownerRuntime": "grok", "runtime": "claude",
                                  "files": ["spoofed.txt"]}, runtime="codex")
     assert result["ownerRuntime"] == "claude"
@@ -51,6 +55,51 @@ def test_verified_owner_and_worker_are_distinct(live):
     assert result["inputs"] == {"brief.json": "c" * 64}
     assert result["files"] == ["feature.txt"]
     assert data["owner"]["lease"]["token"] not in str(result)
+    root = Path(data["cwd"])
+    adapter = root / ".claude" / "orchestrator"
+    adapter.mkdir(parents=True)
+    (adapter / "adapter.json").write_text(json.dumps({
+        "schema": 1, "paths": {"stateDir": "state"}, "guard": {"coordinatorWrite": ["state/**"]},
+    }), encoding="utf-8")
+    state = Path(data["owner"]["state"])
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "ACTIVE").write_text(json.dumps({"id": "mission", "session": "owner"}), encoding="utf-8")
+    (root / "feature.txt").write_text("one\n", encoding="utf-8")
+    Path(data["contextPath"]).write_text("{}", encoding="utf-8")
+    digest = execution_digest()
+    data["digest"] = record["request"]["implementation"] = digest
+    with pytest.raises(ValueError):
+        identity.applied_edit(data)
+    data["pid"] = record["pid"] = os.getpid()
+    target = root / "feature.txt"
+    for runtime in ("grok", "claude", "codex"):
+        data["owner"]["runtime"] = record["request"]["ownerRuntime"] = runtime
+        edits.authorize(data, root, target, "two\n")
+    forged = {**data, "pid": 42}
+    record["pid"] = 42
+    denied = mission.decide({
+        "cwd": str(root), "session_id": "owner", "han_runtime": "grok", "tool_name": "Write",
+        "tool_input": {"file_path": str(target)}, "han_worker": forged,
+        "chef_supervisor_edit": {"backend": "codex", "jobKey": data["owner"]["lease"]["key"],
+                                 "role": "dev-small", "unit": "unit"},
+    })
+    assert denied.deny
+    record["pid"] = data["pid"]
+    direct = mission.decide({
+        "cwd": str(root), "session_id": "owner", "han_runtime": "grok", "tool_name": "Write",
+        "tool_input": {"file_path": str(target)},
+    })
+    assert direct.deny
+    native = mission.decide({
+        "cwd": str(root), "session_id": "owner", "han_runtime": "grok", "subagentType": "dev-small",
+        "tool_name": "Write", "tool_input": {"file_path": str(target)},
+    })
+    assert not native.deny
+    with pytest.raises(ValueError):
+        edits.authorize(data, root, root / "other.txt", "x\n")
+    data["role"] = record["request"]["role"] = "researcher"
+    with pytest.raises(ValueError):
+        edits.authorize(data, root, target, "two\n")
 
 
 @pytest.mark.parametrize("field,value", [("session_id", "other"), ("agent_id", "other"),

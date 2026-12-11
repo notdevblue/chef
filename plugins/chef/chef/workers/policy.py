@@ -21,7 +21,10 @@ def resolve(request, settings, *, owner_runtime, role, global_workers=None):
     mode = request.get("mode", os.environ.get("CHEF_WORKERS_MODE",
                        settings.get("mode", global_workers.get("mode", "auto"))))
     if not isinstance(mode, str) or mode not in MODES:
-        raise ValueError("worker mode must be auto, native, claude, codex or grok")
+        raise ValueError(
+            "worker mode must be auto, native, claude, codex or grok; "
+            "native runs a managed worker on the host runtime"
+        )
     runtimes = list(RUNTIMES)
     rules = {}
     for layer in layers:
