@@ -189,10 +189,11 @@ def locate_workspace(root, runtime):
 def workspace_config(root, runtime, adapter_path, adapters):
     if not adapter_path:
         raise infrastructure_errors.UsageError(f"어댑터를 찾지 못함: {root}")
-    if adapter_path not in adapters:
+    key = (os.path.normcase(os.path.abspath(adapter_path)), os.path.normcase(os.path.abspath(root)))
+    if key not in adapters:
         watch_adapter(adapter_path)
-        adapters[adapter_path] = infrastructure_configuration.read_adapter(adapter_path, runtime)
-    return Config(mission_guard.Located(root, adapter_path), adapters[adapter_path], runtime)
+        adapters[key] = infrastructure_configuration.read_adapter(adapter_path, runtime, project=root)
+    return Config(mission_guard.Located(root, adapter_path), adapters[key], runtime)
 
 
 def selected_workspace(workspace, resolve, fallback):
@@ -262,7 +263,7 @@ def discover(config):
         watch_adapter(config.located.adapter_path)
         current = Config(
             config.located,
-            infrastructure_configuration.read_adapter(config.located.adapter_path, runtime),
+            infrastructure_configuration.read_adapter(config.located.adapter_path, runtime, project=config.located.project),
             runtime,
         )
         slot_groups.add((current.located.adapter_path, current.main))
@@ -312,18 +313,6 @@ def discover(config):
                 adapter_path = os.path.join(registry.path, entry["adapter"], "adapter.json")
                 watch_adapter(adapter_path)
                 try:
-                    if adapter_path not in adapters:
-                        adapters[adapter_path] = infrastructure_configuration.read_adapter(adapter_path, runtime)
-                except (
-                    infrastructure_errors.UsageError,
-                    mission_guard.GuardOff,
-                    OSError,
-                    ValueError,
-                    TypeError,
-                    AttributeError,
-                ) as error:
-                    problems.append(f"{adapter_path}: {error}")
-                try:
                     for pattern in entry["roots"]:
                         try:
                             roots = expand_root(pattern, problems)
@@ -335,6 +324,12 @@ def discover(config):
                         for root in roots:
                             key = os.path.normcase(os.path.abspath(root))
                             if key in expanded:
+                                continue
+                            try:
+                                slot_binding.select_entry(entries, root)
+                            except slot_binding.AdapterTie as error:
+                                expanded.add(key)
+                                problems.append(f"{root}: {error}")
                                 continue
                             expanded.add(key)
                             try:

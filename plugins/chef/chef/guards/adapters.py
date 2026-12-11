@@ -12,16 +12,22 @@ from chef.guards.contracts import (
     ADAPTER_RELATIVE,
     LOCAL_FILE,
     MISSION_ID,
-    REGISTRY_ENV,
     REGISTRY_FILE,
-    REPO_ENV,
     SUPPORTED_SCHEMA,
-    USER_CONFIG_ENV,
 )
 from chef.guards.logging import append_log
+from chef.guards.registry_path import (
+    Registry,
+    codex_config_registry_dir,
+    han_repo_adapters_dir,
+    hermes_registry_dir,
+    registry_adapter_path,
+    registry_dir,
+    registry_missing_message,
+    resolve_registry,
+)
 from chef.infrastructure.paths import inside_real_root, normalize_path, same_path
 from chef.locations import PLUGIN_ROOT
-from chef.runtimes.hermes.home import active_home
 
 
 class GuardOff(Exception):
@@ -37,11 +43,6 @@ class Located(NamedTuple):
     adapter_path: str
 
 
-class Registry(NamedTuple):
-    path: str
-    source: str
-
-
 def read_json_file(path):
     with open(path, encoding="utf-8-sig") as f:
         return json.load(f)
@@ -55,16 +56,6 @@ def in_place_adapters_dir():
     # hooks -> plugins/chef -> plugins -> 저장소 루트. 설치된 캐시 폴더에선 이 경로가 없음
     here = str(PLUGIN_ROOT / "hooks")
     return os.path.normpath(os.path.join(here, "..", "..", "..", "adapters"))
-
-
-def han_repo_adapters_dir():
-    repo = os.environ.get(REPO_ENV, "").strip()
-    if not repo:
-        return ""
-    path = os.path.abspath(os.path.join(repo, "adapters"))
-    if not os.path.isdir(path):
-        raise GuardOff(f"HAN_REPO/adapters 없음: {path}")
-    return path
 
 
 def adapter_relatives(runtime):
@@ -87,64 +78,6 @@ def adapter_relatives(runtime):
     return (ADAPTER_RELATIVE,)
 
 
-def hermes_registry_dir():
-    return os.path.abspath(active_home() / "chef" / "adapters")
-
-
-def registry_missing_message(runtime, *, project=None, tried=()):
-    parts = list(tried)
-    if runtime == "hermes":
-        parts.append(f"HERMES_HOME/chef/adapters={hermes_registry_dir()}")
-    elif runtime == "codex":
-        parts.append("Codex config.toml shell_environment_policy.set.HAN_ADAPTERS_DIR")
-    elif runtime == "grok":
-        parts.append("HAN_REPO/adapters")
-    else:
-        parts.append(f"{USER_CONFIG_ENV} (Claude adapters_dir)")
-    env_value = os.environ.get(REGISTRY_ENV, "")
-    parts.insert(0, f"{REGISTRY_ENV}={env_value or 'unset'}")
-    inplace = in_place_adapters_dir()
-    if os.path.isdir(inplace) and not project_may_use_in_place(project):
-        parts.append(f"in-place={inplace} (건너뜀: 이 프로젝트는 chef 저장소가 아님)")
-    elif os.path.isdir(inplace):
-        parts.append(f"in-place={inplace}")
-    return "레지스트리 경로 미설정 (" + "; ".join(parts) + ")"
-
-
-def codex_config_registry_dir():
-    codex_home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
-    path = os.path.join(codex_home, "config.toml")
-    try:
-        os.stat(path)
-    except FileNotFoundError:
-        return ""
-    except OSError as e:
-        raise GuardOff(f"Codex config.toml 접근 실패 ({path}: {e})")
-    try:
-        import tomllib
-    except ImportError:
-        raise GuardOff(f"Codex config.toml 을 읽으려면 Python 3.11 이상이 필요함 ({path})")
-    try:
-        with open(path, "rb") as config_file:
-            config = tomllib.load(config_file)
-    except FileNotFoundError:
-        return ""
-    except (OSError, ValueError) as e:
-        raise GuardOff(f"Codex config.toml 읽기 실패 ({path}: {e})")
-    policy = config.get("shell_environment_policy", {})
-    if not isinstance(policy, dict):
-        raise GuardOff(f"Codex config.toml 형식 오류 ({path}): shell_environment_policy 는 객체여야 함")
-    values = policy.get("set", {})
-    if not isinstance(values, dict):
-        raise GuardOff(f"Codex config.toml 형식 오류 ({path}): shell_environment_policy.set 는 객체여야 함")
-    configured = values.get(REGISTRY_ENV, "")
-    if configured == "":
-        return ""
-    if not isinstance(configured, str):
-        raise GuardOff(f"Codex config.toml 형식 오류 ({path}): {REGISTRY_ENV} 는 문자열이어야 함")
-    return configured
-
-
 def in_place_repo_root():
     return os.path.dirname(in_place_adapters_dir())
 
@@ -157,43 +90,6 @@ def project_may_use_in_place(project=None):
     root = in_place_repo_root()
     start = os.path.abspath(project or os.getcwd())
     return same_path(start, root) or inside_real_root(root, start)
-
-
-def resolve_registry(runtime="claude", *, project=None):
-    """Single registry-path resolver for CLI, plugins, chef_slot, and mission entry.
-
-    chef-studio and any other launcher must call this (not a private copy) so
-    start and later sessions agree on the path. The in-tree example adapters/
-    folder is never a silent fallback for a real project.
-    """
-    sources = [("env", REGISTRY_ENV)]
-    if runtime == "claude":
-        sources.append(("userConfig", USER_CONFIG_ENV))
-    for source, variable in sources:
-        configured = os.environ.get(variable)
-        if configured:
-            return Registry(os.path.abspath(configured), source)
-    if runtime == "codex":
-        configured = codex_config_registry_dir()
-        if configured:
-            return Registry(os.path.abspath(configured), "codexConfig")
-    if runtime == "grok":
-        configured = han_repo_adapters_dir()
-        if configured:
-            return Registry(configured, "hanRepo")
-    if runtime == "hermes":
-        return Registry(hermes_registry_dir(), "hermesHome")
-    if project_may_use_in_place(project):
-        return Registry(os.path.abspath(in_place_adapters_dir()), "in-place")
-    return Registry("", "none")
-
-
-def registry_dir(runtime="claude", *, project=None):
-    return resolve_registry(runtime, project=project).path
-
-
-def registry_adapter_path(name, runtime="claude", *, project=None):
-    return os.path.join(registry_dir(runtime, project=project), name, "adapter.json")
 
 
 def root_matches(folder, root):
@@ -248,7 +144,7 @@ def ancestors(start):
 
 
 def find_adapter(payload):
-    from chef.guards.slot_binding import discover_slot_binding, entry_matches
+    from chef.guards.slot_binding import AdapterTie, discover_slot_binding, select_entry
 
     runtime = payload.get("han_runtime", "claude")
     start = (os.environ.get("CLAUDE_PROJECT_DIR") if runtime == "claude" else "") or payload.get("cwd") or ""
@@ -296,9 +192,12 @@ def find_adapter(payload):
         allow_basename = registry.source == "slotBinding"
         for folder in chain:
             name = os.path.basename(folder.rstrip(os.sep)) or slot_name
-            for entry in entries:
-                if entry_matches(folder, entry, slot_name=name, allow_basename=allow_basename):
-                    return Located(folder, os.path.join(directory, entry["adapter"], "adapter.json"))
+            try:
+                chosen = select_entry(entries, folder, slot_name=name, allow_basename=allow_basename)
+            except AdapterTie as error:
+                raise AdapterNotFound(", ".join(error.names)) from error
+            if chosen is not None:
+                return Located(folder, os.path.join(directory, chosen["adapter"], "adapter.json"))
         tried.append(f"레지스트리 roots/identities 에 {start} 가 맞는 항목 없음 ({registry_file}, 출처 {registry.source})")
     raise AdapterNotFound("; ".join(tried))
 
@@ -410,7 +309,7 @@ def file_requirements(adapter, runtime, source):
     return [layer["requirements"] for layer in layers if "requirements" in layer]
 
 
-def load_adapter(adapter_path, problems=None, runtime="claude"):
+def load_adapter(adapter_path, problems=None, runtime="claude", project=None):
     if problems is None:
         problems = []
     try:
@@ -426,6 +325,9 @@ def load_adapter(adapter_path, problems=None, runtime="claude"):
     adapter = merge_local(file_overlay(adapter, runtime, "adapter.json"), file_overlay(local, runtime, "local.json"))
     if adapter.get("schema") != SUPPORTED_SCHEMA:
         raise GuardOff(f"adapter.json schema 가 1이 아님 ({adapter_path})")
+    from chef.guards.adapter_view import expand_slot_fields
+
+    adapter = expand_slot_fields(adapter, project)
     from chef.roles.contracts import apply_requirements
 
     try:

@@ -31,11 +31,26 @@ def fingerprint(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def sources(value):
+GENERATED_AUTHORITY = "generated"
+
+
+def sources(value, *, generated_root=None):
+    """Map exact files to SHA-256 digests.
+
+    A stored digest pins a static file. ``generated`` means the slot creates
+    the file, so one adapter cannot store its digest. Binding then hashes the
+    file inside the slot and pins that snapshot for the run.
+    """
     if not isinstance(value, dict):
         raise ValueError("workers.readOnlySources must map exact files to SHA-256 hashes")
     result = {}
     for name, expected in value.items():
+        if expected == GENERATED_AUTHORITY:
+            if generated_root is None or not inside_real_root(generated_root, name):
+                raise ValueError("generated authority must be an absolute file inside the slot")
+            path = Path(name)
+            result[str(path.resolve())] = fingerprint(path)
+            continue
         if (not isinstance(name, str) or not isinstance(expected, str)
                 or not re.fullmatch(r"[0-9a-f]{64}", expected)):
             raise ValueError("read-only source requires an absolute file and SHA-256 hash")
@@ -131,7 +146,7 @@ def bind(settings, cwd):
         name_part = executable.name.casefold().removesuffix(".exe")
         if name_part in ("sh", "bash", "zsh", "cmd", "powershell", "pwsh"):
             raise ValueError("read-only query providers cannot use a shell interpreter")
-        authorities = sources(value.get("authorityFiles", {}))
+        authorities = sources(value.get("authorityFiles", {}), generated_root=cwd)
         if "extension" in value:
             script_index = python_script_index(command)
             if (len(command) <= script_index + 2 or command[script_index + 1] != "--entrypoint"

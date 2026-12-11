@@ -17,7 +17,7 @@ from datetime import date, datetime
 
 from chef.cli.slots_parser import build_parser
 from chef.guards import mission as mission_guard
-from chef.guards.slot_binding import entry_matches, record_slot_registry
+from chef.guards.slot_binding import AdapterTie, entry_matches, record_slot_registry
 from chef.infrastructure.configuration import locate, read_adapter
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.locking import (
@@ -92,7 +92,6 @@ from chef.slots.configuration import (
     CODEX_AGENT_NAME,
     CODEX_AGENT_RESERVED,
     TOML_BARE_KEY,
-    VARIABLE,
     Config,
     expand,
     toml_key,
@@ -385,6 +384,9 @@ def create_one(runner, name, steps, resume):
         except OSError as exc:
             runner.rows.upsert(name, state=STATE_FAILED + "binding")
             return Outcome(name, "failed", f"슬롯 레지스트리 바인딩을 쓰지 못함: {exc}")
+        except AdapterTie as exc:
+            runner.rows.upsert(name, state=STATE_FAILED + "binding")
+            return Outcome(name, "failed", "슬롯 레지스트리에서 어댑터를 하나만 고르지 못함: " + ", ".join(exc.names))
         runner.rows.upsert(name, synced=today, state=STATE_READY)
         outcome = Outcome(
             name,
@@ -789,7 +791,7 @@ def _before_run_admitted(config, name, launch_mode, session_id, admitted):
         try:
             try:
                 selected = locate(config.slot_path(name), config.runtime)
-                adapter = read_adapter(selected.adapter_path, config.runtime)
+                adapter = read_adapter(selected.adapter_path, config.runtime, project=selected.project)
             except UsageError:
                 adapter = config.adapter
             checked = health.run(config.slot_path(name), config.runtime, adapter=adapter, repair=True,
@@ -963,7 +965,7 @@ def current_session_context(project, name, session_id, resume=False, dry_run=Fal
     if not isinstance(project, str) or not os.path.isabs(project):
         raise UsageError("프로젝트 절대 경로가 필요함")
     located = locate(project, "hermes")
-    adapter = read_adapter(located.adapter_path, "hermes")
+    adapter = read_adapter(located.adapter_path, "hermes", project=located.project)
     if "externalSlots" in adapter:
         from chef.runtimes.hermes.external_slots import selection
 
@@ -995,7 +997,7 @@ def current_session_context(project, name, session_id, resume=False, dry_run=Fal
                 raise UsageError("beforeRun 중 미션 소유 상태가 바뀌어 현재 세션 진입을 중단함")
         try:
             slot_location = locate(config.slot_path(name), "hermes")
-            slot_adapter = read_adapter(slot_location.adapter_path, "hermes")
+            slot_adapter = read_adapter(slot_location.adapter_path, "hermes", project=slot_location.project)
         except UsageError as exc:
             slot = config.slot_path(name)
             raise UsageError(
@@ -1234,7 +1236,7 @@ def main(argv=None, runtime="claude"):
     runtime = getattr(args, "runtime", None) or runtime
     try:
         located = locate(args.project, runtime)
-        config = Config(located, read_adapter(located.adapter_path, runtime), runtime)
+        config = Config(located, read_adapter(located.adapter_path, runtime, project=located.project), runtime)
         return COMMANDS[args.command](config, args)
     except UsageError as e:
         print(f"사용 오류: {e}", file=sys.stderr)

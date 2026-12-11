@@ -18,7 +18,7 @@ Queries require a live worker context. Read/search are limited to 1 MiB per file
 
 ## Trusted query extensions
 
-Register a provider in `workers.readOnlyQueries` with fixed absolute `command` argv or an `extension` descriptor, hashed `authorityFiles`, and a timeout of 1–30 seconds. For Python, include the script in the authority set. Standalone commands allow `-I` and `-B` before a script, but not `-c`, `-m`, or a shell. The worker cannot register providers or widen its scope.
+Register a provider in `workers.readOnlyQueries` with fixed absolute `command` argv or an `extension` descriptor, `authorityFiles`, and a timeout of 1–30 seconds. Pin static files with SHA-256. Use `generated` when the slot creates the file: Chef hashes it inside the slot at bind and pins that snapshot for the run. For Python, include the script in the authority set. Standalone commands allow `-I` and `-B` before a script, but not `-c`, `-m`, or a shell. The worker cannot register providers or widen its scope.
 
 ```sh
 python "<plugin-root>/chef_cli.py" query extension --provider catalog --request '{"operation":"inspect"}'

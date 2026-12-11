@@ -85,7 +85,7 @@ def detached_read_allowed(released, located, cwd, command):
             or not same_path(located.project, cwd)
             or not same_path(located.adapter_path, released["adapter"])):
         return False
-    adapter = read_adapter(located.adapter_path, "hermes")
+    adapter = read_adapter(located.adapter_path, "hermes", project=located.project)
     settings = adapter.get("externalSlots")
     if not isinstance(settings, dict):
         return False
@@ -273,7 +273,7 @@ class Slot:
 
 def from_context(context, *, gateway_home=None):
     located = locate(context["project"], "hermes")
-    slot = Slot(located, read_adapter(located.adapter_path, "hermes"), context["slot"], gateway_home=gateway_home)
+    slot = Slot(located, read_adapter(located.adapter_path, "hermes", project=located.project), context["slot"], gateway_home=gateway_home)
     if (not same_path(slot.cwd, context["cwd"]) or not same_path(slot.adapter, context["adapter"])
             or slot.fingerprint != context["fingerprint"]):
         raise UsageError("external slot configuration changed after selection")

@@ -7,15 +7,13 @@ import sys
 
 from chef.guards import mission as mission_guard
 from chef.infrastructure.errors import UsageError
+from chef.infrastructure.tokens import MissingToken, expand_tokens
 from chef.infrastructure.paths import inside_real_root, is_link, normalize, same_path
 from chef.infrastructure.vcs import build_vcs
 from chef.runtimes.claude.session import claude_memory_dir
 from chef.locations import PLUGIN_ROOT
 from chef.slots.contracts import NAME_PATTERN, SYNC_STEP
 from chef.slots.models import Step
-
-VARIABLE = re.compile(r"\{(\w+)\}")
-
 
 CODEX_AGENT_NAME = re.compile(r"[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?")
 
@@ -36,10 +34,11 @@ CODEX_AGENT_RESERVED = {
 
 
 def expand(template, values):
-    missing = sorted({key for key in VARIABLE.findall(template) if key not in values})
-    if missing:
-        raise UsageError(f"정의 안 된 변수 {', '.join('{' + key + '}' for key in missing)}: {template}")
-    return VARIABLE.sub(lambda m: values[m.group(1)], template)
+    try:
+        return expand_tokens(template, values)
+    except MissingToken as error:
+        listed = ", ".join("{" + key + "}" for key in error.names)
+        raise UsageError(f"정의 안 된 변수 {listed}: {template}") from error
 
 
 def toml_string(value):

@@ -122,7 +122,7 @@ def configuration_problem(located):
     if not located:
         return ""
     problems = []
-    adapter = mission.load_adapter(located.adapter_path, problems, runtime="hermes")
+    adapter = mission.load_adapter(located.adapter_path, problems, runtime="hermes", project=located.project)
     guard = adapter.get("guard") or {}
     if not isinstance(guard, dict):
         return "guard configuration must be an object"
@@ -407,7 +407,7 @@ class Bridge:
             located = mission.locate_adapter({"cwd": cwd, "han_runtime": "hermes"})
             if located is None:
                 raise ValueError("no Chef adapter for this Hermes task; select the slot first")
-            return json.dumps(status(read_adapter(located.adapter_path, "hermes"), self.research,
+            return json.dumps(status(read_adapter(located.adapter_path, "hermes", project=located.project), self.research,
                                      native=self.native, cwd=cwd), ensure_ascii=False)
         except Exception as exc:
             return json.dumps({"available": False, "error": str(exc)}, ensure_ascii=False)

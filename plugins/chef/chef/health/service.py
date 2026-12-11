@@ -103,7 +103,7 @@ def maintenance_identity(project, runtime, *, manager_project=None, slot_name=No
         from chef.slots.configuration import Config
 
         located = configuration.locate(binding["project"], runtime)
-        config = Config(located, configuration.read_adapter(located.adapter_path, runtime), runtime)
+        config = Config(located, configuration.read_adapter(located.adapter_path, runtime, project=located.project), runtime)
         if not same_path(config.slot_path(binding["slot"]), project):
             raise managed.Conflict("health slot identity differs from the canonical manager")
         return config.slot_lock_path(binding["slot"]), binding["slot"]
@@ -208,7 +208,7 @@ def _store_busy(project, workers_root, *, required):
         if runtime not in owners:
             try:
                 located = configuration.locate(project, runtime)
-                adapter = configuration.read_adapter(located.adapter_path, runtime)
+                adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
                 owners[runtime] = mission.read_active(mission.state_dir_of(project, adapter))
             except (OSError, ValueError, RuntimeError):
                 return True
@@ -299,7 +299,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
     if adapter is None:
         located = configuration.locate(project, runtime)
         project = located.project
-        adapter = configuration.read_adapter(located.adapter_path, runtime)
+        adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
     project = os.path.abspath(project)
     if not repair:
         admission.check_uncertain(project)
@@ -334,7 +334,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             fresh = configuration.locate(project, runtime)
             if not same_path(fresh.project, project):
                 raise managed.Conflict("provider changed the selected project identity")
-            adapter = configuration.read_adapter(fresh.adapter_path, runtime)
+            adapter = configuration.read_adapter(fresh.adapter_path, runtime, project=fresh.project)
             result["_adapter"] = adapter
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
                                  request=request, prepared=prepared, stage=stage) if runtime in bindings.RUNTIMES else []

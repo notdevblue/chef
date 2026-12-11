@@ -100,7 +100,7 @@ def _snapshot(cwd, runtime, *, allow_other_runtime=False):
 
     try:
         located = configuration.locate(cwd, runtime)
-        adapter = configuration.read_adapter(located.adapter_path, runtime)
+        adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
     except UsageError as error:
         raise ValueError(str(error)) from error
     active = mission.read_active(mission.state_dir_of(located.project, adapter))

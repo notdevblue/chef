@@ -508,7 +508,7 @@ def main(argv=None, runtime="claude"):
     try:
         located = infrastructure_configuration.locate(args.project, runtime)
         config = dashboard_discovery.Config(
-            located, infrastructure_configuration.read_adapter(located.adapter_path, runtime), runtime
+            located, infrastructure_configuration.read_adapter(located.adapter_path, runtime, project=located.project), runtime
         )
         config.observatory_report = args.observatory_report
     except (

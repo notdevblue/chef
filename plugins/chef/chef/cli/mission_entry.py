@@ -206,7 +206,7 @@ def load_location(project, adapter, runtime):
     project = absolute_path(project, "project", directory=True)
     adapter = absolute_path(adapter, "adapter")
     problems = []
-    data = mission_guard.load_adapter(adapter, problems, runtime)
+    data = mission_guard.load_adapter(adapter, problems, runtime, project=project)
     if problems:
         raise EntryError("; ".join(problems))
     mission_guard.state_dir_of(project, data)

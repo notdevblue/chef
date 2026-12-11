@@ -402,7 +402,7 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
     if not session_id or not os.path.isabs(cwd):
         raise ValueError("trusted session and absolute working directory are required")
     located = locate(cwd, "hermes")
-    adapter = read_adapter(located.adapter_path, "hermes")
+    adapter = read_adapter(located.adapter_path, "hermes", project=located.project)
     state = os.path.realpath(guard.state_dir_of(located.project, adapter))
     active = guard.read_active(state)
     if active.corrupt or not guard.valid_mission_id(active.id) or active.runtime != "hermes" or active.session != session_id:
@@ -434,7 +434,7 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
         if guard.read_active(state) != active:
             raise ValueError("Hermes mission ownership changed before worker admission")
         if assignment is not None:
-            if read_adapter(located.adapter_path, "hermes") != adapter or protected_state(state, active.id) != assignment_snapshot:
+            if read_adapter(located.adapter_path, "hermes", project=located.project) != adapter or protected_state(state, active.id) != assignment_snapshot:
                 raise ValueError("Hermes task contract or mission brief changed before worker admission")
             assignment["settings"]["missionSnapshot"] = assignment_snapshot
         from chef.runtimes.hermes import external_slots

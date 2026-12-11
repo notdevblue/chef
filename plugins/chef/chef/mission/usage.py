@@ -411,7 +411,7 @@ def quality_report(projects, mission_roots, start, end, diagnostics):
         if root is None:
             try:
                 located = infrastructure_configuration.locate(str(project), "claude")
-                adapter = infrastructure_configuration.read_adapter(located.adapter_path, "claude")
+                adapter = infrastructure_configuration.read_adapter(located.adapter_path, "claude", project=located.project)
                 root = Path(mission_guard.state_dir_of(located.project, adapter))
             except (
                 ValueError,

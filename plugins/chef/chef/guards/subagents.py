@@ -184,7 +184,7 @@ def decide(payload):
     if not located:
         return outcome
     problems = []
-    adapter = mission_guard.load_adapter(located.adapter_path, problems, runtime=runtime)
+    adapter = mission_guard.load_adapter(located.adapter_path, problems, runtime=runtime, project=located.project)
     patterns, problem = allow_patterns(adapter)
     if problem:
         outcome.messages.append(f"{OFF_PREFIX}: {problem}")

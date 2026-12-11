@@ -22,7 +22,7 @@ def inspect(runtime=None, role=None, *, project=None, stage="initial"):
         adapter = {}
         if project is not None:
             located = configuration.locate(project, target)
-            adapter = configuration.read_adapter(located.adapter_path, target)
+            adapter = configuration.read_adapter(located.adapter_path, target, project=located.project)
             result["adapters"][target] = str(located.adapter_path)
         result["roles"][target] = {}
         prepared = None

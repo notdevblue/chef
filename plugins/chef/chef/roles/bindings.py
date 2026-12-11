@@ -2,12 +2,12 @@
 
 import copy
 import os
-import re
 import sys
 from pathlib import Path
 
 from chef.guards.slot_binding import read_slot_binding
 from chef.infrastructure.paths import same_path
+from chef.infrastructure.tokens import MissingToken, expand_tokens
 from chef.locations import PLUGIN_ROOT
 from chef.roles import contracts
 
@@ -17,7 +17,6 @@ ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall"
 ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "reviewer-small")
 RUNTIMES = ("claude", "grok", "codex")
 ROLE_KEYS = {logical: next(key for key, value in ALIASES.items() if value == logical) for logical in ROLES}
-VARIABLE = re.compile(r"\{(\w+)\}")
 
 
 def role_name(role):
@@ -64,10 +63,10 @@ def values(adapter, project, supplied=None):
 def expand_path(value, variables):
     if not isinstance(value, str) or not value or "\x00" in value:
         raise ValueError("role definition must be a nonempty path")
-    missing = sorted(set(VARIABLE.findall(value)) - set(variables))
-    if missing:
-        raise ValueError("role definition needs launch context: " + ", ".join(missing))
-    path = VARIABLE.sub(lambda match: str(variables[match.group(1)]), value)
+    try:
+        path = expand_tokens(value, variables)
+    except MissingToken as error:
+        raise ValueError("role definition needs launch context: " + ", ".join(error.names)) from error
     if not os.path.isabs(path):
         raise ValueError("role definition must expand to an absolute path")
     return os.path.normpath(path)
