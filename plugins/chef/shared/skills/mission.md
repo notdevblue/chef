@@ -26,6 +26,8 @@ Find/merge adapters in runtime order from [adapter-schema.md](../../skills/missi
 
 Inspect `<stateDir>/ACTIVE` and all running `mission.md` files. Show existing id/session/openedAt and obtain user confirmation that another window is not still running before resuming/closing; never seize a live session. Activity older than `mission.staleHours` (default 24) is merely suspected stale, not permission to close. Approved stale close uses `close-stale --force-close-stale` (removes ACTIVE, marks stopped, writes `force-close.log`). A running mission lacking matching ACTIVE needs a resume/stop decision; a new task requires deciding what to do with the existing mission first.
 
+When resume is blocked by a worker reservation, preview it with `chef mission recover` and do not close ACTIVE. Drain confirmation is written only by that reservation's supervisor, so a closed owner session cannot leave it. After the user confirms, any runtime may release the stopped reservation with `--force-takeover` on `chef mission recover --apply` or on `chef mission enter --mode resume`. Live tracked processes still block the release. The release drops the lease and leaves ACTIVE, the unit, workspace edits, and the previous result in place. Then enter and resume, and inspect the unfinished changes.
+
 ## Mission transitions
 
 For Claude/Codex/Grok, execute each transition **alone** from the actual working root, replacing action `open` with `resume`/`close` as needed:

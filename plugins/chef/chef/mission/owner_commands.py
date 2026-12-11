@@ -95,7 +95,7 @@ def _literal_route(command, tool, cwd):
     return _route(script, argv, cwd)
 
 
-def _snapshot(cwd, runtime):
+def _snapshot(cwd, runtime, *, allow_other_runtime=False):
     from chef.guards import mission
 
     try:
@@ -104,7 +104,10 @@ def _snapshot(cwd, runtime):
     except UsageError as error:
         raise ValueError(str(error)) from error
     active = mission.read_active(mission.state_dir_of(located.project, adapter))
-    if active.corrupt or not active.id or not active.session or active.runtime != runtime:
+    # Recovery is the exception: a new coordinator may be a different runtime
+    # from the ACTIVE owner. Every other owner operation still requires a match.
+    if (active.corrupt or not active.id or not active.session or active.runtime not in RUNTIMES
+            or (active.runtime != runtime and not allow_other_runtime)):
         raise ValueError("Chef operation requires a current ACTIVE owner")
     return {"project": os.path.realpath(located.project), "adapter": _digest(adapter),
             "active": active._asdict()}
@@ -143,7 +146,7 @@ def prepare(payload, command, tool):
             or not payload.get("session_id")):
         raise ValueError("Chef owner operation requires the native coordinator")
     action, argv = route
-    snapshot = _snapshot(cwd, runtime)
+    snapshot = _snapshot(cwd, runtime, allow_other_runtime=action == "recovery")
     if action == "recovery":
         from chef.mission import recovery
         args = recovery.options(argv)
@@ -186,7 +189,7 @@ def consume(route, argv, *, project, mission, runtime, session):
                 or not 0 <= time.time() - previous["createdAt"] <= TTL_SECONDS
                 or previous.get("implementation") != execution_digest()):
             raise ValueError("Chef owner operation receipt is stale, consumed or invalid")
-        snapshot = _snapshot(cwd, runtime)
+        snapshot = _snapshot(cwd, runtime, allow_other_runtime=route == "recovery")
         if route == "recovery":
             from chef.mission import recovery
             args = recovery.options(argv)

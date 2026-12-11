@@ -66,13 +66,20 @@ def reserve(root, stopped_pids, *, native=False, previous_result=True, unit="R1"
     return store, record, directory
 
 
-def args_for(key, *, session=NEW, runtime="codex", apply=True, handoff=False):
+def args_for(key, *, session=NEW, runtime="codex", apply=True, handoff=False, force=False):
     argv = ["--runtime", runtime, "--mission", CID, "--job", key]
     if apply:
         argv += ["--session", session, "--apply"]
     if handoff:
         argv += ["--handoff-from", OLD]
+    if force:
+        argv.append("--force-takeover")
     return argv
+
+
+def unconfirmed(directory):
+    (directory / "execution-drain.json").write_text(
+        json.dumps({"schema": 1, "status": "unconfirmed"}), encoding="utf-8")
 
 
 def authorization(root, argv, *, session=NEW, runtime="codex", agent_id=None):
@@ -293,10 +300,16 @@ def test_pid_reuse_does_not_turn_the_old_stopped_attempt_into_a_live_one(project
     assert store.get(job["key"])["status"] == "failed"
 
 
-def test_pre_handoff_recovery_allows_normal_entry_and_resume(project, stopped_pids, monkeypatch):
+def test_other_runtime_force_takeover_unblocks_resume(project, stopped_pids, monkeypatch):
     root, _ = project
     set_owner(root, OLD)
-    store, job, _ = reserve(root, stopped_pids)
+    store, job, directory = reserve(root, stopped_pids)
+    unconfirmed(directory)
+    _, other, other_directory = reserve(root, stopped_pids, unit="R2")
+    unconfirmed(other_directory)
+    fruit = (root / "fruit.txt").read_bytes()
+    active_bytes = (root / "state/ACTIVE").read_bytes()
+    units = (root / "state/sample/units.tsv").read_bytes()
 
     def health_from_real_registry(*args, **kwargs):
         busy = service._store_busy(root, store.root, required=True)
@@ -304,18 +317,42 @@ def test_pre_handoff_recovery_allows_normal_entry_and_resume(project, stopped_pi
 
     monkeypatch.setattr(service, "run", health_from_real_registry)
     monkeypatch.setattr(service, "public", lambda value: value)
-    first = mission_entry.enter(str(root), "codex", "resume", NEW, CID)
-    assert first["action"] == "needs-input"
-    assert "mission recover" in first["next"]
-    argv = args_for(job["key"], handoff=True)
-    assert not authorization(root, argv).deny
+    blocked = mission_entry.enter(str(root), "grok", "resume", NEW, CID)
+    assert blocked["action"] == "needs-input"
+    assert blocked["takeover"]["available"] is True and blocked["takeover"]["anyRuntime"] is True
+    preview = args_for(job["key"], runtime="grok", handoff=True, apply=False)
+    viewed = recovery.run(recovery.options(preview), preview)["jobs"][0]
+    assert viewed["releasable"] is False and viewed["forceTakeover"] is True
+    held = args_for(job["key"], runtime="grok", handoff=True)
+    assert not authorization(root, held, runtime="grok").deny
+    with pytest.raises(recovery.DrainUnconfirmed):
+        recovery.run(recovery.options(held), held)
+    assert store.get(job["key"], reconcile=False)["status"] == "needs-inspection"
+    argv = args_for(job["key"], runtime="grok", handoff=True, force=True)
+    assert not authorization(root, argv, runtime="grok").deny
     assert recovery.run(recovery.options(argv), argv)["released"]
+    final = store.get(job["key"])
+    assert final["status"] == "failed"
+    assert final["result"]["errorCode"] == "reservation_released"
+    assert final["result"]["recovery"]["proof"] == "operator-force-takeover"
+    assert final["result"]["recovery"]["drainConfirmed"] is False
+    assert tuple(final["result"]["recovery"]["discarded"]) == recovery.DISCARDED
+    assert tuple(final["result"]["recovery"]["kept"]) == recovery.KEPT
+    assert final["request"]["ownerRuntime"] == "codex" and final["request"]["ownerSession"] == OLD
+    assert store._read_payload(final["result"]["previousResultRef"], 1024)["error"] == "worker implementation changed during execution"
+    assert (root / "state/ACTIVE").read_bytes() == active_bytes
+    assert (root / "fruit.txt").read_bytes() == fruit
+    assert (root / "state/sample/units.tsv").read_bytes() == units
+    assert mission_entry.enter(str(root), "grok", "resume", NEW, CID)["action"] == "needs-input"
+    resumed = mission_entry.enter(str(root), "grok", "resume", NEW, CID, force_takeover=True)
+    assert resumed["action"] == "continue"
+    assert other["key"] in resumed["takeover"]["releasedJobs"]
+    assert store.get(other["key"])["status"] == "failed"
     assert mission.read_active(root / "state").session == OLD
-    assert mission_entry.enter(str(root), "codex", "resume", NEW, CID)["action"] == "continue"
-    argv = ["resume", CID, "--runtime", "codex", "--project", str(root),
-            "--session", NEW, "--request", "resume-after-recovery"]
-    request = transitions.arguments(argv)
-    outcome = transitions.prepare({"cwd": str(root), "han_runtime": "codex", "session_id": NEW}, request)
+    request = transitions.arguments(["resume", CID, "--runtime", "grok", "--project", str(root),
+                                     "--session", NEW, "--request", "resume-after-recovery"])
+    outcome = transitions.prepare({"cwd": str(root), "han_runtime": "grok", "session_id": NEW}, request)
     assert not outcome.deny
     transitions.execute(request)
     assert mission.read_active(root / "state").session == NEW
+    assert mission.read_active(root / "state").runtime == "grok"
