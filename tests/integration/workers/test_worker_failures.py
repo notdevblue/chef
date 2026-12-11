@@ -9,7 +9,6 @@ from chef.mission.contracts import UNIT_HEADER
 from chef.workers import controller
 from chef.workers.store import Store
 
-
 def make_project(tmp_path, monkeypatch):
     monkeypatch.delenv("CHEF_WORKERS_MODE", raising=False)
     global_config = tmp_path / "user preferences" / "config.json"
@@ -42,11 +41,9 @@ def make_project(tmp_path, monkeypatch):
     return SimpleNamespace(root=root, state=state, request=request, store=Store(tmp_path / "worker state"),
                            adapter=adapter, global_config=global_config)
 
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     return make_project(tmp_path, monkeypatch)
-
 
 def choose(monkeypatch, target):
     def candidates(adapter, cwd, role, **options):
@@ -56,7 +53,6 @@ def choose(monkeypatch, target):
     monkeypatch.setattr(controller.backends, "candidates", candidates)
 
 from tests.support import scenario
-
 
 def test_worker_admission_failure_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -138,7 +134,6 @@ def test_worker_admission_failure_1(tmp_path, capsys):
                         assert job["native"] is True
                         assert job["actualRole"] == "example-native-builder"
                         assert job["route"].get("policy") == ""
-
 
 def test_worker_admission_failure_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

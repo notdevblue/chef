@@ -8,6 +8,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+from chef.infrastructure.paths import same_literal_path
+
+# IO_REPARSE_TAG_APPEXECLINK. Windows app execution aliases are not readable files.
+APPEXEC_LINK = 0x8000001B
+
 
 def running_executable():
     """Return this process image without launching or trusting another alias."""
@@ -24,6 +29,60 @@ def running_executable():
     if not length or length >= len(buffer):
         raise OSError("cannot identify the running Python image")
     return Path(buffer.value).resolve(strict=True)
+
+
+def same_running_image(selected):
+    """True when `selected` names this process, before any other alias is trusted."""
+    if same_literal_path(selected, sys.executable):
+        return True
+    return same_literal_path(selected, running_executable())
+
+
+def digest_file(path):
+    """Hash one absolute regular file. Symlinks are not authority."""
+    path = Path(path)
+    if not path.is_absolute() or not path.is_file() or path.is_symlink():
+        raise ValueError("query authority must be an absolute regular file")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def executable_path(value):
+    """Resolve an executable, including this process's Windows app alias."""
+    path = Path(value)
+    if not path.is_absolute():
+        raise ValueError("query provider executable must be an absolute path")
+    try:
+        path = path.resolve(strict=True)
+        digest_file(path)
+        return path
+    except OSError:
+        # App execution aliases cannot be read as files. Only the alias of this
+        # already-running Python can be resolved without launching it.
+        if os.name != "nt" or not same_literal_path(value, sys.executable):
+            raise
+        actual = running_executable()
+        digest_file(actual)
+        return actual
+
+
+def alias_identity(path):
+    metadata = Path(path).lstat()
+    return {"device": metadata.st_dev, "inode": metadata.st_ino, "mtimeNs": metadata.st_mtime_ns,
+            "size": metadata.st_size, "tag": getattr(metadata, "st_reparse_tag", 0)}
+
+
+def current_app_alias(image):
+    """Bind only the current Windows app alias, never a discovered file alias."""
+    if os.name != "nt" or same_literal_path(sys.executable, image):
+        return None
+    try:
+        digest_file(sys.executable)
+        return None
+    except (OSError, ValueError):
+        identity = alias_identity(sys.executable)
+        if identity["tag"] != APPEXEC_LINK:
+            return None
+        return {"path": str(Path(sys.executable).absolute()), "identity": identity}
 
 
 def launcher_directory(environment=None, cache_root=None):

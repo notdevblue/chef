@@ -1,7 +1,6 @@
-"""Worker results and short deadlines fail closed without a one-second wait."""
+"""Worker results fail closed without treating an error event as success."""
 import json
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -28,7 +27,6 @@ def test_role_override_cannot_inject_instructions():
         with pytest.raises(ValueError):
             claude.role_config("researcher", {"researcher": override})
 
-
 @pytest.mark.skipif(os.name != "posix", reason="process-group cleanup requires POSIX")
 def test_short_timeout_stops_a_term_ignoring_descendant(tmp_path):
     pidfile = tmp_path / "child.pid"
@@ -48,7 +46,11 @@ def test_short_timeout_stops_a_term_ignoring_descendant(tmp_path):
         except ProcessLookupError:
             return
         stat = Path(f"/proc/{pid}/stat")
-        if stat.exists() and stat.read_text(encoding="utf-8").split()[2] == "Z":
+        try:
+            state = stat.read_text(encoding="utf-8").split()[2]
+        except FileNotFoundError:
+            continue
+        if state == "Z":
             return
         time.sleep(0.02)
     pytest.fail("descendant survived a short timeout")

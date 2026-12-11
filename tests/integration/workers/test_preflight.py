@@ -9,7 +9,6 @@ from chef.cli import doctor
 from chef.infrastructure import user_config
 from chef.workers import backends, controller, policy, preflight
 
-
 def make_environment(tmp_path, monkeypatch):
     config = tmp_path / "home/config.json"
     config.parent.mkdir()
@@ -18,15 +17,12 @@ def make_environment(tmp_path, monkeypatch):
     monkeypatch.setattr(backends, "auth", lambda *_: pytest.fail("static checks must not authenticate"))
     return config
 
-
 @pytest.fixture
 def environment(tmp_path, monkeypatch):
     return make_environment(tmp_path, monkeypatch)
 
-
 def configure(path, workers):
     path.write_text(json.dumps({"workers": workers}), encoding="utf-8")
-
 
 def role_file(tmp_path, runtime):
     path = tmp_path / (runtime + (".toml" if runtime == "codex" else ".md"))
@@ -34,14 +30,12 @@ def role_file(tmp_path, runtime):
                     else '---\nmodel: inherit\neffort: high\n---\nInspect assigned inputs.\n', encoding="utf-8")
     return str(path)
 
-
 def inspect(adapter, runtime):
     report = doctor.Report()
     doctor.check_worker_roles(report, "plain", adapter, [], runtime)
     return report
 
 from tests.support import scenario
-
 
 def test_backend_preflight_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -102,7 +96,6 @@ def test_backend_preflight_1(tmp_path, capsys):
                         assert not report.failed
                         assert any(row["level"] == "WARN" and "codex" in row["text"] for row in report.rows)
 
-
 def test_backend_preflight_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -159,7 +152,6 @@ def test_backend_preflight_2(tmp_path, capsys):
                         adapter = {"workers": {"backend": backend, "roleContracts": {"researcher": "not consumed"},
                                                "roleDefinitions": {"grok": {"unused": "/nonexistent"}}}}
                         assert not inspect(adapter, "hermes").failed
-
 
 def test_backend_preflight_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

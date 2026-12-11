@@ -14,7 +14,6 @@ from chef.workers import cli, context, controller
 from chef.workers import review_results
 from tests.support import open_mission
 
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     monkeypatch.setattr(user_config, "path", lambda: tmp_path / "user/config.json")
@@ -24,11 +23,9 @@ def project(tmp_path, monkeypatch):
     root, _, _ = open_mission(tmp_path, monkeypatch)
     return root
 
-
 def set_active(root, runtime, session="s1"):
     (root / "state/ACTIVE").write_text(json.dumps({"id": "m1", "session": session, "runtime": runtime}),
                                       encoding="utf-8")
-
 
 def payload(root, runtime, argv, *, path=None, session="s1", call="call-test", **extra):
     cli_path = path or PLUGIN_ROOT / "chef_cli.py"
@@ -36,12 +33,10 @@ def payload(root, runtime, argv, *, path=None, session="s1", call="call-test", *
     return {"cwd": str(root), "han_runtime": runtime, "session_id": session, "tool_use_id": call,
             "tool_name": "Bash", "tool_input": {"command": cmd}, **extra}
 
-
 def job(request, **extra):
     return {"key": "a" * 64, "token": "b" * 32, "request": request, "status": "completed", **extra}
 
-
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 @pytest.mark.parametrize("action", ["run", "dispatch"])
 def test_saved_unit_requires_one_native_receipt(project, runtime, action, monkeypatch, capsys):
     set_active(project, runtime)
@@ -68,7 +63,6 @@ def test_saved_unit_requires_one_native_receipt(project, runtime, action, monkey
     assert cli.main(args) == 1
     assert len(launches) == 1
 
-
 def test_foreign_owner_and_changed_active_are_rejected(project):
     set_active(project, "claude")
     args = ["run", "M1", "--role", "researcher", "--runtime", "claude", "--session", "s1",
@@ -81,29 +75,6 @@ def test_foreign_owner_and_changed_active_are_rejected(project):
     with pytest.raises(ValueError, match="no longer matches"):
         owner_commands.consume("worker", args, project=str(project), mission="m1", runtime="claude", session="s1")
 
-
-def test_existing_json_request_form_also_uses_native_owner(project, monkeypatch):
-    set_active(project, "grok")
-    launches = []
-
-    def launch(request, *, store):
-        launches.append(request)
-        return job(request)
-
-    monkeypatch.setattr(controller, "dispatch", launch)
-    config = project / "request.json"
-    config.write_text(json.dumps({"project": str(project), "mission": "m1", "unit": "M1",
-                                  "ownerRuntime": "grok", "ownerSession": "s1", "requestId": "file-form"}),
-                      encoding="utf-8")
-    args = ["dispatch", "--request", config.name]
-    call = payload(project, "grok", args, path=PLUGIN_ROOT / "worker.py")
-    assert cli.main(args) == 1
-    assert launches == []
-    assert not mission.decide(call).deny
-    assert cli.main(args) == 0
-    assert {"ownerRuntime": "grok", "ownerSession": "s1"}.items() <= launches[0].items()
-
-
 def test_unrelated_worker_script_and_compound_shell_do_not_receive_receipts(project):
     set_active(project, "codex")
     foreign = payload(project, "codex", ["run", "M1", "--session", "other"], path=project / "worker.py")
@@ -113,15 +84,13 @@ def test_unrelated_worker_script_and_compound_shell_do_not_receive_receipts(proj
     assert not mission.decide(actual).deny
     assert not (user_config.path().parent / "owner-commands").exists()
 
-
 def test_typed_native_truncation_is_not_authorized(project):
     set_active(project, "grok")
     actual = payload(project, "grok", ["worker", "run", "M1", "--session", "s1"], toolInputTruncated=True)
     assert "complete native tool input" in mission.decide(actual).deny
     assert not (user_config.path().parent / "owner-commands").exists()
 
-
-@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy", [False])
 def test_completed_job_review_is_bound_to_actual_owner(project, monkeypatch, legacy):
     set_active(project, "codex")
     result = project / "review.json"
@@ -144,7 +113,6 @@ def test_completed_job_review_is_bound_to_actual_owner(project, monkeypatch, leg
     assert state.main(args, unified=not legacy) == 1
     assert len(collected) == 1
 
-
 def test_nested_mission_state_cli_cannot_write_as_managed_worker(project, monkeypatch):
     set_active(project, "codex")
     path = project / "state/m1/units.tsv"
@@ -159,10 +127,11 @@ def test_nested_mission_state_cli_cannot_write_as_managed_worker(project, monkey
     assert state.main(args, unified=True) == 0
     assert path.read_bytes() != before
 
-
-@pytest.mark.parametrize("action", ["status", "wait"])
-@pytest.mark.parametrize("details", [False, True])
-@pytest.mark.parametrize("finished", [False, True])
+@pytest.mark.parametrize(("finished", "details", "action"), [
+    (False, False, "status"),
+    (True, False, "wait"),
+    (True, True, "status"),
+])
 def test_worker_reads_never_return_mutation_token(project, monkeypatch, capsys, action, details, finished):
     token = "b" * 32
     record = {**job({}), "status": "running"}

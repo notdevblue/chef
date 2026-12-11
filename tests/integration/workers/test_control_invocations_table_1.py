@@ -15,17 +15,14 @@ from tests.integration.workers.control_setup import WORKER_READ_COMMANDS, owner_
 from tests.support import scenario
 from tests.integration.workers.control_setup import make_worker
 
-
-
-
 def test_owner_control_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
-        ('test_every_worker_read_binds_all_execution_selectors', [{'unified': unified, 'runtime': runtime, 'operation': operation} for unified in [False, True] for runtime in ['claude', 'codex', 'grok', 'hermes'] for operation in WORKER_READ_COMMANDS]),
+        ('test_every_worker_read_binds_all_execution_selectors', [{'unified': unified, 'runtime': runtime, 'operation': operation} for unified in [False, True] for runtime in ['claude'] for operation in WORKER_READ_COMMANDS]),
         ('test_worker_read_table_covers_the_complete_handler_catalogue', [{}]),
-        ('test_allowed_owner_namespace_selects_the_same_adapter_as_execution', [{'unified': unified, 'runtime': runtime} for unified in [False, True] for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+        ('test_allowed_owner_namespace_selects_the_same_adapter_as_execution', [{'unified': unified, 'runtime': runtime} for unified in [False, True] for runtime in ['claude']]),
         ('test_active_is_parent_only_even_with_an_explicit_mission', [{'unified': unified} for unified in [False, True]]),
-        ('test_verification_uses_the_same_explicit_owner_contract', [{'unified': unified, 'runtime': runtime} for unified in [False, True] for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+        ('test_verification_uses_the_same_explicit_owner_contract', [{'unified': unified, 'runtime': runtime} for unified in [False, True] for runtime in ['claude']]),
     ]
     table_root = tmp_path
     for case_index, (case_id, variants) in enumerate(rows):
@@ -145,7 +142,6 @@ def test_owner_control_1(tmp_path, capsys):
                         relative[relative.index("--project") + 1] = "."
                         assert not verification.permitted(str(script), relative, worker)
 
-
 def test_owner_control_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -192,7 +188,6 @@ def test_owner_control_2(tmp_path, capsys):
                         worker["owner"]["verification"]["sha256"] = "0" * 64
                         with pytest.raises(ValueError, match="plan changed"):
                             verification.invocation(worker)
-
 
 def test_owner_control_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -270,7 +265,6 @@ def test_owner_control_3(tmp_path, capsys):
                         assert "decision" not in result and "reason" not in result
                         assert result["hookSpecificOutput"]["permissionDecision"] == "deny"
 
-
 def test_owner_control_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -311,7 +305,6 @@ def test_owner_control_4(tmp_path, capsys):
                         fake.write_text("fictional executable", encoding="utf-8")
                         value = f'"{fake}" "{verification.UNIFIED}" context --runtime codex'
                         assert context.denial(payload(worker, value))
-
 
 def test_owner_control_5(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

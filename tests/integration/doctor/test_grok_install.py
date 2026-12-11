@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from chef.cli import doctor
+from chef.cli import grok_doctor
 
 from tests.support import scenario
 
@@ -23,8 +24,8 @@ def test_grok_checks_follow_the_installed_plugin(tmp_path, monkeypatch):
             return SimpleNamespace(returncode=code, stdout=payload, stderr="")
         return SimpleNamespace(returncode=1, stdout="", stderr="")
 
-    monkeypatch.setattr(doctor.shutil, "which", lambda command: "/usr/bin/grok" if command == "grok" else None)
-    monkeypatch.setattr(doctor.subprocess, "run", run)
+    monkeypatch.setattr(grok_doctor.shutil, "which", lambda command: "/usr/bin/grok" if command == "grok" else None)
+    monkeypatch.setattr(grok_doctor.subprocess, "run", run)
     running_root = Path(doctor.PLUGIN)
     running = json.loads((running_root / ".grok-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
     installed = tmp_path / "grok-plugin"

@@ -10,9 +10,6 @@ from tests.integration.workers.read_setup import digest, worker, provider_settin
 from tests.support import scenario
 from tests.integration.workers.read_setup import make_worker
 
-
-
-
 def test_scoped_query_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -60,7 +57,6 @@ def test_scoped_query_1(tmp_path, capsys):
                         with pytest.raises(ValueError, match="1 MiB"):
                             queries.execute(worker, queries.parse(["read", "--path", "large.txt"]))
 
-
 def test_scoped_query_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -107,7 +103,6 @@ def test_scoped_query_2(tmp_path, capsys):
                         settings["readOnlyQueries"]["catalog"]["command"] = [sys.executable, str(script), ""]
                         with pytest.raises(ValueError, match="fixed argv"):
                             queries.bind(settings, worker["cwd"])
-
 
 def test_scoped_query_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -160,7 +155,6 @@ def test_scoped_query_3(tmp_path, capsys):
                         assert "read.file" in candidate["capabilities"]
                         assert "query:catalog" not in candidate["capabilities"]
 
-
 def test_scoped_query_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -206,7 +200,6 @@ def test_scoped_query_4(tmp_path, capsys):
                         payload = {"han_worker": worker, "tool_name": "PowerShell",
                                    "tool_input": {"command": f'"{binding["python"]}" "{alias}" query read --path chapter.txt'}}
                         assert queries.invocation_denial(payload)
-
 
 def test_scoped_query_5(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

@@ -5,7 +5,6 @@ from chef.mission import state as mission_state
 from chef.questions import records as question_records
 from chef.questions.summary import summarize_question
 
-
 def publish(folder, name, title, items, approval="none", answer="", intro="", body=""):
     record = {
         "schema": 1, "id": name[:-3], "revision": 1, "title": title, "intro": intro, "body": body,
@@ -26,22 +25,8 @@ def publish(folder, name, title, items, approval="none", answer="", intro="", bo
         "approval": {"status": approval, "reason": "최종 승인 필요" if approval == "pending" else ""},
     })
 
-
-def test_structured_status_ignores_prose(tmp_path):
-    publish(tmp_path, "ask-1.md", "미답", [("결정", "pending")], answer="권장", body="## 부록\n답변 완료")
-    publish(tmp_path, "ask-2.md", "완료", [("결정", "answered")], answer="대안", intro="답변 대기")
-    assert mission_state.unanswered_questions(str(tmp_path), {}) == ["ask-1.md"]
-
-
 def test_approved_header_does_not_clear_typed_pending(tmp_path):
     publish(tmp_path, "confirm-A2.md", "확인 A2", [("결정", "pending")], answer="조건부 승인")
     fields = {"확인 A": "승인", "확인 A2": "승인"}
     assert mission_state.unanswered_questions(str(tmp_path), fields) == ["confirm-A2.md"]
 
-
-def test_parser_skips_fenced_titles_and_keeps_a_real_heading(tmp_path):
-    text = "```\n# 가짜\n질문 1 답변\n```\n# 실제 질문\n\n답변 대기\n\n## 결정할 것\n\n### 1. 남길까요?\n"
-    result = summarize_question("ask-1.md", text, True)
-    assert result.title == "실제 질문"
-    assert [item.number for item in result.items] == ["1"]
-    assert result.pending

@@ -3,7 +3,6 @@ import pytest
 
 from chef.mission import unit_scope
 
-
 def test_existing_legacy_file_lists_are_exact_and_all_or_nothing(tmp_path):
     (tmp_path / "src").mkdir()
     for name in ("src/first.py", "second.py"):
@@ -19,21 +18,6 @@ def test_existing_legacy_file_lists_are_exact_and_all_or_nothing(tmp_path):
     assert unit_scope.files(tmp_path, "src/first.py,second.py") == ["src/first.py,second.py"]
     assert unit_scope.files(tmp_path, json.dumps(files)) == files
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_redirected_directory_is_not_a_declared_scope(tmp_path):
     outside = tmp_path / "outside"
     root = tmp_path / "project"
@@ -46,7 +30,6 @@ def test_redirected_directory_is_not_a_declared_scope(tmp_path):
     assert unit_scope.declared_scope(root, "redirected/") == []
 
 from tests.support import scenario
-
 
 def test_declared_scope_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -86,7 +69,6 @@ def test_declared_scope_1(tmp_path, capsys):
                         expected = values['expected']
                         assert unit_scope.declared_scope(tmp_path, cell) == expected
                         assert unit_scope.files(tmp_path, cell) == []
-
 
 def test_declared_scope_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

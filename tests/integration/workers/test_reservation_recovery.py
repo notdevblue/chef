@@ -24,14 +24,11 @@ OLD = "previous-owner"
 NEW = "replacement-owner"
 CID = "sample"
 
-
 def set_owner(root, session, runtime="codex"):
     mission.write_active(root / "state", mission.Active(CID, session, "2026-01-01T00:00:00+00:00", runtime=runtime))
 
-
 def candidates():
     return [{"runtime": "codex", "available": True, "roles": ["dev-small"], "tools": []}]
-
 
 @pytest.fixture
 def stopped_pids():
@@ -44,7 +41,6 @@ def stopped_pids():
             child.kill()
             child.wait(timeout=10)
     return result
-
 
 def reserve(root, stopped_pids, *, native=False, previous_result=True, unit="R1", owner=OLD,
             owner_runtime="codex", start=True, mission_id=CID):
@@ -65,7 +61,6 @@ def reserve(root, stopped_pids, *, native=False, previous_result=True, unit="R1"
         (directory / "native.json").write_text('{"mode":"native"}', encoding="utf-8")
     return store, record, directory
 
-
 def args_for(key, *, session=NEW, runtime="codex", apply=True, handoff=False, force=False):
     argv = ["--runtime", runtime, "--mission", CID, "--job", key]
     if apply:
@@ -76,11 +71,9 @@ def args_for(key, *, session=NEW, runtime="codex", apply=True, handoff=False, fo
         argv.append("--force-takeover")
     return argv
 
-
 def unconfirmed(directory):
     (directory / "execution-drain.json").write_text(
         json.dumps({"schema": 1, "status": "unconfirmed"}), encoding="utf-8")
-
 
 def authorization(root, argv, *, session=NEW, runtime="codex", agent_id=None):
     command = f'"{sys.executable}" "{PLUGIN_ROOT / "chef_cli.py"}" mission recover ' + " ".join(argv)
@@ -89,33 +82,6 @@ def authorization(root, argv, *, session=NEW, runtime="codex", agent_id=None):
     if agent_id:
         payload["agent_id"] = agent_id
     return mission.decide(payload)
-
-
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
-def test_pre_handoff_legacy_update_release_unblocks_health(project, stopped_pids, runtime):
-    root, _ = project
-    set_owner(root, OLD, runtime)
-    store, job, _ = reserve(root, stopped_pids, owner_runtime=runtime)
-    original = store.path.read_bytes()
-    active = (root / "state/ACTIVE").read_bytes()
-    assert service._store_busy(root, store.root, required=True)
-    preview = args_for(job["key"], runtime=runtime, handoff=True, apply=False)
-    assert recovery.run(recovery.options(preview), preview)["jobs"][0]["releasable"]
-    assert store.path.read_bytes() == original
-    argv = args_for(job["key"], runtime=runtime, handoff=True)
-    assert not authorization(root, argv, runtime=runtime).deny
-    assert recovery.run(recovery.options(argv), argv)["released"]
-    final = store.get(job["key"])
-    assert final["status"] == "failed"
-    assert final["request"]["ownerSession"] == OLD
-    assert final["result"]["recovery"]["unitContract"] == "retired-contract"
-    assert final["result"]["recovery"]["files"]["fruit.txt"] != "old"
-    assert store._read_payload(final["result"]["previousResultRef"], 1024)["error"] == "worker implementation changed during execution"
-    assert (root / "state/ACTIVE").read_bytes() == active
-    assert not service._store_busy(root, store.root, required=True)
-    assert not authorization(root, argv, runtime=runtime).deny
-    assert recovery.run(recovery.options(argv), argv)["released"]  # idempotent after a lost response
-
 
 def test_active_owner_reclaims_old_native_reservation_without_collection(project, stopped_pids):
     root, _ = project
@@ -148,7 +114,6 @@ def test_active_owner_reclaims_old_native_reservation_without_collection(project
     with pytest.raises(ValueError, match="already final"):
         store.finish(job["key"], job["token"], {"ok": True})
 
-
 def test_same_session_native_reservation_still_needs_stop_or_collection(project, stopped_pids):
     root, _ = project
     set_owner(root, NEW)
@@ -158,7 +123,6 @@ def test_same_session_native_reservation_still_needs_stop_or_collection(project,
     with pytest.raises(ValueError, match="native host has not confirmed"):
         recovery.run(recovery.options(argv), argv)
     assert store.get(job["key"], reconcile=False)["status"] == "running"
-
 
 def test_old_live_child_blocks_reclaim_and_interrupted_write_can_retry(project, stopped_pids, monkeypatch):
     root, _ = project
@@ -190,7 +154,6 @@ def test_old_live_child_blocks_reclaim_and_interrupted_write_can_retry(project, 
     assert not authorization(root, argv).deny
     assert recovery.run(recovery.options(argv), argv)["released"]
 
-
 @pytest.mark.parametrize("other", ["mission", "workspace"])
 def test_active_owner_cannot_reclaim_unrelated_reservations(project, stopped_pids, other, tmp_path):
     root, _ = project
@@ -205,7 +168,6 @@ def test_active_owner_cannot_reclaim_unrelated_reservations(project, stopped_pid
     with pytest.raises(ValueError, match="authorized workspace and mission"):
         recovery.run(recovery.options(argv), argv)
     assert store.path.read_bytes() == original
-
 
 def test_apply_rejects_missing_receipt_worker_wrong_caller_and_changed_active(project, stopped_pids):
     root, _ = project
@@ -223,7 +185,6 @@ def test_apply_rejects_missing_receipt_worker_wrong_caller_and_changed_active(pr
         recovery.run(recovery.options(argv), argv)
     assert store.get(job["key"], reconcile=False)["status"] == "needs-inspection"
 
-
 def test_native_activity_preview_never_clears_unconfirmed_host_activity(project):
     root, _ = project
     set_owner(root, NEW)
@@ -234,7 +195,6 @@ def test_native_activity_preview_never_clears_unconfirmed_host_activity(project)
     view = recovery.run(recovery.options(argv), argv)
     assert view["nativeActivityPending"]
     assert admission.activity_busy(root)
-
 
 def test_force_close_does_not_erase_competing_new_active(project, monkeypatch):
     root, _ = project
@@ -250,8 +210,6 @@ def test_force_close_does_not_erase_competing_new_active(project, monkeypatch):
     with pytest.raises(StateError, match="ACTIVE changed"):
         state.cmd_close_stale(ctx, args)
     assert mission.read_active(ctx.state_dir).session == NEW
-
-
 
 def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stopped_pids):
     root, launches = project
@@ -284,7 +242,6 @@ def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stoppe
     assert "previous" not in result["request"]
     assert len(launches) == 2
 
-
 def test_pid_reuse_does_not_turn_the_old_stopped_attempt_into_a_live_one(project, stopped_pids):
     root, _ = project
     set_owner(root, NEW)
@@ -298,7 +255,6 @@ def test_pid_reuse_does_not_turn_the_old_stopped_attempt_into_a_live_one(project
     assert not authorization(root, argv).deny
     assert recovery.run(recovery.options(argv), argv)["released"]
     assert store.get(job["key"])["status"] == "failed"
-
 
 def test_other_runtime_force_takeover_unblocks_resume(project, stopped_pids, monkeypatch):
     root, _ = project

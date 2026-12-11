@@ -13,8 +13,6 @@ from tests.support import scenario
 
 from tests.unit.test_shared_allow_once import make_invocation, invocation, use, token
 
-
-
 def test_shared_approval_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -84,7 +82,6 @@ def test_shared_approval_1(tmp_path, capsys):
                             use(invocation, **options)
                         assert token(invocation).read_bytes() == before
 
-
 def test_shared_approval_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -147,7 +144,6 @@ def test_shared_approval_2(tmp_path, capsys):
                         assert token(invocation).read_bytes() == b""
                         assert use(invocation, "alpha") is False
 
-
 def test_shared_approval_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -199,7 +195,6 @@ def test_shared_approval_3(tmp_path, capsys):
                         participants = values['participants']
                         with pytest.raises(broker.SharedAllowOnceError):
                             use(invocation, participants=participants)
-
 
 def test_shared_approval_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -254,7 +249,6 @@ def test_shared_approval_4(tmp_path, capsys):
                         assert first["cwd"] == os.path.normcase(str(Path(payload["cwd"]) / "nested"))
                         assert first["han_origin_cwd"] == payload["cwd"]
                         assert "cwd" not in first["tool_input"]
-
 
 def test_shared_approval_5(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

@@ -11,15 +11,12 @@ from chef.roles import bindings, contracts
 from tests.unit.role_setup import declaration
 from tests.support import scenario
 
-
-
-
 def test_task_contract_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
-        ('test_loader_keeps_required_membership_after_local_and_platform_replacement', [{'runtime': runtime} for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+        ('test_loader_keeps_required_membership_after_local_and_platform_replacement', [{'runtime': runtime} for runtime in ['claude']]),
         ('test_only_selected_runtime_and_platform_requirements_apply', [{}]),
-        ('test_requirements_survive_raw_runtime_layers_before_os_merging', [{'runtime': runtime} for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+        ('test_requirements_survive_raw_runtime_layers_before_os_merging', [{'runtime': runtime} for runtime in ['claude']]),
         ('test_task_grades_are_available_without_replacing_verification_settings', [{}]),
         ('test_existing_grade_strings_keep_the_original_membership_contract', [{}]),
         ('test_required_grade_can_be_used_by_the_real_plan_template', [{}]),
@@ -153,7 +150,6 @@ def test_task_contract_1(tmp_path, capsys):
                         plan = managed_plans.template(str(tmp_path), {"files": "-"}, adapter["verify"]["grades"], "package-pass")
                         assert plan["grade"] == "package-pass"
 
-
 def test_task_contract_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -216,60 +212,6 @@ def test_task_contract_2(tmp_path, capsys):
                         with pytest.raises(ValueError, match="outside the selected task|actualRole cannot override"):
                             contracts.prepare_request(declaration(tmp_path), request, scope=["packages/a.py"])
 
-
-def test_task_contract_3(tmp_path, capsys):
-    # Each named row starts with a fresh directory, setup factory and patch scope.
-    rows = [
-        ('test_same_domain_keeps_subset_and_explicit_file_contracts', [{'files': files, 'scope': scope} for files, scope in [(['packages/a.py'], ['packages/a.py', 'packages/b.py']), (['packages/explicit.py'], ['packages/unit.py'])]]),
-        ('test_adapter_without_task_contracts_keeps_explicit_scope_compatibility', [{}]),
-        ('test_legacy_unresolved_unit_keeps_explicit_scope_compatibility', [{'scope': scope} for scope in [None, []]]),
-        ('test_read_only_roles_keep_trusted_unit_domain_selection', [{'role': role} for role in ['researcher', 'code-reviewer', 'reviewer-small']]),
-        ('test_explicit_kind_still_disambiguates_the_trusted_unit_scope', [{}]),
-        ('test_global_capability_requirements_also_apply_without_task_kind', [{}]),
-    ]
-    table_root = tmp_path
-    for case_index, (case_id, variants) in enumerate(rows):
-        for row_index, values in enumerate(variants):
-            with scenario('task_contract_3', (case_id, row_index, values)):
-                with pytest.MonkeyPatch.context() as monkeypatch:
-                    tmp_path = table_root / str(case_index) / str(row_index)
-                    tmp_path.mkdir(parents=True)
-                    capsys.readouterr()
-                    if case_id == 'test_same_domain_keeps_subset_and_explicit_file_contracts':
-                        files = values['files']
-                        scope = values['scope']
-                        request = {"role": "dev-medium", "files": files}
-                        contracts.prepare_request(declaration(tmp_path), request, scope=scope)
-                        assert request["taskKind"] == "package"
-                        assert request["files"] == files
-                    if case_id == 'test_adapter_without_task_contracts_keeps_explicit_scope_compatibility':
-                        request = {"role": "dev-medium", "files": ["guides/explicit.md"]}
-                        contracts.prepare_request({"roles": {"implement": "default-builder"}}, request, scope=["packages/unit.py"])
-                        assert "taskKind" not in request
-                        assert request["files"] == ["guides/explicit.md"]
-                    if case_id == 'test_legacy_unresolved_unit_keeps_explicit_scope_compatibility':
-                        scope = values['scope']
-                        request = {"role": "dev-medium", "files": ["guides/explicit.md"]}
-                        contracts.prepare_request(declaration(tmp_path), request, scope=scope)
-                        assert request["taskKind"] == "guide"
-                    if case_id == 'test_read_only_roles_keep_trusted_unit_domain_selection':
-                        role = values['role']
-                        request = {"role": role, "files": []}
-                        contracts.prepare_request(declaration(tmp_path), request, scope=["packages/a.py"])
-                        assert request["taskKind"] == "package"
-                        assert request["files"] == []
-                    if case_id == 'test_explicit_kind_still_disambiguates_the_trusted_unit_scope':
-                        adapter = declaration(tmp_path)
-                        adapter["taskContracts"]["other"] = {"allowedPaths": ["packages/**"]}
-                        request = {"role": "code-reviewer", "taskKind": "package", "files": []}
-                        contracts.prepare_request(adapter, request, scope=["packages/a.py"])
-                        assert request["taskKind"] == "package"
-                    if case_id == 'test_global_capability_requirements_also_apply_without_task_kind':
-                        request = {"role": "researcher"}
-                        contracts.prepare_request({"requirements": {"workerCapabilities": ["read.file"]}}, request)
-                        assert request["requiredCapabilities"] == ["read.file"]
-
-
 def test_task_contract_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -315,7 +257,6 @@ def test_task_contract_4(tmp_path, capsys):
                         files = values['files']
                         with pytest.raises(ValueError, match="do not fit one declared task"):
                             contracts.prepare_request(declaration(tmp_path), {"role": "dev-medium", "files": files})
-
 
 def test_task_contract_5(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

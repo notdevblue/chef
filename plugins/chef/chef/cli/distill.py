@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from chef.infrastructure.native_inventory import codex_home
 from chef.locations import PLUGIN_ROOT
 from chef.runtimes.grok import transcript as grok_transcript
 
@@ -65,7 +66,7 @@ def fold(text):
 
 def log_path(runtime="claude"):
     if runtime == "codex":
-        base = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+        base = codex_home()
     elif runtime == "grok":
         base = grok_transcript.grok_home()
     elif runtime == "hermes":

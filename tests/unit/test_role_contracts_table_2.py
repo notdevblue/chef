@@ -11,9 +11,6 @@ from chef.roles import bindings, contracts
 from tests.unit.role_setup import declaration
 from tests.support import scenario
 
-
-
-
 def test_task_contract_6(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [

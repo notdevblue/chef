@@ -7,25 +7,6 @@ import pytest
 
 from chef.guards.commands import classify_unified, single_command_tokens, single_control_invocation
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIX owned launcher contract")
 def test_owned_chef_python_aliases_preserve_interpreter_identity(tmp_path, monkeypatch):
     from chef.infrastructure.python import python_environment
@@ -36,7 +17,6 @@ def test_owned_chef_python_aliases_preserve_interpreter_identity(tmp_path, monke
     assert single_control_invocation("python -B chef_cli.py context --runtime codex") == (
         "chef_cli.py", ["context", "--runtime", "codex"])
 
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIX owned launcher contract")
 def test_identical_launcher_outside_the_fixed_alias_directories_is_not_authority(tmp_path):
     from chef.guards.commands import trusted_python
@@ -45,7 +25,6 @@ def test_identical_launcher_outside_the_fixed_alias_directories_is_not_authority
     environment = python_environment(cache_root=tmp_path / "unregistered-cache")
     alias = environment["PATH"].split(os.pathsep)[0] + "/python"
     assert not trusted_python(alias)
-
 
 @pytest.mark.parametrize("link_kind", ["hard", "symbolic"])
 def test_same_inode_does_not_grant_an_unregistered_literal_path(tmp_path, link_kind):
@@ -66,7 +45,6 @@ def test_same_inode_does_not_grant_an_unregistered_literal_path(tmp_path, link_k
     assert not same_literal_path(str(tmp_path / "child") + "/../original", original)
 
 from tests.support import scenario
-
 
 def test_literal_command_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -110,7 +88,6 @@ def test_literal_command_1(tmp_path, capsys):
                         arguments = values['arguments']
                         with pytest.raises(ValueError):
                             classify_unified(arguments)
-
 
 def test_literal_command_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

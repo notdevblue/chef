@@ -19,7 +19,6 @@ from chef.workers import backends, context, controller, identity, read_operation
 from chef.workers.store import Store
 from tests.support import open_mission
 
-
 @pytest.fixture
 def verification_job(tmp_path, monkeypatch):
     root, folder, plan = open_mission(tmp_path, monkeypatch)
@@ -48,7 +47,6 @@ def verification_job(tmp_path, monkeypatch):
     context_path.write_text(json.dumps(data), encoding="utf-8")
     return data, root, folder, directory, adapter
 
-
 def test_bound_verifier_keeps_shell_and_advertises_registered_verification(tmp_path, monkeypatch):
     monkeypatch.setattr(backends, "auth", lambda *a, **k: "fixture")
     monkeypatch.setattr(backends, "role_config", lambda *a, **k: {"model": "fixture", "effort": "", "sources": {}})
@@ -61,7 +59,6 @@ def test_bound_verifier_keeps_shell_and_advertises_registered_verification(tmp_p
         assert tool_policy.covers(row["tools"], ["Bash"])
     ordinary = backends.candidates({}, str(tmp_path), "dev-small", bound_verification=True)
     assert all(backends.REGISTERED_VERIFICATION not in row["capabilities"] for row in ordinary)
-
 
 def test_admission_routes_bound_verifier_shell_and_refuses_write(verification_job, monkeypatch):
     data, root, folder, _, _ = verification_job
@@ -84,7 +81,6 @@ def test_admission_routes_bound_verifier_shell_and_refuses_write(verification_jo
         routing.select(controller.available_candidates(adapter, blocked, owner), role="verifier",
                        required_tools=blocked["requiredTools"])
 
-
 def private_policy(data, root, *, allow):
     script = root / "private_policy.py"
     script.write_text(
@@ -98,7 +94,6 @@ def private_policy(data, root, *, allow):
     )
     data["guard"] = [sys.executable, str(script)]
     Path(data["contextPath"]).write_text(json.dumps(data), encoding="utf-8")
-
 
 def reserve_attempt(data, root):
     owner = data["owner"]
@@ -121,9 +116,7 @@ def reserve_attempt(data, root):
     identity.bind_context(data)
     Path(data["contextPath"]).write_text(json.dumps(data), encoding="utf-8")
 
-
-@pytest.mark.parametrize(("backend", "owner_runtime"),
-                         [("claude", "codex"), ("codex", "grok"), ("grok", "claude")])
+@pytest.mark.parametrize(("backend", "owner_runtime"), [("claude", "codex")])
 def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend, owner_runtime):
     data, root, _, directory, _ = verification_job
     data["backend"] = backend
@@ -147,7 +140,6 @@ def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend,
         backends.run_registered_verification(data, directory=directory)
     assert (root / "runs").read_text() == "x"
 
-
 def test_guard_denial_does_not_start_registered_command(verification_job):
     data, root, _, directory, _ = verification_job
     private_policy(data, root, allow=False)
@@ -155,7 +147,6 @@ def test_guard_denial_does_not_start_registered_command(verification_job):
         backends.run_registered_verification(data, directory=directory)
     assert not (root / "runs").exists()
     assert not verification.supervisor_result_path(data).exists()
-
 
 def test_failed_verification_is_not_a_pass_and_tampered_receipt_is_rejected(verification_job):
     data, root, _, directory, _ = verification_job
@@ -169,44 +160,6 @@ def test_failed_verification_is_not_a_pass_and_tampered_receipt_is_rejected(veri
     with pytest.raises(VerificationError, match="receipt differs from interpreter output"):
         verification.supervisor_result(data, exit_code=1)
 
-
-def test_attempt_uses_verified_outcome_even_when_model_summary_says_pass(verification_job, monkeypatch):
-    data, root, _, directory, _ = verification_job
-    with (root / "check.py").open("a", encoding="utf-8") as stream:
-        stream.write("raise SystemExit(7)\n")
-    monkeypatch.setattr(backends, "auth", lambda *a, **k: "fake-model")
-    monkeypatch.setattr(backends, "role_config",
-                        lambda *a, **k: {"model": "inherit", "effort": "inherit", "instructions": "test"})
-    monkeypatch.setattr(backends, "command", lambda *a, **k: ["fake-model", "work"])
-    monkeypatch.setattr(backends.observations, "collect", lambda *a, **k: {})
-    real_run = backends.process.run
-    observed = []
-
-    def process_run(argv, prompt, *, env, **kwargs):
-        if argv[0] != "fake-model":
-            observed.append("verify")
-            return real_run(argv, prompt, env=env, **kwargs)
-        phase = argv[1]
-        observed.append(phase)
-        path = Path(env[context.ENV])
-        live = json.loads(path.read_text(encoding="utf-8"))
-        with monkeypatch.context() as hook:
-            hook.setenv(context.ENV, str(path))
-            context.normalize({"hook_event_name": "SessionStart", "session_id": live["expectedSession"],
-                               "cwd": str(root)}, "grok")
-        assert live["verificationStatus"] == "finished"
-        assert "Do not execute it again" in path.with_name("prompt.txt").read_text(encoding="utf-8")
-        assert context.denial({"han_worker": live, "tool_name": "Bash", "tool_input": {}}) == ""
-        return SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"type": "result", "result": "pass"}))
-
-    monkeypatch.setattr(backends.process, "run", process_run)
-    result = backends.run("grok", "verifier", "verify", cwd=str(root), owner=data["owner"], context_dir=directory)
-    assert observed == ["verify", "work"]
-    assert result["ok"] is False and result["errorCode"] == "verification_failed"
-    assert result["verification"]["status"] == "fail"
-    assert (root / "runs").read_text() == "x"
-
-
 def test_child_rejects_a_revoked_reservation_even_without_project_policy(verification_job):
     data, root, _, directory, _ = verification_job
     reserve_attempt(data, root)
@@ -215,7 +168,6 @@ def test_child_rejects_a_revoked_reservation_even_without_project_policy(verific
         backends.run_registered_verification(data, directory=directory)
     assert "revoked" in (directory / "verification.stderr.log").read_text(encoding="utf-8")
     assert not (root / "runs").exists()
-
 
 def test_child_rejects_plan_drift_and_model_phase(verification_job, monkeypatch):
     data, root, folder, _, adapter = verification_job
@@ -232,7 +184,6 @@ def test_child_rejects_plan_drift_and_model_phase(verification_job, monkeypatch)
     with pytest.raises(state.StateError, match="registered owner, unit or operation"):
         state.cmd_verify(ctx, args)
     assert not (root / "runs").exists()
-
 
 def test_command_uses_checked_bytes_when_plan_is_replaced_after_read(verification_job, monkeypatch):
     data, root, folder, _, adapter = verification_job

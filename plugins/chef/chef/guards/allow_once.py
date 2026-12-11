@@ -107,7 +107,9 @@ def normalize_shared_payload(payload):
 
 
 def _path(value):
-    return os.path.normcase(os.path.realpath(os.path.abspath(value)))
+    from chef.infrastructure.paths import canonical_path
+
+    return canonical_path(value)
 
 
 def _matching_line(data, wanted):

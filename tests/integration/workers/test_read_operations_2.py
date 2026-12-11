@@ -20,7 +20,6 @@ from chef.workers import backends, read_operations as queries
 
 from tests.integration.workers.read_setup import digest, worker, provider_settings
 
-
 def test_codex_core_environment_delivers_only_the_bound_context_to_query_children(worker, tmp_path, monkeypatch):
     state = tmp_path / "state"
     state.mkdir()
@@ -86,12 +85,6 @@ def test_codex_core_environment_delivers_only_the_bound_context_to_query_childre
                           owner=owner, settings=settings, context_dir=directory)
     assert result["ok"] and phases == ["work"]
 
-
-
-
-
-
-
 def test_external_verifier_receives_the_bound_argv_and_frozen_read_scope(worker, tmp_path, monkeypatch):
     from chef.workers import verification
 
@@ -138,7 +131,6 @@ def test_external_verifier_receives_the_bound_argv_and_frozen_read_scope(worker,
 from tests.support import scenario
 from tests.integration.workers.read_setup import make_worker
 
-
 def test_native_read_scope_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -172,7 +164,6 @@ def test_native_read_scope_1(tmp_path, capsys):
                         monkeypatch.setattr(context, "read", lambda: None)
                         assert queries.main(["exists", "--path", "sample"]) == 1
                         assert "live Chef worker context" in json.loads(capsys.readouterr().out)["error"]
-
 
 def test_native_read_scope_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

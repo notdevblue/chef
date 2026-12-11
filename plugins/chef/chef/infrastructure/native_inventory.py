@@ -196,3 +196,86 @@ def native_json(runtime, cwd, *, timeout=30, env=None):
         raise InventoryError("Invalid " + runtime + " plugin inventory shape",
                              reason="native-inventory-invalid-shape", runtime=runtime)
     return value
+
+
+def codex_home(environment=None):
+    """Return the Codex configuration root as a string.
+
+    A non-empty ``CODEX_HOME`` wins. Otherwise the path is the user home plus
+    ``.codex``, the same root Codex registration and doctor already share.
+    """
+    env = os.environ if environment is None else environment
+    selected = env.get("CODEX_HOME")
+    if isinstance(selected, str) and selected:
+        return selected
+    return os.path.join(os.path.expanduser("~"), ".codex")
+
+
+def version_key(text):
+    return tuple(int(part) if part.isdigit() else 0 for part in str(text).split("."))
+
+
+def version_relation(left, right):
+    """Classify two version texts. Empty or missing values are not a match."""
+    if not left or not right:
+        return "unknown"
+    return "match" if left == right else "differ"
+
+
+def _read_json(path):
+    with open(path, encoding="utf-8-sig") as handle:
+        return json.load(handle)
+
+
+def repo_versions():
+    from chef.locations import PLUGIN_ROOT
+
+    plugin = str(PLUGIN_ROOT)
+    versions = {}
+    for key, path, pick in (
+        ("claude", os.path.join(plugin, ".claude-plugin", "plugin.json"), lambda item: item.get("version")),
+        ("codex", os.path.join(plugin, ".codex-plugin", "plugin.json"), lambda item: item.get("version")),
+        (
+            "marketplace",
+            os.path.join(plugin, "..", "..", ".claude-plugin", "marketplace.json"),
+            lambda item: next((entry.get("version") for entry in item.get("plugins", []) if entry.get("name") == "chef"), None),
+        ),
+    ):
+        try:
+            versions[key] = pick(_read_json(path))
+        except (OSError, ValueError):
+            versions[key] = None
+    return versions
+
+
+def installed_versions():
+    home = os.path.expanduser("~")
+    claude = None
+    try:
+        info = _read_json(os.path.join(home, ".claude", "plugins", "installed_plugins.json"))
+        entries = (info.get("plugins") or {}).get("chef@chef")
+        entry = entries[0] if isinstance(entries, list) and entries else entries
+        claude = (entry or {}).get("version")
+    except (OSError, ValueError, AttributeError):
+        pass
+    cache = os.path.join(codex_home(), "plugins", "cache", "chef-codex", "chef")
+    codex = sorted(os.listdir(cache), key=version_key) if os.path.isdir(cache) else []
+    return claude, codex
+
+
+def check_versions(report, runtime=None):
+    repo = repo_versions()
+    claude, codex = installed_versions()
+    if version_relation(repo["marketplace"], repo["claude"]) == "differ":
+        report.add(
+            "FAIL", "version", f"plugin.json {repo['claude']} ≠ marketplace.json {repo['marketplace']}"
+        )
+    if repo["claude"] and runtime in (None, "claude"):
+        level = "OK" if version_relation(claude, repo["claude"]) == "match" else "WARN"
+        report.add(level, "version", f"Claude chef 저장소 {repo['claude']} / 설치 {claude or '없음'}")
+    if repo["codex"] and runtime in (None, "codex"):
+        latest = codex[-1] if codex else None
+        level = "OK" if version_relation(latest, repo["codex"]) == "match" else "WARN"
+        report.add(
+            level, "version", f"Codex chef 저장소 {repo['codex']} / 설치 캐시 {', '.join(codex) or '없음'}"
+        )

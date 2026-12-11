@@ -13,10 +13,8 @@ from chef.infrastructure import user_config
 from chef.runtimes.hermes import claude, native, workers
 from chef.workers import verification
 
-
 def fingerprint(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
 
 def make_workspace(tmp_path, monkeypatch):
     root = tmp_path / "sample-workspace"
@@ -41,11 +39,9 @@ def make_workspace(tmp_path, monkeypatch):
     return SimpleNamespace(root=root, state=state, guide=guide, other=other, data=data,
                            active=mission.read_active(str(state)), home=tmp_path / "worker-calls")
 
-
 @pytest.fixture
 def workspace(tmp_path, monkeypatch):
     return make_workspace(tmp_path, monkeypatch)
-
 
 def query(workspace, arguments, *, legacy=False, project=None, include_project=True):
     script = verification.LEGACY if legacy else verification.UNIFIED
@@ -54,13 +50,11 @@ def query(workspace, arguments, *, legacy=False, project=None, include_project=T
         arguments = selector + " " + arguments if legacy else arguments + " " + selector
     return f'"{sys.executable}" "{script}" ' + arguments
 
-
 def payload(workspace, command, *, data=None, inputs=None):
     return {"han_runtime": "hermes", "cwd": str(workspace.root), "han_hermes_worker": data or workspace.data,
             "tool_name": "Bash", "tool_input": {"command": command, **(inputs or {})}}
 
 from tests.support import scenario
-
 
 def test_hermes_owner_query_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -97,7 +91,6 @@ def test_hermes_owner_query_1(tmp_path, capsys):
                         base = "mission context --runtime hermes --mission sample-mission"
                         assert workers.worker_denial(payload(workspace, query(workspace, base, include_project=False)))
                         assert workers.worker_denial(payload(workspace, query(workspace, base, project=".")))
-
 
 def test_hermes_owner_query_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -137,7 +130,6 @@ def test_hermes_owner_query_2(tmp_path, capsys):
                         data = {**workspace.data, "readOperations": {"sources": {str(workspace.other): fingerprint(workspace.other)}}}
                         command = query(workspace, "mission context --runtime hermes --mission sample-mission")
                         assert "conflict" in workers.worker_denial(payload(workspace, command, data=data))
-
 
 def test_hermes_owner_query_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

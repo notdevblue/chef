@@ -9,7 +9,6 @@ import pytest
 
 from chef.infrastructure import releases
 
-
 def make_source(tmp_path):
     root = tmp_path / "source"
     root.mkdir()
@@ -18,31 +17,9 @@ def make_source(tmp_path):
     (root / "package/설명.txt").write_text("정확한 UTF-8 자료\n", encoding="utf-8")
     return root
 
-
 @pytest.fixture
 def source(tmp_path):
     return make_source(tmp_path)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 def test_concurrent_publish_reuses_one_complete_release(source, tmp_path):
     plan = releases.plan_tree(source, tmp_path / "releases")
@@ -50,7 +27,6 @@ def test_concurrent_publish_reuses_one_complete_release(source, tmp_path):
         results = list(pool.map(releases.publish, [plan, plan]))
     assert sum(result["created"] for result in results) == 1
     assert releases.verify(results[0]["root"])["manifest"] == plan["manifest"]
-
 
 def test_linked_inputs_are_rejected(source, tmp_path):
     linked = source / "linked.txt"
@@ -62,7 +38,6 @@ def test_linked_inputs_are_rejected(source, tmp_path):
         releases.plan_tree(source, tmp_path / "releases")
 
 from tests.support import scenario
-
 
 def test_immutable_release_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -119,7 +94,6 @@ def test_immutable_release_1(tmp_path, capsys):
                         with pytest.raises(releases.ReleaseError, match="while copying"):
                             releases.publish(plan)
                         assert list(parent.iterdir()) == []
-
 
 def test_immutable_release_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -179,7 +153,6 @@ def test_immutable_release_2(tmp_path, capsys):
                         name = values['name']
                         with pytest.raises(releases.ReleaseError, match="relative"):
                             releases.plan_tree(source, tmp_path / "releases", files=[name])
-
 
 def test_immutable_release_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
