@@ -19,11 +19,28 @@ from chef.workers import admission, controller
 from chef.workers.store import Store, TERMINAL
 
 JOB_KEY = re.compile(r"[0-9a-f]{64}")
+# A takeover drops the lease and the claim that the old result was accepted.
+# It does not delete the reservation record, move ACTIVE, edit the unit row,
+# revert workspace files, or discard the previous result payload.
+DISCARDED = ("reservationLease", "resultAcceptance")
+KEPT = ("reservationRecord", "activeOwner", "unitState", "workspaceChanges", "previousResult")
 
 
 class RecoveryParser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
+
+
+class DrainUnconfirmed(ValueError):
+    """Tracked processes are dead, but the supervisor never confirmed drain or collection."""
+
+    def __init__(self, kind):
+        self.kind = kind
+        if kind == "native-uncollected":
+            message = "native host has not confirmed worker collection or drain; the reservation is retained"
+        else:
+            message = "worker process-tree drain cannot be established; the reservation is retained"
+        super().__init__(message)
 
 
 def options(argv):
@@ -33,7 +50,9 @@ def options(argv):
     parser.add_argument("--mission", required=True)
     parser.add_argument("--job", help="exact worker key shown by preview")
     parser.add_argument("--session", help="current native coordinator session")
-    parser.add_argument("--handoff-from", help="expected old ACTIVE session for pre-handoff recovery")
+    parser.add_argument("--handoff-from", help="current ACTIVE session being taken over, any runtime")
+    parser.add_argument("--force-takeover", action="store_true",
+                        help="release one stopped reservation whose drain receipt is missing")
     parser.add_argument("--apply", action="store_true", help="reclaim one reservation without accepting the old result")
     args = parser.parse_args(argv)
     if not mission.valid_mission_id(args.mission):
@@ -42,6 +61,8 @@ def options(argv):
         raise ValueError("use the exact worker key shown by recovery preview")
     if args.apply and (not args.job or not args.session):
         raise ValueError("recovery apply requires an exact --job and the current --session")
+    if args.force_takeover and not args.apply:
+        raise ValueError("--force-takeover requires --apply")
     return args
 
 
@@ -51,9 +72,10 @@ def validate_actor(args, project, active, runtime, caller):
             or active["id"] != args.mission or active["corrupt"]):
         raise ValueError("recovery must match the native caller, project and ACTIVE mission")
     if args.handoff_from:
-        if (active["session"] != args.handoff_from or active["session"] == caller
-                or active["runtime"] != runtime):
-            raise ValueError("handoff recovery must name the previous ACTIVE session in this runtime")
+        # Runtime is not authority. The caller names the ACTIVE session it is
+        # taking over; that session may belong to Claude, Codex, or Grok.
+        if active["session"] != args.handoff_from or active["session"] == caller:
+            raise ValueError("handoff recovery must name the previous ACTIVE session from a different session")
     elif (active["session"], active["runtime"]) != (caller, runtime):
         raise ValueError("recovery requires the current ACTIVE owner or an explicit --handoff-from")
 
@@ -117,7 +139,7 @@ def _release_basis(store, job, active):
     if _marker(directory, "native.json") is not None:
         collected = _marker(directory, "native-collected.json")
         if collected is None or set(collected) != {"evidence", "files", "after"}:
-            raise ValueError("native host has not confirmed worker collection or drain; the reservation is retained")
+            raise DrainUnconfirmed("native-uncollected")
         return "native-host-collected"
     drained = _marker(directory, "execution-drain.json")
     if drained == {"schema": 1, "status": "drained"}:
@@ -129,7 +151,45 @@ def _release_basis(store, job, active):
             and job["status"] == "needs-inspection"
             and job.get("result") == {"ok": False, "error": "worker implementation changed during execution"}):
         return "legacy-post-execution-check"
-    raise ValueError("worker process-tree drain cannot be established; the reservation is retained")
+    # The receipt is written only by the supervisor after its CLI returns.
+    # A dead owner session can never write it. Missing or still-unconfirmed
+    # evidence is not the same as a live process, and it is not an invalid record.
+    if drained not in (None, {"schema": 1, "status": "unconfirmed"}):
+        raise ValueError("invalid worker process-tree drain record")
+    raise DrainUnconfirmed("unconfirmed-drain")
+
+
+def _basis(store, job, active, *, force, allow_proven):
+    try:
+        basis = _release_basis(store, job, active)
+    except DrainUnconfirmed:
+        if not force:
+            raise
+        return "operator-force-takeover", False
+    if force and not allow_proven:
+        raise ValueError("the reservation can be recovered without --force-takeover; preview it again")
+    confirmed = basis in ("contained-execution-drained", "native-host-collected", "legacy-post-execution-check")
+    return basis, confirmed
+
+
+def _effect(project, active, caller_runtime, caller_session, basis, drain_confirmed):
+    def inspect(job):
+        request = job["request"]
+        if (request.get("mission") != active.id or not same_path(request.get("project"), project)
+                or job["status"] in TERMINAL):
+            raise ValueError("worker ownership changed during recovery; inspect it again")
+        return {"ok": False, "errorCode": "reservation_released",
+                "error": "reservation revoked without accepting its result",
+                "recovery": {"proof": basis, "callerRuntime": caller_runtime, "callerSession": caller_session,
+                             "active": active._asdict(), "priorStatus": job["status"],
+                             "ownerRuntime": request["ownerRuntime"], "ownerSession": request["ownerSession"],
+                             "unitContract": request.get("unitContract"),
+                             "beforeFiles": request.get("beforeFiles"),
+                             "files": controller.observed_snapshot(project, request["files"]),
+                             "discarded": list(DISCARDED), "kept": list(KEPT),
+                             "drainConfirmed": drain_confirmed}}
+
+    return inspect
 
 
 def _preview(args, located, active):
@@ -142,6 +202,8 @@ def _preview(args, located, active):
         if args.job and job["status"] not in TERMINAL:
             try:
                 row.update(releasable=True, proof=_release_basis(store, job, active))
+            except DrainUnconfirmed as error:
+                row.update(releasable=False, forceTakeover=True, reason=str(error))
             except (OSError, ValueError, VerificationError) as error:
                 row.update(releasable=False, reason=str(error))
         rows.append(row)
@@ -164,7 +226,7 @@ def run(args, argv):
     proof = owner_commands.consume("recovery", argv, project=located.project,
                                    mission=args.mission, runtime=args.runtime, session=args.session)
     with active_lock(state), FileLock(admission.project_path(located.project), "project recovery", timeout=10):
-        fresh = owner_commands._snapshot(os.getcwd(), args.runtime)
+        fresh = owner_commands._snapshot(os.getcwd(), args.runtime, allow_other_runtime=True)
         if fresh != {key: proof[key] for key in ("project", "adapter", "active")} or fresh["active"] != active._asdict():
             raise ValueError("ACTIVE or workspace binding changed during recovery; inspect it again")
         records = list(_records(args, located.project, active))
@@ -175,21 +237,57 @@ def run(args, argv):
         def inspect(job):
             if not _scope(job, args, located.project, active):
                 raise ValueError("worker ownership changed during recovery; inspect it again")
-            basis = _release_basis(store, job, active)
-            request = job["request"]
-            return {"ok": False, "errorCode": "reservation_released",
-                    "error": "reservation revoked without accepting its result",
-                    "recovery": {"proof": basis, "callerRuntime": args.runtime, "callerSession": args.session,
-                                 "active": active._asdict(), "priorStatus": job["status"],
-                                 "ownerRuntime": request["ownerRuntime"], "ownerSession": request["ownerSession"],
-                                 "unitContract": request.get("unitContract"),
-                                 "beforeFiles": request.get("beforeFiles"),
-                                 "files": controller.observed_snapshot(located.project, request["files"])}}
+            basis, confirmed = _basis(store, job, active, force=args.force_takeover, allow_proven=False)
+            return _effect(located.project, active, args.runtime, args.session, basis, confirmed)(job)
 
         final = store.release_reservation(selected["key"], selected["token"], inspect)
         result = final.get("result", {})
         return {"mission": active.id, "job": final["key"], "status": final["status"],
                 "released": result.get("errorCode") == "reservation_released"}
+
+
+def _mission_jobs(project, active):
+    for root, required in admission.known_stores(project).items():
+        store = Store(root, create=False)
+        try:
+            records = store.inspect_records(required=required)
+        except (OSError, ValueError):
+            continue
+        for job in records:
+            request = job.get("request") or {}
+            if (job.get("status") not in TERMINAL and request.get("mission") == active.id
+                    and same_path(request.get("project"), project)):
+                yield store, job
+
+
+def release_abandoned(project, active, caller_runtime, caller_session):
+    """Release this mission's stopped reservations, including ones with no drain receipt.
+
+    Live tracked processes stay reserved. ACTIVE, unit rows, and workspace bytes
+    are not modified. A worker context cannot call this.
+    """
+    if os.environ.get("CHEF_WORKER_CONTEXT") or os.environ.get("CHEF_HERMES_WORKER"):
+        raise ValueError("a worker cannot take over a mission reservation")
+    located = configuration.locate(project, caller_runtime)
+    adapter = configuration.read_adapter(located.adapter_path, caller_runtime)
+    state = mission.state_dir_of(located.project, adapter)
+    released = []
+    with active_lock(state), FileLock(admission.project_path(located.project), "project recovery", timeout=10):
+        current = mission.read_active(state)
+        if current != active or current.corrupt or current.id != active.id:
+            raise ValueError("ACTIVE changed during takeover; inspect it again")
+        for store, job in _mission_jobs(located.project, current):
+            def inspect(current_job, store=store):
+                basis, confirmed = _basis(store, current_job, current, force=True, allow_proven=True)
+                return _effect(located.project, current, caller_runtime, caller_session, basis, confirmed)(current_job)
+
+            try:
+                final = store.release_reservation(job["key"], job["token"], inspect)
+            except (OSError, ValueError, VerificationError):
+                continue
+            if (final.get("result") or {}).get("errorCode") == "reservation_released":
+                released.append(final["key"])
+    return released
 
 
 def main(argv):

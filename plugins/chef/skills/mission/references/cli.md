@@ -28,6 +28,8 @@ Existing definitions use `documents.schemaCatalog`; proposals set `target.state:
 
 ## Reclaim a worker reservation
 
-Preview with `chef mission recover --runtime codex --mission <id> [--job <key>]`. The ACTIVE coordinator can reclaim a fenced previous session's stopped job with `--apply --session <current-session> --job <key>`. Live tracked processes block recovery. Use normal cancel/reconcile for jobs still belonging to ACTIVE. For blocked pre-handoff entry use `--handoff-from <expected-old-session>` for a proven-stopped job in the same runtime.
+Preview with `chef mission recover --runtime <host> --mission <id> [--job <key>]`. Reclaim one stopped job with `--apply --session <current-session> --job <key>`. Live tracked processes block recovery. Use cancel/reconcile when the owner session can still run. Before resume, name that owner with `--handoff-from <active-session>`. The caller may be Claude, Codex, or Grok regardless of the owner runtime.
 
-Recovery records observations and preserves prior results. It does not accept those results, change ACTIVE, transfer VCS ownership, clear Hermes activities, or start another worker. Do not use `close-stale` to reclaim a reservation.
+If the preview offers `forceTakeover`, tracked processes are dead and only the supervisor's drain or native-collection receipt is missing. A closed owner session cannot write that receipt. After the user confirms, add `--force-takeover` to the same apply command, or pass it to `chef mission enter --mode resume`. The release drops the reservation lease and does not accept the old result. It keeps the reservation record, ACTIVE, the unit row, workspace edits, and the previous result. Then enter and resume normally and inspect the unfinished changes. Do not close ACTIVE to clear a reservation.
+
+Recovery records that effect and preserves prior results. It does not accept those results, change ACTIVE, transfer VCS ownership, clear Hermes activities, or start another worker. Do not use `close-stale` to reclaim a reservation.

@@ -458,11 +458,11 @@ def delegate(result, request, selected):
     return {"schema": 1, "action": "delegate", "project": located.project, "slot": name, "launched": True}
 
 
-def enter(cwd, runtime, mode, session, mission, task=""):
+def enter(cwd, runtime, mode, session, mission, task="", *, force_takeover=False):
     cwd = validate_request(cwd, runtime, mode, session, mission)
     selected = registration(cwd, runtime)
     if not selected:
-        return enter_locked(cwd, runtime, mode, session, mission, task, selected)
+        return enter_locked(cwd, runtime, mode, session, mission, task, selected, force_takeover=force_takeover)
     key = binding(cwd, runtime, mode, session, mission)
     previous = receipt_path(selected, key)
     with slot_tools().FileLock(
@@ -473,11 +473,18 @@ def enter(cwd, runtime, mode, session, mission, task=""):
         current = registration(cwd, runtime)
         if current.get("fingerprint") != selected["fingerprint"]:
             raise EntryError("mission entry registration changed while waiting for the entry lock")
-        return enter_locked(cwd, runtime, mode, session, mission, task, current)
+        return enter_locked(cwd, runtime, mode, session, mission, task, current, force_takeover=force_takeover)
 
 
-def enter_locked(cwd, runtime, mode, session, mission, task, selected):
+def _takeover_effect():
+    from chef.mission.recovery import DISCARDED, KEPT
+
+    return list(DISCARDED), list(KEPT)
+
+
+def enter_locked(cwd, runtime, mode, session, mission, task, selected, *, force_takeover=False):
     located = find_location(cwd, runtime)
+    released = []
     adapter = {}
     previous_active = mission_guard.NO_ACTIVE
     previous_adapter = ""
@@ -504,13 +511,28 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected):
         try:
             checked = health.run(located.project, runtime, adapter=adapter, repair=True,
                                  request={"ownerSession": session})
+            if (force_takeover and mode == "resume" and checked["status"] == "busy"
+                    and previous_active.id == mission):
+                from chef.mission import recovery
+
+                released = recovery.release_abandoned(located.project, previous_active, runtime, session)
+                checked = health.run(located.project, runtime, adapter=adapter, repair=True,
+                                     request={"ownerSession": session})
         except (OSError, ValueError, RuntimeError) as error:
             raise EntryError("project health: " + str(error)) from error
         if checked["status"] not in ("healthy", "repaired"):
             response = {"schema": 1, "action": "needs-input", "message": "project health requires attention",
                         "health": health.public(checked)}
             if mode == "resume" and checked["status"] == "busy" and previous_active.id == mission:
-                response["next"] = "Inspect reservations with chef mission recover; do not close ACTIVE to unblock entry."
+                discarded, kept = _takeover_effect()
+                response["next"] = ("Inspect reservations with chef mission recover. "
+                                    "Any runtime can add --force-takeover after explicit confirmation "
+                                    "when the owner session is gone and drain was not confirmed. "
+                                    "Do not close ACTIVE to unblock entry.")
+                response["takeover"] = {"available": True, "anyRuntime": True,
+                                        "discarded": discarded, "kept": kept}
+            if released:
+                response["takeover"] = {**(response.get("takeover") or {}), "releasedJobs": released}
             return response
         located, adapter = load_location(located.project, located.adapter_path, runtime)
         if (mission_guard.state_dir_of(located.project, adapter) != previous_state
@@ -595,6 +617,9 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected):
         response["receipt"] = write_receipt(
             selected, binding(cwd, runtime, mode, session, mission), located, active
         )
+    if released:
+        discarded, kept = _takeover_effect()
+        response["takeover"] = {"releasedJobs": released, "discarded": discarded, "kept": kept}
     return response
 
 
@@ -608,9 +633,12 @@ def main(argv=None, runtime="claude"):
     parser.add_argument("--session", required=True)
     parser.add_argument("--mission", required=True)
     parser.add_argument("--task", default="")
+    parser.add_argument("--force-takeover", action="store_true",
+                        help="on resume, release stopped reservations whose drain receipt is missing")
     args = parser.parse_args(argv)
     try:
-        result = enter(args.project, args.runtime, args.mode, args.session, args.mission, args.task)
+        result = enter(args.project, args.runtime, args.mode, args.session, args.mission, args.task,
+                       force_takeover=args.force_takeover)
         print(json.dumps(result, ensure_ascii=True))
         if result["action"] == "needs-input":
             return 3
