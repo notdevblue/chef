@@ -469,9 +469,11 @@ def execute(data, value):
 
 
 def capabilities(tools, query_names=(), *, structured=True):
-    tools = set(tools)
+    from chef.roles.tool_policy import SHELL_NAMES, canonical
+
+    tools = {canonical(tool) for tool in tools}
     result = []
-    if structured and tools.intersection(("Bash", "PowerShell")):
+    if structured and tools.intersection(SHELL_NAMES):
         result.extend(("read.file", "read.exists", "read.search"))
         result.extend("query:" + name for name in sorted(query_names))
     else:

@@ -2,10 +2,10 @@ import ast
 import os
 import re
 
+from chef.guards.contracts import WRITE_TOOLS as STRUCTURED_TOOLS
 from chef.locations import PLUGIN_ROOT
+from chef.roles.tool_policy import PATCH_NAMES as PATCH_TOOLS
 
-STRUCTURED_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-PATCH_TOOLS = ("apply_patch", "ApplyPatch")
 QUESTION_NAME = re.compile(r"(?:ask|confirm)-[^/]*\.md$", re.IGNORECASE)
 PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
 SHELL_TOKEN = re.compile(r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s<>]+)|(?:\d*>>?|\*>>?)""")

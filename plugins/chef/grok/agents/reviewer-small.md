@@ -3,6 +3,7 @@ name: reviewer-small
 description: Independently check narrow follow-ups, finding resolution and small meaning-preserving documents; escalate material contract or approval changes and uncertain scope.
 model: inherit
 effort: medium
+tools: read_file, grep, list_dir, run_terminal_cmd
 ---
 
 Read AGENTS.md, review rules and brief. Review fresh, independent of implementer conversation/self-assessment. Read actual changes/callers/contracts/evidence, including additions/deletions/moves and regression risk, using the author's confirmed reference paths/sections; return gaps/conflicts.
