@@ -40,12 +40,6 @@ class VerificationError(Exception):
         self.category = category
 
 
-class ScopeDiffError(VerificationError):
-    def __init__(self, message, changed):
-        super().__init__(message)
-        self.changed = changed
-
-
 def read_json(path):
     try:
         value = json.loads(Path(path).read_text(encoding="utf-8-sig"))

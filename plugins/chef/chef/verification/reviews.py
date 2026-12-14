@@ -1,10 +1,7 @@
 """verification / reviews."""
 
-import difflib
 import hashlib
-import io
 import os
-import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,15 +11,24 @@ from chef.verification.contracts import (
     COPY_LIMIT,
     PASSING_REVIEW_STATUSES,
     SEVERITIES,
-    ScopeDiffError,
     VerificationError,
     digest,
     file_hash,
     read_json,
     write_json,
 )
-from chef.verification.plan import project_path, runtime_key, snapshot
+from chef.verification.inputs import rooted_path
+from chef.verification.plan import snapshot
 from chef.verification.receipts import validate_latest, validate_receipt
+from chef.verification.scope import (
+    changed_files,
+    prior_review,
+    read_copy,
+    review_scope_diff,
+    scope_side,
+    text_of,
+    write_scope_diff,
+)
 
 
 def review_history(folder, unit):
@@ -299,19 +305,6 @@ def record_review(
     return str(path)
 
 
-def changed_files(before, after):
-    return [name for name in sorted(set(before) | set(after)) if before.get(name) != after.get(name)]
-
-
-def text_of(data):
-    if len(data) > COPY_LIMIT or b"\0" in data:
-        return None
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-
-
 def copy_store(folder, unit):
     return Path(folder) / "verification" / f"{unit}.copies"
 
@@ -331,13 +324,14 @@ def store_blob(directory, name, data):
 
 def copy_snapshot_files(project, files, directory, budget=COPY_BUDGET):
     directory = Path(directory).resolve()
+    root = Path(project).resolve()
     copied, skipped = [], {}
     used = 0
     for key, expected in files.items():
         if expected == "missing":
             continue
         try:
-            source = project_path(project, key)
+            source = rooted_path(root, key)
             if source.stat().st_size > COPY_LIMIT:
                 skipped[key] = "large"
                 continue
@@ -436,97 +430,3 @@ def validate_review(folder, unit, receipt_path, review_path):
         raise VerificationError(
             "직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것"
         )
-
-
-def prior_review(project, folder, unit, plan, settings=None):
-    latest = Path(folder) / "verification" / f"{unit}.review.latest.json"
-    if latest.exists():
-        review = read_json(read_json(latest)["review"])
-        evidence = Path(review.get("evidence", ""))
-        if (
-            review.get("planHash") == digest(plan)
-            and review.get("runner") == runtime_key(project, plan, settings)
-            and evidence.is_file()
-            and file_hash(evidence) == review.get("evidenceHash")
-        ):
-            return review
-    return {}
-
-
-def review_scope_diff(project, folder, unit, plan, settings=None, write=True):
-    current = snapshot(project, plan["inputs"])
-    review = prior_review(project, folder, unit, plan, settings)
-    prior = review.get("snapshot", {})
-    changed = changed_files(prior, current)
-    copies = review.get("copies")
-    if not write or not changed or not isinstance(copies, dict):
-        return changed, ""
-    return changed, write_scope_diff(project, folder, unit, prior, current, copies, changed)
-
-
-def read_copy(copies, expected):
-    if not re.fullmatch(r"[0-9a-f]{64}", str(expected)):
-        raise VerificationError("리뷰 시점 사본 해시가 올바르지 않음")
-    path = Path(copies["dir"]) / expected
-    try:
-        return read_snapshot_bytes(path, expected)
-    except (OSError, VerificationError) as error:
-        raise VerificationError("리뷰 시점 사본이 없거나 바뀜") from error
-
-
-def read_snapshot_bytes(path, expected):
-    data = path.read_bytes()
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise VerificationError("검증 입력 해시가 바뀜")
-    return data
-
-
-def scope_side(read):
-    try:
-        text = text_of(read())
-    except (VerificationError, OSError) as error:
-        return None, str(error)
-    if text is None:
-        return None, "바이너리·대용량"
-    return text, ""
-
-
-def scope_diff_lines(project, prior, current, copies, changed):
-    lines = []
-    for key in changed:
-        old_name, new_name = f"a/{key}", f"b/{key}"
-        old, old_reason, new, new_reason = "", "", "", ""
-        if prior.get(key, "missing") == "missing":
-            old_name = "/dev/null"
-        elif key in copies.get("files", []):
-            old, old_reason = scope_side(lambda: read_copy(copies, prior[key]))
-        else:
-            old, old_reason = None, "리뷰 시점 사본 없음"
-        if current.get(key, "missing") == "missing":
-            new_name = "/dev/null"
-        else:
-            new, new_reason = scope_side(lambda: read_snapshot_bytes(project_path(project, key), current[key]))
-        if old is None or new is None:
-            lines.append(f"# 비교 불가({old_reason or new_reason}): {key}\n")
-            continue
-        for line in difflib.unified_diff(
-            io.StringIO(old, newline="").readlines(),
-            io.StringIO(new, newline="").readlines(),
-            fromfile=old_name,
-            tofile=new_name,
-        ):
-            if line.endswith("\n"):
-                lines.append(line)
-            else:
-                lines.append(line + "\n\\ No newline at end of file\n")
-    return lines
-
-
-def write_scope_diff(project, folder, unit, prior, current, copies, changed):
-    lines = scope_diff_lines(project, prior, current, copies, changed)
-    path = Path(folder) / "verification" / f"{unit}-reviewdiff-{uuid.uuid4().hex}.diff"
-    try:
-        path.write_bytes("".join(lines).encode("utf-8"))
-    except OSError as error:
-        raise ScopeDiffError(str(error), changed) from error
-    return str(path)

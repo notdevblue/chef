@@ -18,6 +18,16 @@ from chef.verification.contracts import (
     file_hash,
     read_json,
 )
+from chef.verification.inputs import (
+    glob_ignores_case,
+    glob_regex,
+    input_matcher,
+    parse_input_entry,
+    project_path,
+    snapshot,
+    step_inputs,
+    validate_command_inputs,
+)
 from chef.verification.plan_policy import (
     coordinator_eligibility,
     coordinator_tool_identity,
@@ -142,37 +152,6 @@ def runtime_key(project, plan, settings=None):
     )
 
 
-def project_path(project, value):
-    if not isinstance(value, str) or not value:
-        raise VerificationError("비어 있지 않은 문자열 경로가 필요함")
-    if any(ord(char) < 32 or 127 <= ord(char) < 160 for char in value):
-        raise VerificationError("경로에 제어 문자를 쓸 수 없음")
-    root = Path(project).resolve()
-    path = (root / value).resolve()
-    if not path.is_relative_to(root):
-        raise VerificationError(f"프로젝트 밖 경로: {value}")
-    return path
-
-
-def snapshot(project, inputs):
-    if not isinstance(inputs, list) or not inputs or not all(isinstance(p, str) and p for p in inputs):
-        raise VerificationError("inputs 에 검증에 영향을 주는 파일·폴더를 지정할 것")
-    files = {}
-    root = Path(project).resolve()
-    for value in inputs:
-        path = project_path(project, value)
-        candidates = sorted(path.rglob("*")) if path.is_dir() else [path]
-        for candidate in candidates:
-            resolved = project_path(project, str(candidate))
-            if resolved.is_dir():
-                continue
-            key = candidate.relative_to(root).as_posix()
-            files[key] = file_hash(resolved) if resolved.is_file() else "missing"
-    if not files or all(value == "missing" for value in files.values()):
-        raise VerificationError("검증 inputs 에 실제 파일이 없음")
-    return files
-
-
 def validate_plan(project, plan, grades, require_matches=False):
     if not isinstance(plan.get("grade"), str) or not plan["grade"] or plan["grade"] not in grades:
         raise VerificationError("plan.grade 가 어댑터 verify.grades 에 없음")
@@ -255,102 +234,6 @@ def validate_plan(project, plan, grades, require_matches=False):
         raise VerificationError("editmode-pass 는 status=passed·projectField·양수 테스트 수 검사가 필요함")
     validate_command_inputs(project, plan, snapshot(project, plan.get("inputs")), require_matches)
     return plan
-
-
-def parse_input_entry(project, value):
-    if not isinstance(value, str) or not value:
-        raise VerificationError("command.inputs 는 비어 있지 않은 경로·글롭 문자열 배열이어야 함")
-    text = value.replace(os.sep, "/")
-    while text.startswith("./"):
-        text = text[2:]
-    if (
-        not text
-        or any(ord(char) < 32 or 127 <= ord(char) < 160 for char in text)
-        or text.startswith("/")
-        or re.match(r"[A-Za-z]:", text)
-        or ".." in text.split("/")
-    ):
-        raise VerificationError(f"command.inputs 경로 형식 오류: {value}")
-    if any(char in text for char in "*?["):
-        return "glob", text
-    root = Path(project).resolve()
-    return "path", project_path(project, text).relative_to(root).as_posix()
-
-
-def glob_regex(pattern):
-    regex, index = "", 0
-    while index < len(pattern):
-        char = pattern[index]
-        if pattern.startswith("**/", index):
-            regex += "(?:.*/)?"
-            index += 3
-            continue
-        if pattern.startswith("**", index):
-            regex += ".*"
-            index += 2
-            continue
-        end = pattern.find("]", index + 2) if char == "[" else -1
-        body = pattern[index + 1 : end] if end != -1 else ""
-        if char == "*":
-            regex += "[^/]*"
-        elif char == "?":
-            regex += "[^/]"
-        elif end != -1 and body.lstrip("!"):
-            regex += (
-                "["
-                + ("^" if body.startswith("!") else "")
-                + re.sub(r"([\\^\[])", r"\\\1", body.lstrip("!"))
-                + "]"
-            )
-            index = end
-        else:
-            regex += re.escape(char)
-        index += 1
-    return regex
-
-
-def glob_ignores_case():
-    return os.name == "nt"
-
-
-def input_matcher(kind, text):
-    if kind == "glob":
-        flags = 0
-        if glob_ignores_case():
-            flags = re.IGNORECASE
-        try:
-            pattern = re.compile(glob_regex(text), flags)
-        except re.error as error:
-            raise VerificationError(f"command.inputs 글롭 형식 오류: {text}: {error}") from error
-        return lambda key: pattern.fullmatch(key) is not None
-    if text == ".":
-        return lambda key: True
-    return lambda key: key == text or key.startswith(text + "/")
-
-
-def step_inputs(project, command, before):
-    if "inputs" not in command:
-        return before
-    matchers = [input_matcher(*parse_input_entry(project, value)) for value in command["inputs"]]
-    return {key: value for key, value in before.items() if any(matcher(key) for matcher in matchers)}
-
-
-def validate_command_inputs(project, plan, files, require_matches=False):
-    roots = [project_path(project, value) for value in plan["inputs"]]
-    root = Path(project).resolve()
-    for command in plan["commands"]:
-        if "inputs" not in command:
-            continue
-        declared = command["inputs"]
-        if not isinstance(declared, list) or not declared:
-            raise VerificationError("command.inputs 는 비어 있지 않은 경로·글롭 배열이어야 함")
-        for value in declared:
-            kind, text = parse_input_entry(project, value)
-            if kind == "path" and not any((root / text).resolve().is_relative_to(base) for base in roots):
-                raise VerificationError(f"command.inputs 는 계획 inputs 안의 경로여야 함: {value}")
-            matcher = input_matcher(kind, text)
-            if require_matches and not any(matcher(key) for key in files):
-                raise VerificationError(f"command.inputs 가 계획 inputs 의 파일과 일치하지 않음: {value}")
 
 
 def load_plan(project, path, grades):
