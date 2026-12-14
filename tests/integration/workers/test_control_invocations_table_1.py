@@ -218,12 +218,11 @@ def test_owner_control_3(tmp_path, capsys):
                         outside.write_text("fictional reference", encoding="utf-8")
                         native = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Read",
                                   "tool_input": {"file_path": str(outside)}}
-                        legacy = payload(worker, f'Get-Content -LiteralPath "{outside}"', "PowerShell")
-                        assert "read scope" in context.denial(native)
-                        assert "read scope" in context.denial(legacy)
+                        assert context.denial(native)
+                        assert context.denial(payload(worker, "cat chapter.txt", "Bash"))
+                        assert context.denial(payload(worker, "Get-Content -LiteralPath chapter.txt", "PowerShell"))
                         worker["readOperations"] = {"sources": {str(outside.resolve()): hashlib.sha256(outside.read_bytes()).hexdigest()}}
                         assert context.denial(native) == ""
-                        assert context.denial(legacy) == ""
                     if case_id == 'test_registered_query_does_not_use_the_general_state_mutation_exception':
                         worker["role"] = "researcher"
                         executable = worker["readOperations"]["entrypoint"]["python"]

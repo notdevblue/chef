@@ -10,8 +10,6 @@ from chef.mission import schema_tables
 
 TITLE_LIMIT = 80
 LABEL_LIMIT = 40
-PROSE_LIMIT = 160
-ITEM_LIMIT = 320
 BLOCK_TYPES = {"paragraph", "list", "rules", "steps", "table", "fields", "literal", schema_tables.SCHEMA_TABLE}
 ANCHOR = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
 BLOCK_MARKUP = re.compile(

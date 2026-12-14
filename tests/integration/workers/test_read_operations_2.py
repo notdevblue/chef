@@ -143,8 +143,6 @@ def test_native_read_scope_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
         ('test_native_read_uses_the_actual_subdirectory', [{}]),
-        ('test_literal_legacy_reads_remain_available', [{'command': command} for command in ['Get-Content -LiteralPath chapter.txt -Encoding utf8', 'cat chapter.txt', 'head -n 2 chapter.txt', 'rg -n text chapter.txt', 'rg --files', 'git status --short', 'git diff --no-ext-diff --no-textconv -- chapter.txt']]),
-        ('test_legacy_read_syntax_cannot_hide_external_paths', [{'command': command} for command in ['Get-Content ../outside.txt', 'cat ../outside.txt', 'rg pattern ../outside.txt', 'grep -f ../outside.txt chapter.txt', 'Get-Content chapter.txt,../../outside.txt', 'Get-Content ~/outside.txt', 'Get-Content @paths', 'Get-Content FileSystem::C:/outside.txt', 'git diff', 'git diff --no-ext-diff --no-textconv -- ../outside.txt']]),
         ('test_only_the_registered_interpreter_can_invoke_a_query', [{}]),
         ('test_query_cli_has_no_unbound_standalone_execution', [{}]),
     ]
@@ -165,14 +163,6 @@ def test_native_read_scope_1(tmp_path, capsys):
                         assert queries.native_read_denial(payload) == ""
                         payload["tool_input"]["file_path"] = "../../outside"
                         assert queries.native_read_denial(payload)
-                    if case_id == 'test_literal_legacy_reads_remain_available':
-                        command = values['command']
-                        payload = {"han_worker": worker, "tool_name": "PowerShell", "tool_input": {"command": command}}
-                        assert queries.readonly_shell_denial(payload) == ""
-                    if case_id == 'test_legacy_read_syntax_cannot_hide_external_paths':
-                        command = values['command']
-                        payload = {"han_worker": worker, "tool_name": "PowerShell", "tool_input": {"command": command}}
-                        assert queries.readonly_shell_denial(payload)
                     if case_id == 'test_only_the_registered_interpreter_can_invoke_a_query':
                         command = f'"{Path(worker["cwd"], "python.exe")}" "{queries.SCRIPT}" query read --path chapter.txt'
                         assert queries.invocation_denial({"han_worker": worker, "tool_name": "PowerShell", "tool_input": {"command": command}})

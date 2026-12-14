@@ -12,7 +12,6 @@ from chef.verification.execution import process_owner_alive
 from chef.workers.native_identity import authority_files as native_authority_files, discover_native, matches_native_hook, verify_native
 
 
-API_VERSION = 1
 SESSION = re.compile(r"[A-Za-z0-9_.:-]{1,200}\Z")
 KEY = re.compile(r"[0-9a-f]{64}\Z")
 TOKEN = re.compile(r"[0-9a-f]{32}\Z")

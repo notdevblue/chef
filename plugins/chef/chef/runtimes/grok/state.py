@@ -33,7 +33,6 @@ class Snapshot(NamedTuple):
     cwd: str
     active: mission_guard.Active
     busy_slots: tuple
-    idle_slots: tuple
     slot_paths: dict
 
 
@@ -288,7 +287,7 @@ def build_snapshot(project, runtime="grok"):
             f"비어 있는 ready 슬롯: {', '.join(idle) if idle else '없음'}",
         ]
     )
-    return Snapshot(lines, located.project, main, start, active, busy, tuple(idle), slot_paths)
+    return Snapshot(lines, located.project, main, start, active, busy, slot_paths)
 
 
 def build_brief(project, goal, runtime, slot=""):

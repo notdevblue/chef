@@ -145,7 +145,6 @@ def role_config(runtime, role, settings=None):
     if tool_policy.query_only(role):
         config["instructions"] += (
             "\nRead-only execution: use the host's Read/Grep/Glob tools when available. "
-            "For shell reads use literal rg, cat, Get-Content, Get-ChildItem, Select-String or git queries. "
             "Perforce queries (info, where, fstat, opened, diff, diff2, describe, print, changes, files, "
             "have, ignores, filelog, annotate, dirs) require the registered project read-query provider; print -o is forbidden. "
             "Do not read through python -c, arbitrary interpreter scripts, shell substitutions, redirection or write pipelines. "

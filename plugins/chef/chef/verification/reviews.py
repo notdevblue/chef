@@ -453,10 +453,6 @@ def prior_review(project, folder, unit, plan, settings=None):
     return {}
 
 
-def review_scope(project, folder, unit, plan, settings=None):
-    return review_scope_diff(project, folder, unit, plan, settings, write=False)[0]
-
-
 def review_scope_diff(project, folder, unit, plan, settings=None, write=True):
     current = snapshot(project, plan["inputs"])
     review = prior_review(project, folder, unit, plan, settings)

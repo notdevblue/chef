@@ -1,8 +1,7 @@
 """Cooperative input leases and idempotent execution reservations.
 
 These records coordinate instrumented Chef callers, not arbitrary filesystem
-writes. Tool hooks perform a pre-use check; callers needing an atomic reservation
-for their entire mutation must use ``mutation_lease``. Hash checks after execution
+writes. Tool hooks perform a pre-use check. Hash checks after execution
 remain necessary. All short registry transactions use the permanent FileLock gate.
 """
 
@@ -362,10 +361,6 @@ def input_lease(values, *, mode="verify", directory=None, label=""):
                     write_record(directory / "inputs.json", {"leases": remaining})
         finally:
             REGISTRY_CONTEXT.reset(scope)
-
-
-def mutation_lease(values, **kwargs):
-    return input_lease(values, mode="mutation", **kwargs)
 
 
 def require_mutation_allowed(values, *, directory=None):

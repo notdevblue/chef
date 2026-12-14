@@ -49,7 +49,6 @@ from chef.mission.contracts import (
     EDITABLE_FIELDS,
     FAILED,
     HEADER_FIELD,
-    HOOKS_DIR,
     HTML_COMMENT,
     ID_PLACEHOLDER,
     ID_TEMPLATES,
@@ -84,14 +83,12 @@ from chef.mission.documents import (
     auto_question_document,
     auto_question_documents,
     canonical_document_path,
-    confirm_approved,
     hide_documents,
     question_inspections,
     require_question_integrity,
     share_documents,
     shared_document_rows,
     shared_documents,
-    summarize_question_document,
     unanswered_questions,
 )
 from chef.mission.storage import (

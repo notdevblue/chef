@@ -20,7 +20,6 @@ from chef.guards.adapters import (
     ancestors,
     codex_config_registry_dir,
     find_adapter,
-    han_repo_adapters_dir,
     in_place_adapters_dir,
     load_adapter,
     load_registry,
@@ -70,12 +69,6 @@ from chef.guards.contracts import (
     P4_READ_FLAG_COMMANDS,
     P4_TOKEN,
     P4_VALUE_OPTIONS,
-    P4_WRITE_COMMANDS,
-    P4C_CALL,
-    P4C_NAME,
-    P4C_OWN_FLAGS,
-    P4C_OWN_VALUE_OPTIONS,
-    P4C_SCRIPT,
     POWERSHELL_ASSIGN,
     POWERSHELL_GROUP_OPENER,
     POWERSHELL_SUBEXPRESSION_OPENER,
@@ -655,15 +648,6 @@ def coordinator_write_globs(adapter, problems):
         problems.append("guard.coordinatorWrite 형식 오류: 문자열 배열이어야 함. 적용하지 않음")
         return None
     return value
-
-
-def written_path(payload):
-    tool_input = payload.get("tool_input") or {}
-    for key in ("file_path", "notebook_path", "path"):
-        value = tool_input.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return ""
 
 
 def coordinator_write_reason(project, cwd, target, globs, documentation=False):

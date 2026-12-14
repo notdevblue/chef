@@ -114,15 +114,6 @@ def discover_slot_binding(start):
         folder = parent
 
 
-def write_slot_binding(slot, payload):
-    body = dict(payload)
-    body["schema"] = BINDING_SCHEMA
-    path = binding_path(slot)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    atomic_write_text(path, json.dumps(body, ensure_ascii=False, indent=2) + "\n")
-    return path
-
-
 def root_rank(root):
     """Exact roots outrank globs. Globs rank by how many segments contain no pattern."""
     parts = [part for part in normalize_path(root).split("/") if part]
