@@ -15,6 +15,7 @@ from chef.verification.contracts import (
     utc_now,
     write_json,
 )
+from chef.verification.inputs import rooted_path
 from chef.verification.plan import (
     command_runtime,
     declared_environment,
@@ -33,12 +34,11 @@ def output_snapshot(project, outputs):
     state = {}
     root = Path(project).resolve()
     for value in outputs:
-        path = project_path(project, value)
-        entries = [path]
+        path = rooted_path(root, value)
+        entries = [(path, path)]
         if path.is_dir():
-            entries.extend(sorted(path.rglob("*")))
-        for entry in entries:
-            target = project_path(project, str(entry))
+            entries.extend((candidate, rooted_path(root, str(candidate))) for candidate in sorted(path.rglob("*")))
+        for entry, target in entries:
             key = entry.relative_to(root).as_posix()
             if target.is_dir():
                 state[key] = "directory"

@@ -909,20 +909,13 @@ def cmd_review_start(ctx, args):
 
 
 def cmd_review_scope(ctx, args):
+    from chef.verification.scope import format_review_scope
+
     plan = verification_plan(ctx, args)
-    failure = ""
-    try:
-        paths, diff = verification.review_scope_diff(
-            ctx.project, ctx.folder, args.id, plan, settings=ctx.adapter.get("verify") or {}
-        )
-    except verification.ScopeDiffError as error:
-        paths, diff, failure = error.changed, "", str(error)
-    lines = [f"리뷰 변경 범위 {args.id}: {len(paths)}개", *paths]
-    if failure:
-        lines.append(f"diff 쓰기 실패: {failure}")
-    if diff:
-        lines.append(f"리뷰 변경 diff: {diff}")
-    return lines
+    scope = verification.review_scope_diff(
+        ctx.project, ctx.folder, args.id, plan, settings=ctx.adapter.get("verify") or {}
+    )
+    return format_review_scope(args.id, scope)
 
 
 def cmd_complete(ctx, args):

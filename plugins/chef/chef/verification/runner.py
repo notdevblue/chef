@@ -28,7 +28,6 @@ from chef.verification.contracts import (
     RUNNER_VERSION,
     SEVERITIES,
     WINDOWS_RESERVED_NAMES,
-    ScopeDiffError,
     VerificationError,
     digest,
     file_hash,
