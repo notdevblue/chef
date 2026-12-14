@@ -37,9 +37,24 @@ def read():
             not isinstance(registered, str) or not Path(registered).is_absolute()
             or os.path.normcase(os.path.abspath(source)) != os.path.normcase(os.path.abspath(registered))):
         raise ValueError("worker context was read from a different file than the live registration")
-    if (value.get("schema") != 1 or not process_alive(value["pid"])
-            or value.get("digest") != implementation_digest()):
+    if value.get("schema") != 1 or not process_alive(value["pid"]):
         raise ValueError("expired or incompatible Chef worker context")
+    if value.get("digest") != implementation_digest():
+        from chef.workers.releases import InstallMismatch, manifest_version, record_rejection
+
+        try:
+            record_rejection(source.parent, value)
+        except OSError:
+            pass
+        owner = value.get("owner") if isinstance(value.get("owner"), dict) else {}
+        writer = value.get("release")
+        reader = value.get("backend")
+        raise InstallMismatch(
+            owner.get("runtime") if isinstance(owner.get("runtime"), str) and owner.get("runtime") else "coordinator",
+            writer if isinstance(writer, str) and writer else "unknown",
+            reader if isinstance(reader, str) and reader else "worker",
+            manifest_version() or "unknown",
+        )
     cancel_path = Path(value.get("cancelPath") or Path(path).parent / "cancel.json")
     if value.get("revoked") or cancel_path.exists():
         raise ValueError("Chef worker permission was revoked")
@@ -51,6 +66,27 @@ def read():
             or active.runtime not in ("", owner["runtime"])):
         raise ValueError("Chef worker parent ownership changed")
     return value
+
+
+def unacknowledged(data, completed, result, error, *, runtime, role, supervised):
+    """Prefer a recorded install mismatch over a missing SessionStart acknowledgement."""
+    from chef.workers import backends, releases
+
+    mismatch = releases.read_rejection(Path(data["contextPath"]).parent)
+    if mismatch is not None:
+        raise mismatch from error
+    prework = (not supervised and not (data.get("guard") and role in ("dev-small", "dev-medium"))
+               and not result.get("session_id") and result.get("errorCode") == "rate_limited"
+               and all(event.get("type") in ("error", "turn.failed") for event in backends.events(completed.stdout)))
+    if prework:
+        raise backends.RateLimited(runtime, {**result, "runtime": runtime}) from error
+    failure = backends.startup_failure(completed)
+    if failure is not None:
+        return {**failure, "runtime": runtime}
+    message = "worker task hooks did not acknowledge SessionStart"
+    if runtime in ("codex", "grok"):
+        message += f"; review /hooks in this project using the selected {runtime} account"
+    raise ValueError(message) from error
 
 
 def normalize(payload, runtime):

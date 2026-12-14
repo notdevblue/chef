@@ -113,7 +113,13 @@ def decide(payload, runtime=""):
 def main(runtime=""):
     try:
         output = decide(read_payload(), runtime)
-    except Exception as e:  # 훅 실패로 세션을 막지 않음
+    except Exception as e:
+        # A managed worker must fail its hook. An ordinary session still continues.
+        from chef.workers.context import ENV
+
+        if os.environ.get(ENV):
+            sys.stderr.write(f"{type(e).__name__}: {e}\n")
+            return 1
         output = {"systemMessage": f"세션 경로 전달 실패: {type(e).__name__}: {e}"}
     if output:
         sys.stdout.write(json.dumps(output, ensure_ascii=True))

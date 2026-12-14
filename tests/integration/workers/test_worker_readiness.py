@@ -115,6 +115,7 @@ def test_grok_proposal_worker_keeps_a_sandboxed_shell(tmp_path, monkeypatch):
     monkeypatch.setenv("GROK_HOME", str(home))
     monkeypatch.delenv("GROK_AUTH_PATH", raising=False)
     monkeypatch.setattr(backends, "auth", lambda *_: "grok")
+    monkeypatch.setattr(backends.releases, "require_compatible", lambda *args, **kwargs: None)
     monkeypatch.setattr(backends, "role_config", lambda *_: {
         "instructions": "Read the orchard handbook.", "model": "inherit", "effort": "inherit"})
     monkeypatch.setattr(backends.observations, "collect", lambda *a, **k: {})

@@ -129,28 +129,36 @@ def deny_reason(name, patterns, adapter, runtime="claude"):
     )
 
 
-def host_preference_denial(payload, located):
-    """Refuse a native Chef role when this host runtime is disabled for it.
+def aliased_roles(adapter, name):
+    """Map an adapter's actual role name back to the logical roles it declares."""
+    from chef.roles.bindings import ALIASES
 
-    The pre-tool hook has no mission stage, so the check uses the initial row.
-    A worse priority still allows the spawn when the host runtime is enabled.
-    """
-    runtime = payload.get("han_runtime")
-    if runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker"):
-        return None
-    name, unreadable = requested_type(payload)
-    if unreadable or not name:
-        return None
-    if runtime == "grok":
-        name = GROK_REVIEW_NAMES.get(name, name)
-    token = name if name.startswith("chef:") else "chef:" + name
-    from chef.roles import projection
+    if not isinstance(adapter, dict) or not isinstance(name, str) or not name.strip():
+        return []
+    token = name.strip().removeprefix("chef:")
+    found = []
+
+    def take(mapping):
+        if not isinstance(mapping, dict):
+            return
+        for key, value in mapping.items():
+            if key not in ALIASES or not isinstance(value, str) or not value.strip():
+                continue
+            if value.strip().removeprefix("chef:") == token:
+                found.append(ALIASES[key])
+
+    take(adapter.get("roles"))
+    contracts = adapter.get("taskContracts")
+    if isinstance(contracts, dict):
+        for contract in contracts.values():
+            if isinstance(contract, dict):
+                take(contract.get("roles"))
+    return list(dict.fromkeys(found))
+
+
+def host_row_denial(runtime, logical, located):
     from chef.workers import role_settings
 
-    try:
-        logical = projection.logical_role(runtime, token)
-    except ValueError:
-        return None
     try:
         prepared = role_settings.layers(
             located.project if located else None,
@@ -162,6 +170,44 @@ def host_preference_denial(payload, located):
         return error.code
     if row.get("enabled") is False:
         return "runtime_disabled"
+    return None
+
+
+def host_preference_denial(payload, located):
+    """Refuse a native Chef role when this host runtime is disabled for it.
+
+    The pre-tool hook has no mission stage, so the check uses the initial row.
+    A worse priority still allows the spawn when the host runtime is enabled.
+    Adapter role names and task-contract role names use the same enabled row
+    as the logical role they declare.
+    """
+    runtime = payload.get("han_runtime")
+    if runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker"):
+        return None
+    name, unreadable = requested_type(payload)
+    if unreadable or not name:
+        return None
+    if runtime == "grok":
+        name = GROK_REVIEW_NAMES.get(name, name)
+    token = name if name.startswith("chef:") else "chef:" + name
+    from chef.roles import projection
+
+    try:
+        logical = projection.logical_role(runtime, token)
+    except ValueError:
+        logical = None
+    if logical is not None:
+        return host_row_denial(runtime, logical, located)
+    if not located:
+        return None
+    try:
+        adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
+    except mission_guard.GuardOff:
+        return None
+    for logical in aliased_roles(adapter, name):
+        denial = host_row_denial(runtime, logical, located)
+        if denial:
+            return denial
     return None
 
 

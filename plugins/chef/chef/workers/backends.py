@@ -19,7 +19,7 @@ from chef.locations import PLUGIN_ROOT
 from chef.runtimes.hermes import claude
 from chef.runtimes.hermes.workers import extra_arguments
 from chef.runtimes import accounts
-from chef.workers import context, edits, observations, process, read_operations, role_settings
+from chef.workers import context, edits, observations, process, read_operations, releases, role_settings
 from chef.roles import bindings, tool_policy
 
 RUNTIMES = ("claude", "grok", "codex")
@@ -636,6 +636,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
     context_path = directory / "context.json"
     data = {"schema": 1, "pid": os.getpid(), "backend": runtime, "role": role,
             "owner": owner, "cwd": os.path.realpath(cwd), "digest": implementation_digest(),
+            "release": releases.manifest_version(),
             "phase": "work", "expectedSession": config["session"] if runtime != "codex" or resumed else None,
             "guard": settings.get("guardCommand"), "contextPath": str(context_path),
             "cancelPath": str(owner.get("cancelPath") or durable_directory / "cancel.json")}
@@ -686,6 +687,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
         return result
 
     try:
+        releases.require_compatible(owner.get("runtime"), runtime, cwd, env)
         if runtime == "codex" and role in ("dev-small", "dev-medium") and owner.get("lease"):
             from chef.workers import codex_hooks
 
@@ -732,20 +734,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
         try:
             worker_session = observed_session(data)
         except FileNotFoundError as error:
-            # No second attempt after a native worker may have started or after
-            # the supervisor could already have run a checkout or verification.
-            prework = (not supervised and not (data.get("guard") and role in ("dev-small", "dev-medium"))
-                       and not result.get("session_id") and result.get("errorCode") == "rate_limited"
-                       and all(event.get("type") in ("error", "turn.failed") for event in events(completed.stdout)))
-            if prework:
-                raise RateLimited(runtime, {**result, "runtime": runtime}) from error
-            failure = startup_failure(completed)
-            if failure is not None:
-                return {**failure, "runtime": runtime}
-            message = "worker task hooks did not acknowledge SessionStart"
-            if runtime in ("codex", "grok"):
-                message += f"; review /hooks in this project using the selected {runtime} account"
-            raise ValueError(message) from error
+            return context.unacknowledged(data, completed, result, error, runtime=runtime, role=role, supervised=supervised)
         if result.get("session_id") and result["session_id"] != worker_session:
             raise ValueError("worker output differs from the observed native session")
         result["session_id"] = worker_session
