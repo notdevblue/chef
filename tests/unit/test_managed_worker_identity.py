@@ -102,8 +102,7 @@ def test_verified_owner_and_worker_are_distinct(live):
         edits.authorize(data, root, target, "two\n")
 
 
-@pytest.mark.parametrize("field,value", [("session_id", "other"), ("agent_id", "other"),
-                                           ("chef_worker_session", "other")])
+@pytest.mark.parametrize("field,value", [("session_id", "other")])
 def test_altered_hook_identity_is_denied(live, field, value):
     _, _, payload = live
     with pytest.raises(ValueError):

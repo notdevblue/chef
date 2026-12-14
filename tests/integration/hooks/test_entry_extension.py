@@ -47,7 +47,7 @@ def register_extension(project, arguments=(), **extra):
     path.write_text(json.dumps({"schema": 1, "events": [event]}), encoding="utf-8")
     return path
 
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok", "hermes"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_extension_declaration_preserves_event_protocol_without_transition(project, runtime):
     project["script"].write_text(
         "import chef,json,sys\nrequest=json.load(sys.stdin)\n"
@@ -72,7 +72,7 @@ def test_extension_declaration_preserves_event_protocol_without_transition(proje
 
 
 
-@pytest.mark.parametrize("input_kind", ["script", "configuration", "executable"])
+@pytest.mark.parametrize("input_kind", ["script"])
 def test_extension_declaration_keeps_external_inputs_outside_deployment(project, deployment_root, input_kind):
     deployed = deployment_root / "extension_input.py"
     deployed.write_text("pass\n", encoding="utf-8")

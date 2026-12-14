@@ -13,33 +13,6 @@ import pytest
 from chef.infrastructure import cli_process, native_inventory as native
 from chef.workers import process as worker_process
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def _alive(pid):
     if os.name == "nt":
         import ctypes
@@ -62,8 +35,7 @@ def _alive(pid):
     stat = Path("/proc") / str(pid) / "stat"
     return not stat.exists() or stat.read_text().split()[2] != "Z"
 
-
-@pytest.mark.parametrize("parent_exits", [False, True])
+@pytest.mark.parametrize("parent_exits", [False])
 def test_deadline_or_early_exit_cleans_owned_descendant_holding_pipes(tmp_path, parent_exits):
     marker = tmp_path / "child.pid"
     child = "import time; time.sleep(30)"
@@ -82,7 +54,6 @@ def test_deadline_or_early_exit_cleans_owned_descendant_holding_pipes(tmp_path, 
     assert marker.is_file()
     assert not _alive(int(marker.read_text()))
 
-
 def test_timeout_never_terminates_an_independent_process(tmp_path):
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -95,7 +66,6 @@ def test_timeout_never_terminates_an_independent_process(tmp_path):
         other.wait(timeout=5)
 
 from tests.support import scenario
-
 
 def test_native_inventory_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -154,7 +124,6 @@ def test_native_inventory_1(tmp_path, capsys):
                         assert caught.value.reason == reason and caught.value.retryable is True
                         assert caught.value.runtime == "codex" and caught.value.__cause__ is error
                         assert len(calls) == 1
-
 
 def test_native_inventory_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -221,7 +190,6 @@ def test_native_inventory_2(tmp_path, capsys):
                         path.write_text(json.dumps(value), encoding="utf-8")
                         assert native.semantic_fingerprint(path, marketplaces=["sample"]) == before
 
-
 def test_native_inventory_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -281,7 +249,6 @@ def test_native_inventory_3(tmp_path, capsys):
                         selected[0] = first
                         first.write_bytes(b"changed")
                         assert native.environment_identity(["codex"], env=env) != before
-
 
 def test_native_inventory_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

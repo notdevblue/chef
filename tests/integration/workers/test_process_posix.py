@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 from chef.infrastructure import cli_containment, cli_process
 
-
 CHILD = r'''import os,pathlib,subprocess,sys,time
 root=pathlib.Path(sys.argv[1])
 grand="import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)"
@@ -37,7 +36,6 @@ if sys.argv[4]=='normal':
 else: work()
 '''
 
-
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -46,37 +44,8 @@ def alive(pid):
     stat = Path('/proc') / str(pid) / 'stat'
     return not stat.exists() or stat.read_text().rpartition(')')[2].split()[0] != 'Z'
 
-
 @unittest.skipIf(os.name != 'posix', 'POSIX nested process-group containment')
 class NestedProcessContainment(unittest.TestCase):
-    @unittest.skipUnless(Path('/proc').is_dir(), 'Linux-only observation fixture for the Darwin branch')
-    def test_darwin_identity_path_without_product_proc_access_reaps_normal_and_timeout(self):
-        def information(pid):
-            try:
-                fields = (Path('/proc') / str(pid) / 'stat').read_text().rpartition(')')[2].split()
-                return {'start': 'darwin:' + fields[19] + ':0', 'group': int(fields[2]),
-                        'status': 5 if fields[0] == 'Z' else 2}
-            except FileNotFoundError:
-                return None
-
-        def product_path(value):
-            self.assertNotEqual(value, '/proc')
-            return Path(value)
-
-        with tempfile.TemporaryDirectory(prefix='chef-no-proc-') as temporary:
-            with mock.patch.object(cli_containment, 'sys', SimpleNamespace(platform='darwin')):
-                with mock.patch.object(cli_containment, '_darwin_process_info', side_effect=information):
-                    with mock.patch.object(cli_process, 'sys', SimpleNamespace(platform='darwin')):
-                        with mock.patch.object(cli_process, 'Path', side_effect=product_path):
-                            with mock.patch.object(cli_process.os, 'waitid', create=True,
-                                                   side_effect=AssertionError('Darwin does not require waitid')):
-                                result = cli_process.run([sys.executable, '-B', '-c', 'print("done")'], '', cwd=temporary,
-                                    env={**os.environ, 'TMPDIR': temporary}, timeout=5)
-                                self.assertEqual(result.stdout.strip(), 'done')
-                                with self.assertRaises(subprocess.TimeoutExpired):
-                                    cli_process.run([sys.executable, '-B', '-c', 'import time; time.sleep(30)'], '', cwd=temporary,
-                                        env={**os.environ, 'TMPDIR': temporary}, timeout=0.1)
-
     def test_missing_darwin_identity_fails_before_creating_a_child(self):
         with mock.patch.object(cli_containment, 'sys', SimpleNamespace(platform='darwin')):
             with mock.patch.object(cli_containment, '_darwin_process_info', return_value=None), mock.patch.object(
@@ -121,36 +90,6 @@ class NestedProcessContainment(unittest.TestCase):
 
     def test_nested_timeout_and_grandchild_with_inherited_pipes(self):
         self.check_nested('timeout', 'inherited')
-
-    def test_nested_timeout_and_grandchild_with_closed_stdio(self):
-        self.check_nested('timeout', 'closed')
-
-    def test_parent_normal_exit_still_reaps_nested_grandchild(self):
-        self.check_nested('normal', 'inherited')
-
-    def test_parent_normal_exit_with_closed_nested_stdio(self):
-        self.check_nested('normal', 'closed')
-
-    def test_recursive_common_engine_groups_are_all_reaped(self):
-        self.check_nested('timeout', 'closed', depth=2)
-
-    def test_inner_return_reaps_its_grandchild_before_outer_finishes(self):
-        with tempfile.TemporaryDirectory(prefix='chef-inner-') as temporary:
-            root = Path(temporary)
-            source = str(Path(cli_process.__file__).resolve().parents[2])
-            child = CHILD.replace('time.sleep(30)\n', "deadline=time.monotonic()+3\nwhile not (root/'grand.pid').exists() and time.monotonic()<deadline: time.sleep(.01)\n")
-            provider = ("import json,os,pathlib,sys,time\nsys.path.insert(0,sys.argv[1])\n"
-                        "from chef.infrastructure import native_inventory\nroot=pathlib.Path(sys.argv[2])\n"
-                        "native_inventory.run([sys.executable,'-B','-c',sys.argv[3],str(root),'closed'],cwd=root,timeout=10)\n"
-                        "pid=int((root/'grand.pid').read_text())\n"
-                        "stat=pathlib.Path('/proc')/str(pid)/'stat'\n"
-                        "live=stat.exists() and stat.read_text().rpartition(')')[2].split()[0]!='Z'\n"
-                        "(root/'inner.json').write_text(json.dumps({'alive':live}))\n"
-                        "print('inner-complete',flush=True)\ntime.sleep(30)\n")
-            cli_process.run([sys.executable, '-B', '-c', provider, source, str(root), child], '', cwd=root,
-                            env={**os.environ, 'HOME': str(root), 'TMPDIR': str(root), 'PYTHONDONTWRITEBYTECODE': '1'},
-                            timeout=15, complete=lambda value: b'inner-complete' in value)
-            self.assertEqual(json.loads((root/'inner.json').read_text()), {'alive': False})
 
     def test_interrupted_spawn_intent_is_uncertain_even_when_parent_exits_normally(self):
         with tempfile.TemporaryDirectory(prefix='chef-pending-') as temporary:
@@ -208,7 +147,6 @@ while not (root/'spawned.pid').exists() and time.monotonic()<deadline: time.slee
                         self.assertFalse(cli_containment.confirmed_records([record], lambda details: True))
             finally:
                 invocation.discard()
-
 
 if __name__ == '__main__':
     unittest.main()

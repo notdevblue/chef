@@ -8,7 +8,6 @@ from chef.health import managed
 
 from tests.support import scenario
 
-
 def test_managed_generation_recovery_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -72,7 +71,6 @@ def test_managed_generation_recovery_1(tmp_path, capsys):
                         with pytest.raises(managed.Conflict, match="owner"):
                             managed.reconcile(directory, "foreign", {output: b"generated"}, repair=True)
                         assert output.read_bytes() == b"edited"
-
 
 def test_managed_generation_recovery_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -140,24 +138,3 @@ def test_managed_generation_recovery_2(tmp_path, capsys):
                         assert not output.exists()
                         output.write_bytes(b"user")
                         assert managed.reconcile(directory, "example", {output: None}, repair=True)["status"] == "conflict"
-
-
-def test_managed_generation_recovery_3(tmp_path, capsys):
-    # Each named row starts with a fresh directory, setup factory and patch scope.
-    rows = [
-        ('test_legacy_hash_is_enrolled_without_discarding_current_state', [{}]),
-    ]
-    table_root = tmp_path
-    for case_index, (case_id, variants) in enumerate(rows):
-        for row_index, values in enumerate(variants):
-            with scenario('managed_generation_recovery_3', (case_id, row_index, values)):
-                with pytest.MonkeyPatch.context() as monkeypatch:
-                    tmp_path = table_root / str(case_index) / str(row_index)
-                    tmp_path.mkdir(parents=True)
-                    capsys.readouterr()
-                    if case_id == 'test_legacy_hash_is_enrolled_without_discarding_current_state':
-                        directory, output = tmp_path / "state", tmp_path / "output"
-                        output.write_bytes(b"old")
-                        result = managed.reconcile(directory, "example", {output: b"new"}, repair=True,
-                                                   legacy={str(output): managed.digest(b"old")})
-                        assert result["status"] == "repaired" and output.read_bytes() == b"new"

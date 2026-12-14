@@ -9,7 +9,6 @@ from chef.infrastructure import cli_containment as containment
 
 from tests.support import scenario
 
-
 def test_darwin_observation_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -57,7 +56,6 @@ def test_darwin_observation_1(tmp_path, capsys):
                         monkeypatch.setattr(containment, '_darwin_library', unavailable)
                         assert containment._darwin_process_info(23) is None
                         assert containment.darwin_group_terminated(23) is False
-
 
 def test_darwin_observation_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

@@ -174,3 +174,20 @@ def known_roles():
     if set(CAPABILITIES) != set(ROLES):
         raise ValueError("role tool policy does not match the shipped roles")
     return ROLES
+
+
+def read_capabilities(tools, query_names=(), *, structured=True):
+    """Map a host tool list onto the read queries that list can perform."""
+    tools = {canonical(tool) for tool in tools}
+    result = []
+    if structured and tools.intersection(SHELL_NAMES):
+        result.extend(("read.file", "read.exists", "read.search"))
+        result.extend("query:" + name for name in sorted(query_names))
+    else:
+        if "Read" in tools:
+            result.append("read.file")
+        if "Glob" in tools:
+            result.append("read.exists")
+        if "Grep" in tools:
+            result.append("read.search")
+    return result

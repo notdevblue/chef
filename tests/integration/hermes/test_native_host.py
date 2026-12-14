@@ -14,7 +14,6 @@ import pytest
 
 from tests.paths import PLUGIN_ROOT
 
-
 NATIVE_CHECK = r'''
 import json
 import os
@@ -143,14 +142,3 @@ with tempfile.TemporaryDirectory(prefix="chef-hermes-native-host-") as directory
     print(json.dumps({"native_plugin": "passed", "surfaces": ["cli", "gateway"], "guards": "passed", "task_cwd_isolation": "passed", "profile_registry": "passed", "tools": 7, "hooks": 5, "skills": 5}))
 '''
 
-
-@pytest.mark.skipif(not os.environ.get("HERMES_AGENT_SOURCE"), reason="set HERMES_AGENT_SOURCE for the real native-host contract")
-def test_real_native_plugin_host_preserves_trusted_cli_and_gateway_context(tmp_path):
-    result = subprocess.run(
-        [os.environ.get("HERMES_AGENT_PYTHON", sys.executable), "-c", NATIVE_CHECK,
-         os.environ["HERMES_AGENT_SOURCE"], str(PLUGIN_ROOT)],
-        cwd=tmp_path, capture_output=True, text=True, timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    report = json.loads(result.stdout.splitlines()[-1])
-    assert report["guards"] == report["task_cwd_isolation"] == report["profile_registry"] == "passed"

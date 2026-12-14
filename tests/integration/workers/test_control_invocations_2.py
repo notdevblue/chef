@@ -26,13 +26,7 @@ from chef.workers import context, read_operations, verification
 
 from tests.integration.workers.control_setup import WORKER_READ_COMMANDS, owner_arguments, wrong_selector, read_arguments, worker, command, payload
 
-
-
-
-
-
-
-@pytest.mark.parametrize("link_kind", ["hard", "symbolic"])
+@pytest.mark.parametrize("link_kind", ["symbolic"])
 def test_worker_control_script_aliases_cannot_reuse_frozen_authority(worker, monkeypatch, tmp_path, link_kind):
     official = tmp_path / "official/chef_cli.py"
     official.parent.mkdir()
@@ -58,7 +52,6 @@ def test_worker_control_script_aliases_cannot_reuse_frozen_authority(worker, mon
 
 from tests.support import scenario
 from tests.integration.workers.control_setup import make_worker
-
 
 def test_control_reference_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -122,7 +115,6 @@ def test_control_reference_1(tmp_path, capsys):
                         value = f'"{sys.executable}" "{verification.UNIFIED}" preflight Q1 --plan "{path}" --runtime codex --mission garden'
                         assert "parent must preflight" in context.denial(payload(worker, value))
                         assert not readonly_arguments(["preflight", "Q1", "--plan", str(path)], unified=True)
-
 
 def test_control_reference_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

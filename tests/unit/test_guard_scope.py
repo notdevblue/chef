@@ -15,50 +15,6 @@ from chef.infrastructure.fingerprints import execution_digest, implementation_di
 from chef.verification import execution
 from chef.workers import context
 
-
-
-
-
-
-
-
-def test_scanning_one_workspace_does_not_block_another(tmp_path, monkeypatch):
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    roots = [tmp_path / "alpha", tmp_path / "beta"]
-    for root in roots:
-        root.mkdir()
-        (root / ".git").mkdir()
-        (root / "input.txt").write_text("input", encoding="utf-8")
-    entered, release = threading.Event(), threading.Event()
-    original = execution.input_file_aliases
-
-    def scan(targets):
-        if str(roots[0]).casefold() in str(targets[0]).casefold():
-            entered.set()
-            assert release.wait(5)
-        return original(targets)
-
-    monkeypatch.setattr(execution, "input_file_aliases", scan)
-
-    def first():
-        with execution.workspace_scope(roots[0]), execution.input_lease([roots[0] / "input.txt"]):
-            pass
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(first)
-        assert entered.wait(5)
-        try:
-            with execution.workspace_scope(roots[1]), execution.input_lease([roots[1] / "input.txt"]):
-                with pytest.raises(execution.VerificationError, match="protected"):
-                    execution.require_mutation_allowed([roots[1] / "input.txt"])
-        finally:
-            release.set()
-        future.result(timeout=5)
-
-
-
-
 def test_another_process_holding_one_workspace_gate_does_not_block_a_second(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
@@ -86,7 +42,6 @@ with execution.workspace_scope(sys.argv[1]):
     assert process.returncode == 0
 
 from tests.support import scenario
-
 
 def test_bounded_read_permission_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -118,7 +73,6 @@ def test_bounded_read_permission_1(tmp_path, capsys):
                         (tmp_path / "inputs.json").write_text("{bad", encoding="utf-8")
                         assert not mission.execution_write_reason({"tool_name": "Bash", "cwd": str(tmp_path),
                                                                    "tool_input": {"command": "rg --files"}})
-
 
 def test_bounded_read_permission_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

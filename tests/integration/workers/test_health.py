@@ -11,7 +11,6 @@ from chef.infrastructure import user_config
 from chef.roles import bindings
 from chef.workers import admission, backends, role_settings
 
-
 def make_project(tmp_path, monkeypatch):
     root = tmp_path / "workspace"
     root.mkdir()
@@ -20,46 +19,19 @@ def make_project(tmp_path, monkeypatch):
     role_settings.ensure_global()
     return root
 
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     return make_project(tmp_path, monkeypatch)
-
 
 def definition(root):
     path = root / "reader.toml"
     path.write_text('model = "old-model"\nmodel_reasoning_effort = "low"\ndeveloper_instructions = "Read assigned files."\n')
     return path
 
-
 def adapter(root):
     return {"roles": {"research": "example-reader"}, "slots": {"codexAgentConfigs": {
         "example-reader": {"configFile": str(definition(root)), "description": "Reader"}}},
         "workers": {"mode": "codex", "runtimes": ["codex"]}}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 def test_extension_provider_uses_current_host_and_fingerprints_execution_authority(project, monkeypatch):
     entrypoint = project.parent / "registered-extension.py"
@@ -100,7 +72,6 @@ print(json.dumps({'schema': 1, 'project': request['project'], 'status': 'healthy
     assert len(calls) == 3
 
 from tests.support import scenario
-
 
 def test_managed_health_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -156,7 +127,6 @@ def test_managed_health_1(tmp_path, capsys):
                         assert result["status"] == "healthy" and not result["executionChecked"]
                         assert result["providers"] == [] and not service.state_directory(project).exists()
                         assert not admission.project_path(project).parent.exists()
-
 
 def test_managed_health_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -253,7 +223,6 @@ def test_managed_health_2(tmp_path, capsys):
                         assert service.busy(project)
                         active.write_text("{")
                         assert service.busy(project)
-
 
 def test_managed_health_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

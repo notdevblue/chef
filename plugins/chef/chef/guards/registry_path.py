@@ -9,6 +9,7 @@ import tomllib
 from typing import NamedTuple
 
 from chef.guards.contracts import REGISTRY_ENV, REPO_ENV, USER_CONFIG_ENV
+from chef.infrastructure.native_inventory import codex_home
 from chef.runtimes.hermes.home import active_home
 
 
@@ -60,8 +61,8 @@ def registry_missing_message(runtime, *, project=None, tried=()):
 
 
 def codex_config_registry_dir():
-    codex_home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
-    path = os.path.join(codex_home, "config.toml")
+    home = codex_home()
+    path = os.path.join(home, "config.toml")
     try:
         os.stat(path)
     except FileNotFoundError:

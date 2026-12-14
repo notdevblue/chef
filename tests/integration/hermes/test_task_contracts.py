@@ -13,15 +13,12 @@ from chef.infrastructure import user_config
 from chef.mission.contracts import UNIT_HEADER
 from chef.runtimes.hermes import contracts, native, plugin, workers
 
-
 def fingerprint(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
 
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value), encoding="utf-8")
-
 
 def make_project(tmp_path, monkeypatch):
     root = tmp_path / "sample workspace"
@@ -66,11 +63,9 @@ def make_project(tmp_path, monkeypatch):
     return SimpleNamespace(root=root, folder=folder, selected=selected, adapter=adapter,
                            guide=guide, definition=definition, descriptor=descriptor, unit=unit)
 
-
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     return make_project(tmp_path, monkeypatch)
-
 
 class CaptureNative:
     def __init__(self):
@@ -81,13 +76,11 @@ class CaptureNative:
         routing, body = contracts.role_contract(settings or {}, cwd, role, config)
         return {"ok": True, "routing": routing, "body": body}
 
-
 def delegate(project, capture, **arguments):
     return workers.delegate({"role": "chef:dev-small", "prompt": "Implement the selected unit.", "unit": "M1", **arguments},
                             session_id="sample-owner", cwd=str(project.root), native=capture)
 
 from tests.support import scenario
-
 
 def test_hermes_task_policy_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -147,7 +140,6 @@ def test_hermes_task_policy_1(tmp_path, capsys):
                             delegate(project, capture, files=["packages/main.py"], taskKind="package")
                         assert capture.calls == []
 
-
 def test_hermes_task_policy_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
@@ -204,7 +196,6 @@ def test_hermes_task_policy_2(tmp_path, capsys):
                         with pytest.raises(ValueError, match="registered unit|마일스톤"):
                             delegate(project, capture, **arguments)
                         assert capture.calls == []
-
 
 def test_hermes_task_policy_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
@@ -273,7 +264,6 @@ def test_hermes_task_policy_3(tmp_path, capsys):
                                              session_id="sample-owner", cwd=str(project.root), native=CaptureNative())
                         with pytest.raises(ValueError, match="settings bound by chef_delegate"):
                             contracts.settings_for(str(project.root))
-
 
 def test_hermes_task_policy_4(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

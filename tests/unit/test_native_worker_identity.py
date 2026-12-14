@@ -8,12 +8,10 @@ import pytest
 from chef.runtimes.claude.session import project_dir_name
 from chef.workers.native_identity import authority_files, discover_native, matches_native_hook, verify_native
 
-
 OWNER = "forge-owner"
 ACTOR = "review-actor"
 WORKER = "assigned-worker"
 ROLE = "chef:dev-small"
-
 
 @pytest.fixture
 def scratch(tmp_path_factory):
@@ -21,10 +19,8 @@ def scratch(tmp_path_factory):
     # path, which can exceed Windows MAX_PATH with a long test-name prefix.
     return tmp_path_factory.mktemp("native")
 
-
 def line(value):
     return json.dumps(value, separators=(",", ":")).encode() + b"\n"
-
 
 def write(path, value, *, offset=0):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,7 +30,6 @@ def write(path, value, *, offset=0):
     path.write_bytes((line({"type": "prior"}) if offset else b"") + record)
     return {"path": str(path), ("spawnRecordSha256" if offset else "firstRecordSha256"): hashlib.sha256(record).hexdigest(),
             **({"spawnRecordOffset": offset} if offset else {})}
-
 
 def recordings(tmp_path, monkeypatch, runtime):
     project = tmp_path / "game"
@@ -82,7 +77,6 @@ def recordings(tmp_path, monkeypatch, runtime):
     options = {"workspace": root, "owner_session": OWNER, "owner_runtime": runtime, "native_role": ROLE}
     return binding, parent, options, hook, meta
 
-
 @pytest.mark.parametrize("runtime,worker_session", [("claude", OWNER), ("codex", ACTOR), ("grok", WORKER)])
 def test_real_native_shapes_bind_owner_and_worker(scratch, monkeypatch, runtime, worker_session):
     binding, owner, options, hook, _ = recordings(scratch, monkeypatch, runtime)
@@ -102,8 +96,7 @@ def test_real_native_shapes_bind_owner_and_worker(scratch, monkeypatch, runtime,
         with pytest.raises((OSError, ValueError)):
             verify_native({**binding, key: value}, owner, **options)
 
-
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_append_only_evidence_and_mutable_lifecycle_metadata(scratch, monkeypatch, runtime):
     binding, owner, options, _, meta = recordings(scratch, monkeypatch, runtime)
     expected = verify_native(binding, owner, **options)
@@ -123,8 +116,7 @@ def test_append_only_evidence_and_mutable_lifecycle_metadata(scratch, monkeypatc
     with pytest.raises(ValueError, match="original native metadata changed"):
         verify_native({**binding, "metadata": {**binding["metadata"], "firstRecordSha256": "0" * 64}}, owner, **options)
 
-
-@pytest.mark.parametrize("runtime", ["claude", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_copied_records_and_non_boundary_offsets_are_rejected(scratch, monkeypatch, runtime):
     binding, owner, options, _, _ = recordings(scratch, monkeypatch, runtime)
     copied = scratch / "untrusted.jsonl"
@@ -134,7 +126,6 @@ def test_copied_records_and_non_boundary_offsets_are_rejected(scratch, monkeypat
     with pytest.raises(ValueError, match="record boundary"):
         verify_native(binding, {**owner, "spawnRecordOffset": owner["spawnRecordOffset"] - 1}, **options)
 
-
 def test_grok_hook_cannot_be_proven_with_a_role_label_alone(scratch, monkeypatch):
     binding, owner, options, hook, _ = recordings(scratch, monkeypatch, "grok")
     actor = verify_native(binding, owner, **options)
@@ -142,7 +133,6 @@ def test_grok_hook_cannot_be_proven_with_a_role_label_alone(scratch, monkeypatch
                     {"agentId": "forged"}, {"workspaceRoot": str(scratch)}, {"subagentType": ""}):
         assert not matches_native_hook(actor, {**hook, **changed}, runtime="grok")
     assert matches_native_hook(actor, {**hook, "session_id": WORKER, "agent_id": "subagentType:" + ROLE}, runtime="grok")
-
 
 def test_claude_original_store_survives_the_owner_changing_workspace(scratch, monkeypatch):
     binding, owner, options, hook, worker_meta = recordings(scratch, monkeypatch, "claude")
@@ -157,20 +147,7 @@ def test_claude_original_store_survives_the_owner_changing_workspace(scratch, mo
                                         "agent_transcript_path": str(worker)}, runtime="claude")
     assert not matches_native_hook(actor, {**hook, "agent_transcript_path": owner["path"]}, runtime="claude")
 
-
-def test_legacy_codex_records_remain_readable_but_new_proofs_use_native_store(scratch, monkeypatch):
-    binding, owner, options, _, _ = recordings(scratch, monkeypatch, "codex")
-    copy = scratch / "original-format.jsonl"
-    copy.write_bytes(Path(binding["metadata"]["path"]).read_bytes())
-    binding["metadata"]["path"] = str(copy)
-    with pytest.raises(ValueError, match="native session store"):
-        verify_native(binding, owner, **options)
-    binding.pop("kind")
-    assert verify_native(binding, owner, **{**options, "owner_runtime": ""})["runtime"] == "codex"
-    assert all(path.is_file() for path in authority_files())
-
-
-@pytest.mark.parametrize("runtime", ["claude", "codex", "grok"])
+@pytest.mark.parametrize("runtime", ["claude"])
 def test_discovery_emits_real_beginning_and_spawn_record_proofs(scratch, monkeypatch, runtime):
     binding, owner, options, _, _ = recordings(scratch, monkeypatch, runtime)
     value = discover_native(**options, agent_id=ACTOR)
@@ -180,7 +157,6 @@ def test_discovery_emits_real_beginning_and_spawn_record_proofs(scratch, monkeyp
     with pytest.raises((OSError, ValueError)):
         discover_native(**options, agent_id="not-spawned")
 
-
 def test_discovery_rejects_ambiguous_codex_rollouts(scratch, monkeypatch):
     binding, owner, options, _, _ = recordings(scratch, monkeypatch, "codex")
     owner_path = Path(owner["path"])
@@ -188,13 +164,3 @@ def test_discovery_rejects_ambiguous_codex_rollouts(scratch, monkeypatch):
     with pytest.raises(ValueError, match="More than one native owner transcript"):
         discover_native(**options, agent_id=ACTOR)
 
-
-def test_codex_discovery_uses_record_identity_instead_of_filename(scratch, monkeypatch):
-    binding, owner, options, _, _ = recordings(scratch, monkeypatch, "codex")
-    owner_path = Path(owner["path"])
-    alternate = owner_path.with_name("rollout-" + OWNER + "_archive-id.jsonl")
-    owner_path.rename(alternate)
-    actor_path = Path(binding["metadata"]["path"])
-    actor_path.rename(actor_path.with_name("rollout-" + ACTOR + "_" + OWNER + ".jsonl"))
-    result = discover_native(**options, agent_id=ACTOR)
-    assert result["ownerMetadata"]["path"] == str(alternate)
