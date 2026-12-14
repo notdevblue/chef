@@ -94,10 +94,23 @@ def python_script_index(command, *, flags=("-I", "-B")):
     return index
 
 
+# The guard that revalidates a binding may run another Python than the
+# dispatcher. On Windows st_dev differs by version (Python 3.12 reports the
+# 64-bit volume serial, 3.11 the 32-bit one) for the same file, so it is not
+# part of the alias identity. Bindings stored with a device still compare.
+ALIAS_FIELDS = ("inode", "mtimeNs", "size", "tag")
+
+
 def alias_identity(path):
     metadata = Path(path).lstat()
-    return {"device": metadata.st_dev, "inode": metadata.st_ino, "mtimeNs": metadata.st_mtime_ns,
+    return {"inode": metadata.st_ino, "mtimeNs": metadata.st_mtime_ns,
             "size": metadata.st_size, "tag": getattr(metadata, "st_reparse_tag", 0)}
+
+
+def same_alias_identity(path, stored):
+    if not isinstance(stored, dict) or any(field not in stored for field in ALIAS_FIELDS):
+        return False
+    return alias_identity(path) == {field: stored[field] for field in ALIAS_FIELDS}
 
 
 def current_app_alias(image):
@@ -267,7 +280,7 @@ def entrypoint(data):
     alias = value.get("pythonAlias")
     if alias is not None and (not isinstance(alias, dict) or not isinstance(alias.get("path"), str)
                               or not Path(alias["path"]).is_absolute()
-                              or alias_identity(alias["path"]) != alias.get("identity")):
+                              or not same_alias_identity(alias["path"], alias.get("identity"))):
         raise ValueError("registered query Python app alias identity changed")
     return value
 

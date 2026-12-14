@@ -14,7 +14,7 @@ python "<plugin-root>/chef_cli.py" query exists --path optional.txt
 python "<plugin-root>/chef_cli.py" query search --path chapter.txt --text sample
 ```
 
-Queries require a live worker context. Read/search are limited to 1 MiB per file and 1,000 lines of output. Search is literal. Paths and executables are pinned and rechecked. Unregistered aliases are rejected, except a pinned Windows Python AppExecutionAlias.
+Queries require a live worker context. Read/search are limited to 1 MiB per file and 1,000 lines of output. Search is literal. Paths and executables are pinned and rechecked. Unregistered aliases are rejected, except a pinned Windows Python AppExecutionAlias. Its recheck compares inode, mtime, size, and reparse tag but not the volume device number, which Windows Python versions report differently, so a guard on another interpreter accepts it.
 
 ## Trusted query extensions
 

@@ -205,5 +205,22 @@ def test_current_windows_app_alias_is_explicitly_bound_and_revalidated(worker):
     alias["identity"]["size"] += 1
     assert "app alias identity changed" in queries.invocation_denial(payload)
 
+
+def test_app_alias_identity_ignores_the_interpreter_specific_device(worker, tmp_path):
+    link = tmp_path / "python.exe"
+    link.write_text("")
+    binding = worker["readOperations"]["entrypoint"]
+    stored = {**queries.alias_identity(link), "device": 1}
+    binding["pythonAlias"] = {"path": str(link), "identity": stored}
+    assert queries.entrypoint(worker) is binding
+    stored.pop("device")
+    assert queries.entrypoint(worker) is binding
+    stored["mtimeNs"] += 1
+    with pytest.raises(ValueError, match="app alias identity changed"):
+        queries.entrypoint(worker)
+    stored.pop("mtimeNs")
+    with pytest.raises(ValueError, match="app alias identity changed"):
+        queries.entrypoint(worker)
+
 from tests.support import scenario
 from tests.integration.workers.read_setup import make_worker
