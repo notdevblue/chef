@@ -170,3 +170,32 @@ def test_native_spawn_refuses_a_disabled_host_only(tmp_path, monkeypatch):
     assert spawn("claude", "chef:researcher").deny == ""
     assert spawn("grok", "chef:dev-small").deny == ""
     assert spawn("codex", "general-purpose").deny == ""
+
+def test_native_spawn_refuses_a_disabled_role_under_its_adapter_name(tmp_path, monkeypatch):
+    from chef.guards.adapters import Located
+
+    monkeypatch.setattr(user_config, "path", lambda: tmp_path / "config.json")
+    config = role_settings.initial_config()
+    config["workers"]["roles"]["dev-small"]["claude"]["enabled"] = False
+    user_config.path().write_text(json.dumps(config), encoding="utf-8")
+    adapter = tmp_path / "adapter.json"
+    adapter.write_text(json.dumps({
+        "schema": 1,
+        "roles": {"implementSmall": "orchard-dev-small"},
+        "taskContracts": {"api": {
+            "roles": {"implement": "orchard-dev-medium", "implementSmall": "orchard-contract-small"},
+            "allowedPaths": ["src"],
+        }},
+    }), encoding="utf-8")
+    located = Located(str(tmp_path), str(adapter))
+
+    def denial(runtime, name):
+        return subagents.host_preference_denial(
+            {"han_runtime": runtime, "tool_input": {"subagent_type": name}}, located)
+
+    assert denial("claude", "orchard-dev-small") == "runtime_disabled"
+    assert denial("claude", "orchard-contract-small") == "runtime_disabled"
+    assert denial("claude", "chef:orchard-dev-small") == "runtime_disabled"
+    assert denial("claude", "orchard-dev-medium") is None
+    assert denial("claude", "orchard-helper") is None
+    assert denial("grok", "orchard-dev-small") is None

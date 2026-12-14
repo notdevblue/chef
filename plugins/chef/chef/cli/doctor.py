@@ -25,6 +25,7 @@ from chef.guards import mission as mission_guard
 from chef.guards import subagents as subagent_allow
 from chef.guards.adapters import normalize_role_policy
 from chef.infrastructure.native_inventory import check_versions
+from chef.workers.releases import note_install_skew
 from chef.workers.codex_registration import check_codex_agents
 from chef.workers.preflight import check_worker_roles, expand_roots
 
@@ -339,6 +340,7 @@ def run(runtime):
     except Exception as e:  # 점검 도구는 끝까지 출력
         report.add("FAIL", "registry", f"내부 오류 {type(e).__name__}: {e}")
     check_versions(report, runtime)
+    note_install_skew(report)
     try:
         if runtime == "codex":
             check_codex_agents(report)

@@ -31,6 +31,7 @@ def test_codex_core_environment_delivers_only_the_bound_context_to_query_childre
     outside.write_text("unregistered", encoding="utf-8")
     directory = tmp_path / "job space '한글' 🚀"
     monkeypatch.setattr(backends, "auth", lambda *_: "/fictional/codex")
+    monkeypatch.setattr(backends.releases, "require_compatible", lambda *args, **kwargs: None)
     monkeypatch.setenv("FICTIONAL_PARENT_ONLY", "must-not-inherit")
     settings = {"codexArguments": ["-c", 'shell_environment_policy.set.PRESERVED_VALUE="kept"',
                                    "-c", 'shell_environment_policy.set.CHEF_WORKER_CONTEXT="stale"']}
