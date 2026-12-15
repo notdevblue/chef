@@ -518,7 +518,7 @@ def _reserve_dispatch(store, request, candidates, previous, owner, submission, s
             try:
                 process = (launch or launch_supervisor)(store, record, directory)
             except BaseException as error:
-                store.finish(record["key"], record["token"], {"ok": False, "error": str(error)}, status="needs-inspection")
+                store.finish(record["key"], record["token"], {"ok": False, "error": str(error)}, status="failed")
                 raise
     return ({**record, "native": native, "actualRole": request["actualRole"], "brief": request["prompt"] if native else None}, process)
 
@@ -571,6 +571,14 @@ def finalize_review(store, record):
         recorded = {"status": "blocked", "error": str(error)}
     atomic_write_json(attempt_directory(store, record) / "review-record.json", recorded, durable=True)
     return {**record, "reviewRecord": recorded}
+
+
+def _outcome(request, result, directory, accepted=None):
+    files = result.get("files")
+    dirty = files != request.get("beforeFiles") or not isinstance(files, dict) or any(isinstance(item, dict) for item in files.values())
+    if accepted is None:
+        accepted = any(directory.glob("runs/**/startup.json"))
+    return "needs-inspection" if result.get("ok") is not True and accepted and request.get("files") and dirty else "cancelled" if (directory / "cancel.json").exists() else None
 
 
 def supervise(key, token, *, store=None):
@@ -685,13 +693,10 @@ def supervise(key, token, *, store=None):
                 result.update(ok=False, errorCode="invalid_review_result", error=str(error))
         if request["role"].removeprefix("chef:") in READ_ONLY and result["after"] != request["before"]:
             result.update(ok=False, error="read-only worker inputs changed during execution")
-        state = "cancelled" if (directory / "cancel.json").exists() else None
-        if result.get("ok") is not True and (result["files"] != request["beforeFiles"]
-                                              or result.get("errorCode") == "path_snapshot_failed"):
-            state = "needs-inspection"
-        finished = store.finish(key, token, result, status=state)
+        finished = store.finish(key, token, result, status=_outcome(request, result, directory))
     except BaseException as error:
-        store.finish(key, token, {"ok": False, "error": str(error)}, status="needs-inspection")
+        failed = collect_snapshots(request, {"ok": False, "error": str(error)})
+        store.finish(key, token, failed, status=_outcome(request, failed, directory))
         raise
     if finished["status"] == "completed" and request.get("recordReview"):
         return finalize_review(store, finished)
@@ -708,9 +713,9 @@ def status(key, *, store=None):
     launch = directory / "launch.json"
     if record["status"] == "reserved" and launch.exists():
         if not process_owner_alive(read_json(launch)):
-            return store.finish(key, record["token"], {"ok": False, "error": "supervisor ended before claiming work"}, status="needs-inspection")
+            return store.finish(key, record["token"], {"ok": False, "error": "supervisor ended before claiming work"}, status="failed")
     elif record["status"] == "reserved" and not process_owner_alive(record):
-        return store.finish(key, record["token"], {"ok": False, "error": "dispatch ended before recording supervisor ownership"}, status="needs-inspection")
+        return store.finish(key, record["token"], {"ok": False, "error": "dispatch ended before recording supervisor ownership"}, status="failed")
     return review_record_state(directory, store.get(key))
 
 
@@ -768,13 +773,11 @@ def native_result(key, token, result, *, store=None):
     if request["role"].removeprefix("chef:") in READ_ONLY and output["after"] != request["before"]:
         reason = "native review inputs changed; its result cannot be accepted"
     if reason:
-        store.finish(key, token, {**output, "ok": False, "error": reason}, status="needs-inspection")
+        output.update(ok=False, error=reason)
+    finished = store.finish(key, token, output, status=_outcome(request, output, directory, accepted=True))
+    if reason:
         raise ValueError(reason)
-    state = "cancelled" if (directory / "cancel.json").exists() else None
-    if output["ok"] is not True and (output["files"] != request["beforeFiles"]
-                                      or output.get("errorCode") == "path_snapshot_failed"):
-        state = "needs-inspection"
-    return store.finish(key, token, output, status=state)
+    return finished
 
 
 def recover_owner(key, token, runtime, session, *, store=None):
@@ -811,12 +814,11 @@ def _wait_supervisor(store, record):
         wait_pid(target["pid"])
 
 
-def reconcile(key, token, evidence, *, store=None):
-    """Release inspected partial work only after its tracked execution is dead."""
+def reconcile(key, token, *, store=None):
     store = store or Store()
     record = require_record(store, key, token)
     request = record["request"]
-    ownership(request)
+    _, owner = ownership(request)
     if record["status"] in ("completed", "failed", "cancelled"):
         return record
     directory = attempt_directory(store, record)
@@ -832,11 +834,9 @@ def reconcile(key, token, evidence, *, store=None):
                 raise ValueError("tracked worker process is still alive")
         if record["status"] == "reserved" and not (directory / "launch.json").exists() and process_owner_alive(record):
             raise ValueError("worker dispatcher may still be launching")
-    names = project_paths(request["project"], evidence, "inspection evidence")
-    pointers = snapshot(request["project"], names)
-    if not pointers or any(value is None for value in pointers.values()):
-        raise ValueError("inspection requires existing evidence files")
-    result = {"ok": False, "error": "partial work inspected and reservation released",
-              "inspection": pointers, "files": observed_snapshot(request["project"], request["files"]),
-              "previousResult": record.get("result")}
-    return store.finish(key, token, result, status="failed")
+    evidence = Path(owner["state"]) / request["mission"] / "details" / ("dispatch-inspection-" + record["token"] + ".json")
+    files = observed_snapshot(request["project"], request["files"])
+    atomic_write_json(evidence, {"status": record["status"], "result": record.get("result"), "files": files}, create_parents=True)
+    return store.finish(key, token, {"ok": False, "error": "partial work inspected and reservation released",
+        "inspection": {evidence.name: hashlib.sha256(evidence.read_bytes()).hexdigest()},
+        "files": files, "previousResult": record.get("result")}, status="failed")

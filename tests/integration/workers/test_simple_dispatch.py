@@ -167,3 +167,66 @@ def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatc
     assert not mission.decide(host(root, retry, tool_use_id="retry-2")).deny
     assert dispatch.execute(retry)["key"] != first["key"]
 
+def test_reconcile_records_inspection_when_mission_state_is_outside_the_project(project, monkeypatch):
+    root, _ = project
+    external = root.parent / "outside-state"
+    (root / "state").rename(external)
+    (root / "state").mkdir()
+    (root / ".claude/orchestrator/adapter.json").write_text(json.dumps({
+        "schema": 1, "paths": {"stateDir": str(external)}, "agents": {"allow": ["chef:*"]}}), encoding="utf-8")
+    monkeypatch.setattr(controller, "launch_supervisor", lambda store, job, directory: store.finish(
+        job["key"], job["token"], {"ok": False, "error": "stopped"}, status="needs-inspection"))
+
+    def active(payload):
+        (external / "ACTIVE").write_text((root / "state/ACTIVE").read_text(), encoding="utf-8")
+        return payload
+
+    base = ["R1", "--role", "researcher"]
+    assert not mission.decide(active(host(root, base))).deny
+    assert dispatch.execute(base)["status"] == "needs-inspection"
+    reconcile = [*base, "--reconcile"]
+    assert not mission.decide(active(host(root, reconcile))).deny
+    assert dispatch.execute(reconcile)["status"] == "failed"
+    assert len(list((external / "sample/details").glob("dispatch-inspection-*.json"))) == 1
+
+def test_unaccepted_readonly_work_can_retry_and_accepted_writes_need_inspection(project, monkeypatch):
+    root, _ = project
+    held = {}
+
+    def launch(store, job, directory):
+        held["store"] = store
+        return None
+
+    monkeypatch.setattr(controller, "launch_supervisor", launch)
+    base = ["R1", "--role", "researcher"]
+    assert not mission.decide(host(root, base)).deny
+    reserved = dispatch.execute(base)
+    assert reserved["status"] == "reserved"
+    (root / ".grok").mkdir()
+
+    def reject(*args, **kwargs):
+        (root / ".grok/session.json").write_text("{}", encoding="utf-8")
+        raise ValueError("session was not accepted")
+
+    monkeypatch.setattr(controller.backends, "run", reject)
+    with pytest.raises(ValueError):
+        controller.supervise(reserved["key"], reserved["token"], store=held["store"])
+    assert held["store"].get(reserved["key"])["status"] == "failed"
+    monkeypatch.setattr(controller, "launch_supervisor", lambda store, job, directory: store.finish(
+        job["key"], job["token"], {"ok": True, "result": "three apples"}))
+    retry = [*base, "--retry"]
+    assert not mission.decide(host(root, retry, tool_use_id="retry-unaccepted")).deny
+    assert dispatch.execute(retry)["status"] == "completed"
+
+    def accept(*args, context_dir, **kwargs):
+        (root / "fruit.txt").write_text("changed\n", encoding="utf-8")
+        (Path(context_dir) / "startup.json").write_text("{}", encoding="utf-8")
+        return {"ok": False}
+
+    monkeypatch.setattr(controller.backends, "run", accept)
+    monkeypatch.setattr(controller, "launch_supervisor", launch)
+    writer = ["R2", "--role", "dev-small"]
+    assert not mission.decide(host(root, writer, tool_use_id="writer")).deny
+    pending = dispatch.execute(writer)
+    assert controller.supervise(pending["key"], pending["token"], store=held["store"])["status"] == "needs-inspection"
+

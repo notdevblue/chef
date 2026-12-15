@@ -286,12 +286,7 @@ def execute(argv):
         if args.cancel:
             job = controller.cancel(job["key"], job["token"], store=store)
         else:
-            owner = job["request"]
-            _, bound = controller.ownership(owner)
-            evidence = Path(bound["state"]) / owner["mission"] / "details" / ("dispatch-inspection-" + str(uuid.uuid4()) + ".json")
-            atomic_write_json(evidence, {"status": job["status"], "result": job.get("result"),
-                              "files": controller.observed_snapshot(owner["project"], owner["files"])}, create_parents=True)
-            job = controller.reconcile(job["key"], job["token"], [str(evidence.relative_to(owner["project"]))], store=store)
+            job = controller.reconcile(job["key"], job["token"], store=store)
     elif job is None:
         request = {**request, "ownerRuntime": payload["han_runtime"], "ownerSession": payload["session_id"]}
         job = controller.dispatch(request, store=store)

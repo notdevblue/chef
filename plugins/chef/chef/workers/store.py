@@ -200,8 +200,8 @@ class Store:
         changed = False
         for job in state["jobs"].values():
             if job["status"] == "running" and not process_owner_alive(job):
-                job.update(status="needs-inspection", updatedAt=now(),
-                           recoveryReason="worker owner exited; inspect partial changes before any new attempt")
+                assigned = (job.get("request") or {}).get("files")
+                job.update(status="needs-inspection" if assigned is None or assigned else "failed", updatedAt=now(), recoveryReason="worker owner exited before recording a result")
                 changed = True
         return changed
 
