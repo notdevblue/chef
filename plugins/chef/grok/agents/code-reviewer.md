@@ -1,8 +1,6 @@
 ---
 name: code-reviewer
 description: Independently review changes or audit mission records read-only; route narrow follow-ups and small meaning-preserving documents to reviewer-small.
-model: inherit
-effort: high
 tools: read_file, grep, list_dir, run_terminal_cmd
 ---
 

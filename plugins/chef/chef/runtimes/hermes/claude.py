@@ -165,10 +165,10 @@ def role_config(role, settings=None):
     parts = source.split("---", 2)
     if len(parts) != 3 or parts[0].strip():
         raise ValueError("invalid bundled Claude role definition")
-    # Bundled frontmatter uses scalar model/effort fields; no project YAML is
-    # interpreted, and Codex role/model configuration is never consulted.
-    header = dict(line.split(":", 1) for line in parts[1].splitlines() if ":" in line)
-    config = {key: header.get(key, "").strip() for key in ("model", "effort")}
+    from chef.workers import role_settings
+
+    resolved = role_settings.resolve("claude", role)
+    config = {key: resolved[key] for key in ("model", "effort")}
     override = settings.get(role, settings.get("chef:" + role, {}))
     if not isinstance(override, dict) or set(override) - {"model", "effort"}:
         raise ValueError("Claude role overrides accept only model and effort")
@@ -176,8 +176,8 @@ def role_config(role, settings=None):
     if (not isinstance(config["model"], str) or not config["model"].strip()
             or any(char in config["model"] for char in "\x00\r\n")):
         raise ValueError("Claude worker model must be a nonempty string")
-    if config["effort"] not in ("low", "medium", "high", "max"):
-        raise ValueError("Claude worker effort must be low, medium, high or max")
+    if config["effort"] not in ("inherit", "low", "medium", "high", "max"):
+        raise ValueError("Claude worker effort must be low, medium, high, max, or inherit")
     config["instructions"] = parts[2].strip() + (
         "\nYou are a leaf Chef role worker for a Hermes coordinator. Read the project's CLAUDE.md, "
         "AGENTS.md and the exact references in the brief. Do not create agents, alter mission "

@@ -1,8 +1,6 @@
 ---
 name: dev-medium
 description: Implement scoped changes across files or layers using the project workflow.
-model: inherit
-effort: high
 tools: read_file, grep, list_dir, run_terminal_cmd, search_replace, write
 ---
 

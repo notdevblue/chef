@@ -1,8 +1,6 @@
 ---
 name: researcher
 description: Research code, docs and the web read-only; return conclusions and source locations.
-model: claude-sonnet-5-5[1m]
-effort: medium
 tools: Read, Grep, Glob, Bash, PowerShell, WebFetch, WebSearch
 ---
 

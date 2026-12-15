@@ -74,7 +74,7 @@ The guard evaluates equivalent `p4 -c <workspace> ...`, including submit denial.
 
 ## Dispatch
 
-The unit brief is the prompt. Config chooses the runtime. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
+The unit brief is the prompt. Config chooses the runtime, model, and effort. Use the host role when both match this session (`inherit`, or the same values). Otherwise dispatch that same role; flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
 ## Research (kind: research) and PoC (kind: design)
 

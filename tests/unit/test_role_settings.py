@@ -102,7 +102,6 @@ def test_role_preferences_1(tmp_path, capsys):
                         assert set(report["roles"]) == set(role_settings.RUNTIMES)
                         for rows in report["roles"].values():
                             assert set(rows) == set(role_settings.ROLES)
-                            assert all(not row["nativeSyncRequired"] for row in rows.values())
                     if case_id == 'test_v1_migration_preserves_all_settings_and_only_parent_writes':
                         assert_v1_migration_preserves_all_settings_and_only_parent_writes(monkeypatch)
                     if case_id == 'test_partial_preferences_preserve_other_fields_and_other_worker_settings':

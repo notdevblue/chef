@@ -316,17 +316,11 @@ def check_registry(report, runtime):
 
 
 def check_global_config(report):
-    from chef.workers import config_cli, role_settings
+    from chef.workers import role_settings
 
     try:
         result = role_settings.ensure_global(repair=True)
         report.add("OK", "global-config", f"{result['path']} ({result['status']}); shared by Claude, Codex and Grok")
-        rows = config_cli.inspect()["roles"]
-        changed = [runtime + ":" + role for runtime, roles in rows.items() for role, value in roles.items()
-                   if value.get("nativeSyncRequired") or value.get("nativeObservationRequired")]
-        if changed:
-            report.add("WARN", "model-settings", "Native settings differ from the global file: " + ", ".join(changed)
-                       + "; use the same-service CLI, or sync Codex roles and reload the session")
     except (OSError, ValueError, RuntimeError, KeyError) as error:
         report.add("FAIL", "global-config", str(error))
 

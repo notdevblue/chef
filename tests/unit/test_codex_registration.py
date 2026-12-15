@@ -23,14 +23,16 @@ def names():
 def test_register_adds_all_roles_with_effective_settings_then_is_idempotent():
     user_config.path().write_text(json.dumps({"workers": {"codexRoles": {"dev-small": {"model": "preferred-model"}}}}),
                                   encoding="utf-8")
-    result = codex_registration.register(config_cli.render)
+    result = codex_registration.register()
     assert len(result["added"]) == len(names()) and not result["conflicts"] and result["reloadRequired"]
     assert "Restart" in result["instruction"]
-    assert backends.read_definition("codex", agents() / "chef-dev-small.toml")["model"] == "preferred-model"
+    registered = (agents() / "chef-dev-small.toml").read_text(encoding="utf-8")
+    assert "model" not in registered.split("developer_instructions", 1)[0]
+    assert backends.read_definition("codex", agents() / "chef-dev-small.toml")["model"] == ""
     assert not [path for path in agents().iterdir() if path.name.endswith(".tmp")]
     shown = config_cli.inspect("codex", "dev-small")["roles"]["codex"]["dev-small"]
     assert shown["nativeRegistration"] == "registered" and not shown["nativeRegistrationRequired"]
-    again = codex_registration.register(config_cli.render)
+    again = codex_registration.register()
     assert not again["added"] and len(again["existing"]) == len(names()) and not again["reloadRequired"]
 
 def test_symlinks_and_non_files_are_conflicts_and_never_followed(tmp_path):
@@ -41,7 +43,7 @@ def test_symlinks_and_non_files_are_conflicts_and_never_followed(tmp_path):
     (agents() / "chef-verifier.toml").mkdir()
     (agents() / "alternate.toml").write_text('name = "chef:researcher"')
     (agents() / "chef-dev-medium.toml").write_text('name = "wrong"')
-    result = codex_registration.register(config_cli.render)
+    result = codex_registration.register()
     assert {Path(row["path"]).name for row in result["conflicts"]} == {
         "chef-dev-small.toml", "chef-verifier.toml", "chef-dev-medium.toml", "chef-researcher.toml"}
     assert outside.read_text(encoding="utf-8") == "keep"
@@ -57,7 +59,7 @@ def test_concurrent_creation_is_not_overwritten(monkeypatch):
         original(target, text)
 
     monkeypatch.setattr(codex_registration, "create_exclusive", racing)
-    result = codex_registration.register(config_cli.render)
+    result = codex_registration.register()
     assert (agents() / "chef-dev-small.toml").read_text(encoding="utf-8") == "raced"
     assert [Path(row["path"]).name for row in result["conflicts"]] == ["chef-dev-small.toml"]
 

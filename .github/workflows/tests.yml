@@ -80,7 +80,6 @@ jobs:
       - name: Check generated native roles and Claude cache profiles
         run: |
           python tools/generate_role_tools.py
-          python tools/generate_role_defaults.py
           python tools/generate_claude_profiles.py
       - name: Check test file length, case limits, and contract coverage
         run: python tools/check_test_budget.py

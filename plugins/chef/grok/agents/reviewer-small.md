@@ -1,8 +1,6 @@
 ---
 name: reviewer-small
 description: Independently check narrow follow-ups, finding resolution and small meaning-preserving documents; escalate material contract or approval changes and uncertain scope.
-model: inherit
-effort: medium
 tools: read_file, grep, list_dir, run_terminal_cmd
 ---
 

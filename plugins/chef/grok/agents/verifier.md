@@ -1,8 +1,6 @@
 ---
 name: verifier
 description: Run the fixed verification plan; return results, logs and gaps without implementing or declaring completion.
-model: inherit
-effort: low
 tools: read_file, grep, list_dir, run_terminal_cmd
 ---
 

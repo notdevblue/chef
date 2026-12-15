@@ -1,8 +1,6 @@
 ---
 name: dev-small
 description: Write approved documents and implement small, fully specified changes; return design or cross-layer work.
-model: inherit
-effort: medium
 tools: read_file, grep, list_dir, run_terminal_cmd, search_replace, write
 ---
 

@@ -1,8 +1,6 @@
 ---
 name: code-reviewer
 description: Independently review changes or audit mission records read-only; route narrow follow-ups and small meaning-preserving documents to reviewer-small.
-model: claude-opus-5-5
-effort: high
 tools: Read, Grep, Glob, Bash, PowerShell
 maxTurns: 60
 autoCompactWindow: 200000

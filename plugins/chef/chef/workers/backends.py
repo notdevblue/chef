@@ -158,31 +158,6 @@ def role_policy(config):
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def native_settings(runtime, role, settings, *, registered=True):
-    """Read the native definition without treating a preference as proof of application."""
-    settings = {key: value for key, value in settings.items() if key != "resolvedRoleDefinitions"}
-    path, custom = definition_path(runtime, role_name(role), settings)
-    if runtime == "codex" and not custom and registered:
-        registered = Path(accounts.codex_home()) / "agents" / path.name
-        if registered.is_file():
-            path = registered
-    config = read_definition(runtime, path)
-    return {name: config[name] or "inherit" for name in ("model", "effort")}
-
-
-def observed_native_settings(runtime, role, settings):
-    actual = project_role(role, settings)
-    observed = settings.get("observedNativeRoles", {}).get(actual)
-    # A just-written registration file does not update an already-open session.
-    if observed is not None:
-        return observed
-    if settings.get("nativeReloadRequired"):
-        return {"model": "unobserved", "effort": "unobserved"}
-    bundled = native_settings(runtime, role, settings, registered=False)
-    registered = native_settings(runtime, role, settings)
-    return bundled if registered == bundled else {"model": "unobserved", "effort": "unobserved"}
-
-
 def auth(runtime, cwd, settings=None):
     settings = settings or {}
     path = shutil.which(runtime)
@@ -258,13 +233,10 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
         try:
             read_contract = read_operations.bind(settings, cwd)
             config = role_config(runtime, role, settings)
-            registered = observed_native_settings(runtime, role, settings) if use_native else None
-            if use_native and any(config[key] != registered[key] for key in ("model", "effort")):
-                # A native role with fixed settings cannot honor this preference.
-                # Use the same service's guarded CLI, never a different model.
+            # inherit is this session. A concrete model or effort uses the same runtime's CLI.
+            if use_native and any(config[key] not in ("", "inherit") for key in ("model", "effort")):
                 use_native = False
-                item.update(native=False, nativeSyncRequired=True,
-                            executionReason="native role settings differ from resolved configuration")
+                item["native"] = False
             if use_native:
                 item["tools"] = list(host_tools)
                 item["capabilities"] = list(host_tools)

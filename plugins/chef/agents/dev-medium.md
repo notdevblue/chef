@@ -1,8 +1,6 @@
 ---
 name: dev-medium
 description: Implement scoped changes across files or layers using the project workflow.
-model: claude-sonnet-5-5[1m]
-effort: high
 tools: Read, Grep, Glob, Bash, PowerShell, Write, Edit, Agent
 maxTurns: 60
 autoCompactWindow: 200000
