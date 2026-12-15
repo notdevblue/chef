@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 
-from chef.guards import mission as mission_guard
+from chef.guards.logging import now_iso
 from chef.infrastructure import paths as infrastructure_paths
 from chef.mission.contracts import (
     QUESTION_FILE,
@@ -168,7 +168,7 @@ def share_documents(folder, names, expected_hashes=(), *, check_content=None):
                     raise StateError(f"문서가 검사 중 바뀌었습니다: {name}")
     by_name = {row["path"]: row for row in rows}
     for name in requested:
-        by_name[name] = {"path": name, "sha256": contents[name], "at": mission_guard.now_iso()}
+        by_name[name] = {"path": name, "sha256": contents[name], "at": now_iso()}
     ordered = [by_name[row["path"]] for row in rows]
     ordered.extend(by_name[name] for name in requested if name not in {row["path"] for row in rows})
     write_table(path, SHARED_DOCUMENTS_HEADER, ordered)

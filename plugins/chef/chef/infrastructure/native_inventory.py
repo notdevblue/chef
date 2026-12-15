@@ -15,6 +15,7 @@ import subprocess
 import tomllib
 
 from chef.infrastructure import cli_process
+from chef.locations import codex_home
 
 RUNTIMES = ("claude", "codex", "grok")
 HOME_VARIABLES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "grok": "GROK_HOME"}
@@ -196,19 +197,6 @@ def native_json(runtime, cwd, *, timeout=30, env=None):
         raise InventoryError("Invalid " + runtime + " plugin inventory shape",
                              reason="native-inventory-invalid-shape", runtime=runtime)
     return value
-
-
-def codex_home(environment=None):
-    """Return the Codex configuration root as a string.
-
-    A non-empty ``CODEX_HOME`` wins. Otherwise the path is the user home plus
-    ``.codex``, the same root Codex registration and doctor already share.
-    """
-    env = os.environ if environment is None else environment
-    selected = env.get("CODEX_HOME")
-    if isinstance(selected, str) and selected:
-        return selected
-    return os.path.join(os.path.expanduser("~"), ".codex")
 
 
 def version_key(text):

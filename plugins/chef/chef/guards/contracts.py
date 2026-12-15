@@ -5,11 +5,41 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from chef.locations import PLUGIN_ROOT
-from chef.roles.tool_policy import NAMES, SHELL_NAMES, STRUCTURED_EDITS
 
+# Host spellings for hook payloads. Role policy imports these names from here.
+NAMES = {
+    "claude": {
+        "read": ("Read", "Grep", "Glob"),
+        "execute": ("Bash", "PowerShell"),
+        "write": ("Write", "Edit"),
+    },
+    "grok": {
+        "read": ("read_file", "grep", "list_dir"),
+        "execute": ("run_terminal_cmd",),
+        "write": ("search_replace", "write"),
+    },
+}
+STRUCTURED_EDITS = ("MultiEdit", "NotebookEdit")
+PATCH_NAMES = ("apply_patch", "ApplyPatch")
+WRITE_FAMILY = (*STRUCTURED_EDITS, *PATCH_NAMES)
+ALIASES = {
+    "read_file": "Read",
+    "list_dir": "Glob",
+    "glob": "Glob",
+    "grep": "Grep",
+    "web_search": "WebSearch",
+    "web_fetch": "WebFetch",
+    "run_terminal_command": "Bash",
+    "run_terminal_cmd": "Bash",
+    "Shell": "Bash",
+    "search_replace": "Edit",
+    "hashline_edit": "Edit",
+    "StrReplace": "Edit",
+    "write": "Write",
+    "EditNotebook": "NotebookEdit",
+}
+SHELL_NAMES = NAMES["claude"]["execute"]
 GUARDED_TOOLS = SHELL_NAMES
-
-
 WRITE_TOOLS = (*NAMES["claude"]["write"], *STRUCTURED_EDITS)
 
 

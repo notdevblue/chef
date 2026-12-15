@@ -3,14 +3,10 @@ import os
 import sys
 
 from chef.locations import PLUGIN_ROOT
+from chef.runtimes.hooks import normalize_payload
 
 sys.dont_write_bytecode = True
 SCRIPTS = str(PLUGIN_ROOT / "skills/mission/scripts")
-
-from chef.guards import mission as mission_guard
-from chef.guards.questions import adapter_contexts
-from chef.mission import state as mission_state
-from chef.runtimes.hooks import normalize_payload
 
 
 def repair_direction(located, active, folder, runtime):
@@ -26,27 +22,23 @@ def repair_direction(located, active, folder, runtime):
     )
 
 
-def decide(payload, runtime=""):
-    if not isinstance(payload, dict):
-        return {}
-    payload = normalize_payload(payload, runtime)
-    runtime = payload["han_runtime"]
-    event = payload.get("hook_event_name")
-    if event != "Stop" or payload.get("stop_hook_active"):
-        return {}
-    if not isinstance(payload.get("session_id"), str) or not payload["session_id"]:
-        return {}
+def _inspect(payload, runtime):
+    import chef.guards.adapters as adapters
+    from chef.guards.ambient import participates_in_mission, read_active
+    from chef.guards.questions import adapter_contexts
+    from chef.mission.documents import question_inspections
+
     try:
-        contexts = adapter_contexts(payload, [], mission_guard)
-    except Exception as error:
+        contexts = adapter_contexts(payload, [], adapters)
+    except Exception:
         return {}
     for located, adapter in contexts:
         try:
-            state_dir = mission_guard.state_dir_of(located.project, adapter)
-            active = mission_guard.read_active(state_dir)
-        except Exception as error:
+            state_dir = adapters.state_dir_of(located.project, adapter)
+            active = read_active(state_dir)
+        except Exception:
             return {}
-        if not mission_guard.participates_in_mission(active, payload):
+        if not participates_in_mission(active, payload):
             continue
         folder = os.path.join(state_dir, active.id)
         try:
@@ -55,13 +47,24 @@ def decide(payload, runtime=""):
             if os.path.commonpath((root, resolved)) != root or resolved == root:
                 raise ValueError(f"미션 폴더가 stateDir 밖을 가리킴: {folder}")
             issues = [
-                f"{name}: {issue}" for name, _, issue in mission_state.question_inspections(folder) if issue
+                f"{name}: {issue}" for name, _, issue in question_inspections(folder) if issue
             ]
         except Exception as error:
             issues = [f"검사 실패 ({type(error).__name__}: {error})"]
         if issues:
             return {"systemMessage": "\n".join([*issues, repair_direction(located, active, folder, runtime)])}
     return {}
+
+
+def decide(payload, runtime=""):
+    if not isinstance(payload, dict):
+        return {}
+    payload = normalize_payload(payload, runtime)
+    if payload.get("hook_event_name") != "Stop" or payload.get("stop_hook_active"):
+        return {}
+    if not isinstance(payload.get("session_id"), str) or not payload["session_id"]:
+        return {}
+    return _inspect(payload, payload["han_runtime"])
 
 
 def main(runtime=""):

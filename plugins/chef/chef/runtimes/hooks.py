@@ -1,7 +1,7 @@
 import os
 
-from chef.locations import PLUGIN_ROOT
-from chef.roles import tool_policy
+from chef.guards.contracts import ALIASES
+from chef.infrastructure.paths import canonical_path
 
 
 def runtime_of(payload, runtime=""):
@@ -46,7 +46,7 @@ def normalize_payload(payload, runtime=""):
     tool_input = dict(tool_input)
     tool = result.get("tool_name")
     if runtime == "grok":
-        tool = tool_policy.ALIASES.get(tool, tool)
+        tool = ALIASES.get(tool, tool)
         if "file_path" not in tool_input:
             path = tool_input.get("path") or tool_input.get("target_notebook")
             if path:
@@ -82,6 +82,66 @@ def normalize_payload(payload, runtime=""):
 
         result = normalize(result, runtime)
     return result
+
+
+class SharedAllowOnceError(ValueError):
+    """An approval cannot safely be shared; callers must deny the invocation."""
+
+
+def input_mapping(payload):
+    value = payload.get("tool_input")
+    return value if isinstance(value, dict) else {}
+
+
+def resolved_payload(payload):
+    if payload.get("han_runtime") == "grok":
+        return payload
+    tool_input = input_mapping(payload)
+    tool_cwd = tool_input.get("cwd")
+    if not isinstance(tool_cwd, str) or not tool_cwd:
+        return payload
+    base = payload.get("cwd") or os.getcwd()
+    return {
+        **payload,
+        "han_origin_cwd": payload.get("cwd") or os.getcwd(),
+        "cwd": os.path.abspath(os.path.join(base, tool_cwd)),
+        "tool_input": {key: value for key, value in tool_input.items() if key != "cwd"},
+    }
+
+
+def normalize_shared_payload(payload):
+    """Normalize native shell aliases and their effective invocation directory."""
+    payload = dict(payload)
+    tool = payload.get("tool_name")
+    if tool in ("exec_command", "functions.exec_command", "functions.exec", "exec"):
+        payload["tool_name"] = "Bash"
+    original_input = payload.get("tool_input")
+    if not isinstance(original_input, dict):
+        return normalize_payload(payload)
+    tool_input = dict(original_input)
+    if "command" in tool_input and "cmd" in tool_input and tool_input["command"] != tool_input["cmd"]:
+        raise SharedAllowOnceError("shared allow-once has conflicting command aliases")
+    if "command" not in tool_input and "cmd" in tool_input:
+        tool_input["command"] = tool_input["cmd"]
+    payload["tool_input"] = tool_input
+    payload = normalize_payload(payload)
+    if payload.get("tool_name") in ("Bash", "PowerShell"):
+        cwd = tool_input.get("workdir") or tool_input.get("cwd")
+        if cwd:
+            if not isinstance(cwd, str):
+                raise SharedAllowOnceError("shared allow-once has an invalid effective working directory")
+            if not os.path.isabs(cwd):
+                base = payload.get("cwd")
+                if not isinstance(base, str) or not os.path.isabs(base):
+                    raise SharedAllowOnceError("shared allow-once has no absolute working-directory base")
+                cwd = os.path.join(base, cwd)
+            payload.setdefault("han_origin_cwd", payload.get("cwd") or os.getcwd())
+            payload["cwd"] = canonical_path(cwd)
+            tool_input = dict(payload["tool_input"])
+            tool_input.pop("cwd", None)
+            tool_input["workdir"] = payload["cwd"]
+            payload["tool_input"] = tool_input
+    return payload
 
 
 def is_grok_subagent(payload):

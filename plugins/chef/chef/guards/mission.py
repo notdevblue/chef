@@ -46,12 +46,10 @@ from chef.guards.contracts import (
     CHAIN_PREFIX,
     COMMAND_SUBSTITUTION,
     CONTINUATIONS,
-    CORRUPT_ACTIVE,
     ESCAPE_CHARS,
     FIRST_TOKEN_REST,
     FORCE_CLOSE_HINT,
     GUARDED_TOOLS,
-    HEARTBEAT_SECONDS,
     LITERAL_ARGUMENT,
     LITERAL_COMMAND,
     LITERAL_SEARCH_OPTIONS,
@@ -94,7 +92,7 @@ from chef.guards.contracts import (
     Staleness,
     Verdict,
 )
-from chef.guards.logging import append_log, log_payload, now_iso
+from chef.guards.logging import append_log, now_iso
 from chef.guards.p4 import (
     expected_p4_client,
     p4_client_reason,
@@ -124,36 +122,19 @@ from chef.guards.shell import (
     substitution_bodies,
     unquote,
 )
-from chef.runtimes.hooks import is_grok_subagent, normalize_payload
+from chef.guards.ambient import (
+    active_path_of,
+    classify,
+    heartbeat,
+    heartbeat_simple,
+    participates_in_mission,
+    read_active,
+    run,
+    runs_in_other_session,
+    _ambient_shell,
+)
+from chef.runtimes.hooks import is_grok_subagent
 from chef.verification import execution
-
-
-def active_path_of(state_dir):
-    return os.path.join(state_dir, "ACTIVE")
-
-
-def read_active(state_dir):
-    try:
-        with open(active_path_of(state_dir), encoding="utf-8-sig", errors="replace") as f:
-            text = f.read()
-    except FileNotFoundError:
-        return NO_ACTIVE
-    except OSError:
-        return CORRUPT_ACTIVE
-    if text.lstrip().startswith("{"):
-        try:
-            data = json.loads(text)
-        except ValueError:
-            return CORRUPT_ACTIVE
-        if not isinstance(data, dict):
-            return CORRUPT_ACTIVE
-        return Active(
-            str(data.get("id") or "-"),
-            str(data.get("session") or ""),
-            str(data.get("openedAt") or ""),
-            runtime=str(data.get("runtime") or ""),
-        )
-    return Active(text.splitlines()[0].strip() if text.strip() else "-", "", "")
 
 
 def write_active(state_dir, active):
@@ -250,23 +231,6 @@ def age_text(hours):
 def stale_text(state):
     last = datetime.fromtimestamp(state.last).strftime("%Y-%m-%d %H:%M") if state.last else "기록 없음"
     return f"끊김 의심: 마지막 활동 {age_text(state.hours)} 전({last}), 기준 {state.limit:g}시간"
-
-
-def heartbeat(state_dir, payload, now=None):
-    # ACTIVE 를 다시 쓰지 않고 mtime 만 갱신. 그 사이 close 로 지워졌으면 utime 이 실패해 되살리지 않음
-    session_id = str(payload.get("session_id") or "")
-    if not session_id:
-        return
-    active = read_active(state_dir)
-    if not active.id or active.corrupt or active.session != session_id:
-        return
-    path = active_path_of(state_dir)
-    now = time.time() if now is None else now
-    try:
-        if now - os.path.getmtime(path) >= HEARTBEAT_SECONDS:
-            os.utime(path, (now, now))
-    except OSError:
-        pass
 
 
 def find_denied_reason(adapter, fragments, problems=None, command="", check_p4=True):
@@ -528,27 +492,6 @@ def consume_allow_once(state_dir, mission_id, command):
             except OSError:
                 pass
         raise
-
-
-def runs_in_other_session(active, payload):
-    if is_grok_subagent(payload):
-        return False
-    session_id = payload.get("session_id")
-    if not active.session or not session_id:
-        return False
-    return active.session != session_id
-
-
-def participates_in_mission(active, payload):
-    session = payload.get("session_id")
-    return (
-        not active.corrupt
-        and valid_mission_id(active.id)
-        and bool(active.session)
-        and isinstance(session, str)
-        and bool(session)
-        and not runs_in_other_session(active, payload)
-    )
 
 
 def allow_once_guidance(state_dir, mission_id, command, tool_name):
@@ -824,17 +767,6 @@ def execution_write_reason(payload):
     return ""
 
 
-def _ambient_shell(payload):
-    """Ordinary shell permission stays with the host on these runtimes."""
-    return (
-        payload.get("han_runtime") != "hermes"
-        and not payload.get("han_hermes_worker")
-        and payload.get("tool_name") in (
-            *GUARDED_TOOLS, "exec_command", "functions.exec_command", "functions.exec", "exec",
-        )
-    )
-
-
 def _chef_shell_controls(command, tool_name, cwd):
     """Recognize only explicit Chef control invocations, not shell effects."""
     if not isinstance(command, str):
@@ -871,21 +803,26 @@ def _chef_shell_marker(command, tool_name):
 
 
 def _ambient_heartbeat(payload):
+    if not payload.get("han_origin_cwd"):
+        heartbeat_simple(payload)
+        return
     try:
-        if payload.get("han_origin_cwd"):
-            contexts = question_write_guard.mission_contexts(payload, [], sys.modules[__name__])
-            if not contexts:
-                return
-            located, adapter = contexts[0]
-        else:
-            located = find_adapter(payload)
-            adapter = load_adapter(located.adapter_path, runtime=payload.get("han_runtime", "claude"), project=located.project)
+        contexts = question_write_guard.mission_contexts(payload, [], sys.modules[__name__])
+        if not contexts:
+            return
+        located, adapter = contexts[0]
         heartbeat(state_dir_of(located.project, adapter), payload)
     except Exception:  # Activity reporting must never decide an ordinary shell call.
         pass
 
 
 def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=None):
+    if not marker_mode and not marker_locked and marker_snapshot is None:
+        handled = classify(payload)
+        if handled is not None:
+            if handled.heartbeat:
+                heartbeat_simple(handled.payload)
+            return Outcome()
     ambient = _ambient_shell(payload)
     try:
         payload = normalize_shared_payload(payload)
@@ -1177,28 +1114,7 @@ def render_output(outcome):
 
 
 def main(runtime=""):
-    try:
-        payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-        payload = payload if isinstance(payload, dict) else {}
-        payload = normalize_payload(payload, runtime)
-        log_payload(payload)
-        outcome = decide(payload)
-        if payload.get("han_worker"):
-            from chef.workers.context import acknowledge
-
-            acknowledge(payload, outcome.deny)
-        if payload.get("han_hermes_worker"):
-            from chef.runtimes.hermes.workers import acknowledge_guard
-            acknowledge_guard(payload, outcome.deny)
-    except GuardOff as e:
-        outcome = Outcome(deny=f"Chef 워커 가드 확인 실패: {e}") if os.environ.get("CHEF_HERMES_WORKER") or os.environ.get("CHEF_WORKER_CONTEXT") else Outcome(messages=[f"미션 가드 꺼짐: {e}"])
-    except Exception as e:  # 가드 오류로 도구를 막지 않음
-        outcome = Outcome(deny=f"Chef 워커 가드 확인 실패: {e}") if os.environ.get("CHEF_HERMES_WORKER") or os.environ.get("CHEF_WORKER_CONTEXT") else Outcome(messages=[f"미션 가드 꺼짐: 내부 오류 ({e})"])
-    output = render_output(outcome)
-    if output:
-        sys.stdout.write(json.dumps(output, ensure_ascii=True))
-        sys.stdout.flush()
-    return 0
+    return run(runtime)
 
 
 if __name__ == "__main__":
