@@ -5,8 +5,6 @@ description: "Diagnose installation, adapters, guards, ownership and versions. O
 
 # Codex doctor
 
-Read the entire [shared procedure](../../../shared/skills/doctor.md) first; it owns common workflow, approvals and evidence. This file defines Codex differences.
+Read the [shared procedure](../../../shared/skills/doctor.md). This file is the Codex difference.
 
-`<plugin-root>` is three directories above this skill directory; resolve its absolute path.
-
-Use the current shell and [Codex discovery](../chef-mission/references/adapter-schema.md). After user approval, handle missions with `$chef:chef-mission`.
+`<plugin-root>` is three directories above this skill. Use the current shell and [Codex discovery](../chef-mission/references/adapter-schema.md). After approval, continue with `$chef:chef-mission`.
