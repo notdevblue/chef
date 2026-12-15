@@ -36,10 +36,10 @@ def build(args, *, managed=False):
                              "update the approved brief or use a request with explicit files")
         requested = controller.project_paths(located.project, args.file or stored_files, "files")
         if any(value not in stored_files for value in requested):
-            raise ValueError("--file must select from the approved unit files")
+            raise ValueError("--file selects an approved unit write path; put prompt text in the unit brief or --prompt")
         request["files"] = requested
     elif args.file:
-        raise ValueError("--file is only for implementation workers")
+        raise ValueError("--file is only for implementation workers; put prompt text in the unit brief or --prompt")
     request["inputPaths"] = [*stored_files, *(args.input_path or [])]
     if role in REVIEW_ROLES:
         request.update(reviewKind=args.review_kind or "unit", reviewReceipt=args.receipt)

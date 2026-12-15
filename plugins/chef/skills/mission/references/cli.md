@@ -4,7 +4,7 @@
 
 ## Workers and plans
 
-Use the [dispatcher](cross-runtime-workers.md) from the project root. The trusted hook supplies identity; do not pass caller ids or request JSON. `--wait` is capped at 60 seconds. Collect earlier jobs before switching bundles.
+Use the [dispatcher](cross-runtime-workers.md) from the project root. Send the stored unit, then collect it with `--wait`. Collect earlier jobs before switching bundles.
 
 Register a plan with `plan save <unit> --preset <name>` or `plan template <unit>` followed by `plan save <unit> --input -`. Use `plan presets` to list presets. Supply a prior `plan show` SHA-256 as `--expect-sha256` when replacing. `preflight`, `verify`, `review-start`, `review-scope`, and `review-run` use the registered plan unless passed an explicit `--plan`. Pass file evidence with `ledger record ... --evidence-input -`.
 
@@ -14,7 +14,7 @@ Register a plan with `plan save <unit> --preset <name>` or `plan template <unit>
 - Translate visible headings freely but keep the inline `<!-- chef:section … -->` comments on the headings. Reports use `result`, `remaining-checks`, and `next-step`; details use `scope` and `evidence`. Each managed section needs content and must appear once. The previously shipped Korean and English headings still work without rewriting saved files.
 - `document check <paths...>` inspects integrity and approval; `document share <paths...> --json` registers checked bytes and returns hashes. Changes require review and resharing.
 - Use `question template --kind question|design`, `question preflight --preview`, `question publish`, and `question answer` as described in [question records](question-records.md).
-- Use `config show` with optional `--runtime`, `--role`, `--project`, and `--stage initial|followup|escalated`. See [role models](cross-runtime-workers.md#role-models).
+- Use `config show` with optional `--runtime`, `--role`, `--project`, and `--stage initial|followup|escalated`. See [role models](../../../../../docs/cross-runtime-workers.md#role-models).
 
 ### Schema tables
 

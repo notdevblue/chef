@@ -58,12 +58,14 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     root, launches = project
     for unit in ("R1", "R2", "R3"):
         argv = [unit, "--role", "researcher"]
-        payload = host(root, argv, runtime)
         for repeat in range(2):
-            assert not mission.decide(payload).deny
-            assert dispatch.main(argv) == 0
+            call = argv if repeat == 0 else [*argv, "--wait"]
+            assert not mission.decide(host(root, call, runtime, tool_use_id=f"{unit}-{repeat}")).deny
+            assert dispatch.main(call) == 0
             output = json.loads(capsys.readouterr().out)
-            assert output["unit"] == unit and not {"key", "token", "brief"}.intersection(output)
+            assert output["unit"] == unit and not {"key", "token", "brief", "result"}.intersection(output)
+            written = root / "state/sample" / output["resultFile"]
+            assert written.is_file() and "three apples" in written.read_text(encoding="utf-8")
     assert len(launches) == 3
     assert not list((root / "state/sample").glob("*.json"))
     assert len(Store().list()) == 3
@@ -105,7 +107,7 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatc
     base = ["R1", "--role", "researcher"]
     assert not mission.decide(host(root, base)).deny
     first = dispatch.execute(base)
-    query = [*base, "--status"]
+    query = [*base, "--wait"]
     assert not mission.decide(host(root, query)).deny
     assert dispatch.execute(query)["key"] == first["key"]
     retry = [*base, "--retry"]
@@ -165,4 +167,25 @@ def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatc
     assert len(list((root / "state/sample/details").glob("dispatch-inspection-*.json"))) == 1
     assert not mission.decide(host(root, retry, tool_use_id="retry-2")).deny
     assert dispatch.execute(retry)["key"] != first["key"]
+
+def test_wrapped_command_names_the_bare_dispatch(project):
+    root, launches = project
+    inside = f'"{sys.executable}" "{PLUGIN_ROOT / "chef_cli.py"}" dispatch R1 --role researcher'
+    payload = host(root, ["R1", "--role", "researcher"])
+    payload["tool_input"] = {"command": inside + " 2>&1 | tail"}
+    deny = mission.decide(payload).deny
+    assert "dispatch" in deny and "--role" in deny and "researcher" in deny
+    assert "tail" not in deny and not launches
+
+def test_unit_commands_use_the_single_active_runtime(project, capsys):
+    from chef.cli import unified
+    root, _ = project
+    host(root, ["R1", "--role", "researcher"])
+    assert unified.main(["unit", "list"]) == 0
+    assert "R1" in capsys.readouterr().out
+    (root / "state/ACTIVE").unlink()
+    with pytest.raises(SystemExit) as caught:
+        unified.main(["decision", "list"])
+    assert caught.value.code == 2
+    assert "--runtime" in capsys.readouterr().err
 

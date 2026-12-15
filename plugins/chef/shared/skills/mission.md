@@ -74,9 +74,14 @@ The guard evaluates equivalent `p4 -c <workspace> ...`, including submit denial.
 
 ## Dispatch
 
-Native is the default when this host is the worker runtime, `workers.roles.<role>.<runtime>.enabled` is not false, and model/effort match the role file: Grok `spawn_subagent`, the Claude Agent tool, or Codex spawn. `chef dispatch <unit> --role <role>` is only the fallback when native cannot run (another runtime, model/effort mismatch, or account switch). `enabled: false` is the only off switch, and that row is neither a native call nor a dispatch candidate. `rolePolicy.noDelegation: true` only adds a no-delegation line to worker briefs and does not choose native or dispatch. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md). Native calls need no Chef registration/result wrapper or fabricated receipts. Do not construct transport JSON/IDs/hostTools/hostRoles/job keys/tokens/files. Dispatch selects services/accounts and manages CLI execution/collection/review records. Repeat short command to collect existing work. --retry starts another attempt only after that job has stopped and its changes have been inspected. It continues the worker only when the result has a session id and the project, mission, unit, and role still match; the current ACTIVE owner may continue it. A stopped attempt with no session starts fresh. The unit handle stays on the last job that exists until the new attempt reserves one.
+```text
+python "<plugin-root>/chef_cli.py" dispatch U1 --role researcher
+python "<plugin-root>/chef_cli.py" dispatch U1 --role researcher --wait
+```
 
-Respect allowlists/profiles/pins/approval/independence/file scope; use --mode/--profile/--stage only when needed. `--mode native` runs a managed worker on the host runtime and its current login. Missing host context/manual protocol work is a dispatch defect. Missing/failed roles stay unverified with evidence/unfinished scope; no role/model substitution or generic-agent role-body copying. Runtime defaults apply only without configured roles. Models/effort and inheritance come solely from ~/.chef/config.json, never project headers or legacy rolePolicy.model. Apply [role models](../../skills/mission/references/cross-runtime-workers.md#role-models) and [usage-policy.md](../../skills/mission/references/usage-policy.md) for packaging/batching/measurement.
+The unit brief is the prompt. Config chooses the runtime. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md).
+
+Apply [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
 ## Research (kind: research) and PoC (kind: design)
 
@@ -88,7 +93,13 @@ Before production dispatch reread actual skill and preserve its unit division/or
 
 ## Plan and gate B
 
-Milestones must finish within one hour with measurable done conditions matching approved PoC. Add complete briefs via unit add:
+Milestones must finish within one hour with measurable done conditions matching approved PoC. Add complete briefs via unit add. `unit` and `decision` use the ACTIVE runtime when it is unambiguous.
+
+```text
+python "<plugin-root>/chef_cli.py" unit add M1 --goal "Check the count" --files fruit.txt --done "fruit.txt matches the brief" --verify "python -m pytest -q" --timebox 30 --forbid - --human - --after -
+python "<plugin-root>/chef_cli.py" unit set M1 --status doing
+python "<plugin-root>/chef_cli.py" decision add --what "Count source" --chosen "fruit.txt" --why "It is the approved input" --affects M1
+```
 
 | Fields | Meaning |
 | --- | --- |

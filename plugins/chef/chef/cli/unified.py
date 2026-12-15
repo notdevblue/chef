@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import sys
 from importlib import import_module
 
@@ -47,11 +48,46 @@ def transition_args(argv):
     return None
 
 
-def require_runtime(parser, argv):
+def _active_runtime(options):
+    """The mission owner runtime when exactly one ACTIVE record names it."""
+    from chef.guards import mission
+    from chef.infrastructure import configuration
+    from chef.infrastructure.errors import UsageError
+
+    project = None
+    for index, arg in enumerate(options):
+        if arg == "--project" and index + 1 < len(options):
+            project = options[index + 1]
+        elif arg.startswith("--project="):
+            project = arg.split("=", 1)[1]
+    found = []
+    for runtime in RUNTIMES:
+        try:
+            located = configuration.locate(project, runtime)
+            adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+            active = mission.read_active(mission.state_dir_of(located.project, adapter))
+        except (OSError, ValueError, UsageError, mission.GuardOff):
+            continue
+        if active.id and not active.corrupt and active.runtime == runtime and runtime not in found:
+            found.append(runtime)
+    return found[0] if len(found) == 1 else ""
+
+
+def require_runtime(parser, argv, command=""):
     # Only options before an explicit argv separator select the Chef runtime.
     options = argv[:argv.index("--")] if "--" in argv else argv
-    if not any(arg in ("--runtime", "--help", "-h") or arg.startswith("--runtime=") for arg in options):
-        parser.error("specify the current host with --runtime; use context to inspect its workspace")
+    if any(arg in ("--runtime", "--help", "-h") or arg.startswith("--runtime=") for arg in options):
+        return
+    if command in ("unit", "decision"):
+        runtime = _active_runtime(options)
+        if runtime:
+            argv += ["--runtime", runtime]
+            return
+        line = " ".join((shlex.quote(sys.executable), shlex.quote(str(PLUGIN_ROOT / "chef_cli.py")),
+                         command, *argv, "--runtime", "<claude|codex|grok>"))
+        print(line, file=sys.stderr)
+        raise SystemExit(2)
+    parser.error("specify the current host with --runtime; use context to inspect its workspace")
 
 
 def context_parser():
@@ -134,7 +170,7 @@ def main(argv=None):
     from chef.mission import state
     if command != "mission":
         if (command,) not in UNSCOPED_STATE_COMMANDS and tuple(argv[:2]) not in UNSCOPED_STATE_COMMANDS:
-            require_runtime(parser, args)
+            require_runtime(parser, args, command)
         return state.main([command, *args], unified=True)
     transition = transition_args(argv)
     if transition is not None:
