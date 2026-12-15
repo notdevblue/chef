@@ -59,14 +59,15 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     for unit in ("R1", "R2", "R3"):
         argv = [unit, "--role", "researcher"]
         for repeat in range(2):
-            call = argv if repeat == 0 else [*argv, "--wait"]
+            call = argv
             assert not mission.decide(host(root, call, runtime, tool_use_id=f"{unit}-{repeat}")).deny
             assert dispatch.main(call) == 0
             output = json.loads(capsys.readouterr().out)
             assert output["unit"] == unit and "three apples" in (root / "state/sample" / output["resultFile"]).read_text(encoding="utf-8") and not {"key", "token", "brief", "result"}.intersection(output)
     assert len(launches) == 3
     assert not list((root / "state/sample").glob("*.json"))
-    assert len(Store().list()) == 3
+    assert len(Store(root / "state/sample/workers").list()) == 3
+    assert Store().list() == []
 
 def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     root, launches = project
@@ -105,7 +106,7 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatc
     base = ["R1", "--role", "researcher"]
     assert not mission.decide(host(root, base)).deny
     first = dispatch.execute(base)
-    query = [*base, "--wait"]
+    query = base
     assert not mission.decide(host(root, query)).deny
     assert dispatch.execute(query)["key"] == first["key"]
     retry = [*base, "--retry"]

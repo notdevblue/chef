@@ -13,7 +13,7 @@ from chef.workers.dispatch import command, invocation
 
 def test_pasted_commands_follow_the_host_shell(monkeypatch):
     original = argv.os.name
-    spaced = [r"C:\Program Files\Python\python.exe", r"C:\chef\chef_cli.py", "dispatch", "U1", "--role", "researcher", "--wait"]
+    spaced = [r"C:\Program Files\Python\python.exe", r"C:\chef\chef_cli.py", "dispatch", "U1", "--role", "researcher", "--retry"]
     monkeypatch.setattr(argv.os, "name", "nt")
     powershell, native = argv.render(spaced, "grok"), argv.render(spaced, "")
     claude, forced_bash = argv.render(spaced, "claude"), argv.render(spaced, "grok", shell="Bash")
@@ -26,10 +26,10 @@ def test_pasted_commands_follow_the_host_shell(monkeypatch):
     legacy = ["chef", "dispatch"]
     assert argv.render(legacy) == (subprocess.list2cmdline(legacy) if original == "nt" else shlex.join(legacy))
     monkeypatch.setattr(argv.os, "name", "nt")
-    pasted = {runtime: command(["dispatch", "U1", "--role", "researcher", "--wait"], runtime) for runtime in ("grok", "claude")}
+    pasted = {runtime: command(["dispatch", "U1", "--role", "researcher", "--retry"], runtime) for runtime in ("grok", "claude")}
     monkeypatch.setattr(argv.os, "name", original)
-    assert invocation(pasted["grok"], "PowerShell") == ["U1", "--role", "researcher", "--wait"]
-    assert invocation(pasted["claude"], "Bash") == ["U1", "--role", "researcher", "--wait"]
+    assert invocation(pasted["grok"], "PowerShell") == ["U1", "--role", "researcher", "--retry"]
+    assert invocation(pasted["claude"], "Bash") == ["U1", "--role", "researcher", "--retry"]
     shell = shutil.which("pwsh") or shutil.which("powershell")
     if not shell:
         return

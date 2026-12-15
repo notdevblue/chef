@@ -221,7 +221,7 @@ def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stoppe
     job = dispatch.execute(argv)
     # The durable registry, rather than a transient caller variable, carries
     # the released status and typed result used to classify subsequent retry.
-    store = Store()
+    store = Store(root / "state/sample/workers")
     with store._lock():
         registry = store._read()
         original = registry["jobs"][job["key"]]
@@ -231,7 +231,7 @@ def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stoppe
         original["request"]["ownerSession"] = OLD
         original.pop("requestRef")
         store._write(registry)
-    status = [*argv, "--wait"]
+    status = argv
     payload = host(root, status, tool_use_id="released-status")
     assert not mission.decide(payload).deny
     assert dispatch.execute(status)["request"]["ownerSession"] == OLD

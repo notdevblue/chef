@@ -37,18 +37,19 @@ def candidate_key(value):
     return value.get("runtime"), value.get("profile")
 
 
-def select(candidates, *, role, required_tools=(), jobs=(), quality=(), previous=None,
+def select(candidates, *, role, required_tools=(), load=None, quality=(), previous=None,
            independent=False, cursor=0, condition=""):
     """Select a priority tier, then a runtime, then one account of that runtime.
 
     Account counts do not weight service choice. A valid continuation stays on
     its original account before priority is considered. Legacy candidates keep
-    their original routing and return shape.
+    their original routing and return shape. `load` is the active reserved and
+    running counts, never job history.
     """
     if not isinstance(candidates, (list, tuple)):
         raise ValueError("worker candidates must be an array")
     if not any(isinstance(row, dict) and row.get("profile") is not None for row in candidates):
-        return _select_runtime(candidates, role=role, required_tools=required_tools, jobs=jobs,
+        return _select_runtime(candidates, role=role, required_tools=required_tools, load=load,
                                quality=quality, previous=previous, independent=independent,
                                cursor=cursor, condition=condition)
     role = role_name(role)
@@ -94,23 +95,20 @@ def select(candidates, *, role, required_tools=(), jobs=(), quality=(), previous
         pool = [row for row in tier if row["runtime"] == runtime]
         if not pool:
             continue
-        loads = {row["profile"]: sum(job.get("status") in ACTIVE
-                 and ((job.get("route") or {}).get("accountKey") == row.get("accountKey")
-                      if row.get("accountKey") else candidate_key(job.get("route") or {}) == candidate_key(row))
-                 for job in jobs) for row in pool}
+        loads = {row["profile"]: _account_load(load, row) for row in pool}
         minimum = min(loads.values())
         tied = sorted((row for row in pool if loads[row["profile"]] == minimum), key=lambda row: row["profile"])
         representatives.append(tied[(cursor // runtime_count) % len(tied)])
     runtime_order = [row["runtime"] for row in representatives]
     service_cursor = RUNTIMES.index(runtime_order[cursor % len(runtime_order)])
-    routed = _select_runtime(representatives, role=role, required_tools=required_tools, jobs=jobs,
+    routed = _select_runtime(representatives, role=role, required_tools=required_tools, load=load,
                              quality=quality, independent=True, cursor=service_cursor, condition=condition)
     chosen = next(row for row in representatives if row["runtime"] == routed["runtime"])
     return {**routed, "profile": chosen["profile"], "priority": priority,
             "reason": f"profile priority {priority}; " + routed["reason"]}
 
 
-def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(), previous=None,
+def _select_runtime(candidates, *, role, required_tools=(), load=None, quality=(), previous=None,
            independent=False, cursor=0, condition=""):
     """Select an eligible candidate and explain the observed choice.
 
@@ -173,16 +171,22 @@ def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(),
                 success >= value[0] and value[1] - rework >= 0.5) for value in others):
             return {"runtime": best, "reason": "matched validated outcomes show lower rework or higher success", "fresh": True}
 
-    loads = dict.fromkeys(eligible, 0)
-    for job in jobs:
-        runtime = (job.get("route") or {}).get("runtime")
-        if job.get("status") in ACTIVE and runtime in loads:
-            loads[runtime] += 1
+    counts = (load or {}).get("runtime") or {}
+    loads = {runtime: int(counts.get(runtime, 0)) for runtime in eligible}
     minimum = min(loads.values())
     tied = {runtime for runtime, load in loads.items() if load == minimum}
     order = RUNTIMES[cursor % len(RUNTIMES):] + RUNTIMES[:cursor % len(RUNTIMES)]
     chosen = next(runtime for runtime in order if runtime in tied)
     return {"runtime": chosen, "reason": "least observed active work; rotating equal candidates", "fresh": True}
+
+
+def _account_load(load, row):
+    accounts = (load or {}).get("account") or {}
+    if row.get("accountKey"):
+        return int(accounts.get("account:" + row["accountKey"], 0))
+    if row.get("profile"):
+        return int(accounts.get("profile:" + row["profile"], 0))
+    return 0
 
 
 def _role_priority(row):
@@ -225,3 +229,46 @@ def _unavailable_row(row):
     reason = row.get("error") or row.get("unavailableReason") or "unavailable"
     item["reason"] = str(reason)[:300]
     return item
+
+
+def overlaps(project, first, second):
+    from pathlib import Path
+
+    from chef.infrastructure import paths
+
+    def identity(name):
+        path = Path(project, name)
+        try:
+            value = path.stat()
+            return ("file", value.st_dev, value.st_ino)
+        except (FileNotFoundError, NotADirectoryError):
+            return ("path", paths.canonical_path(path))
+
+    if {identity(name) for name in first} & {identity(name) for name in second}:
+        return True
+    first_paths = [paths.canonical_path(Path(project, name)) for name in first]
+    second_paths = [paths.canonical_path(Path(project, name)) for name in second]
+    return any(left == right or paths.inside_root(left, right) or paths.inside_root(right, left)
+               for left in first_paths for right in second_paths)
+
+
+def check_conflicts(store, request):
+    from chef.health.service import live_lease
+    from chef.infrastructure import paths
+    from chef.workers.controller import ACTIVE_STATUSES, READ_ONLY
+    from chef.workers.store import request_identity
+
+    key, _ = request_identity(request)
+    writes = request["files"] if request["role"].removeprefix("chef:") not in READ_ONLY else []
+    reads = request["inputPaths"]
+    owners = {}
+    for record in store.scoped_jobs(request["project"]):
+        other = record.get("request", {})
+        if (record.get("status") not in ACTIVE_STATUSES or record["key"] == key
+                or not paths.same_path(other.get("project"), request["project"])
+                or not live_lease(request["project"], other, owners)):
+            continue
+        other_writes = other.get("files", []) if other.get("role", "").removeprefix("chef:") not in READ_ONLY else []
+        if overlaps(request["project"], writes, other_writes + other.get("inputPaths", [])) or overlaps(
+                request["project"], reads, other_writes):
+            raise ValueError("worker file scope conflicts with an existing job; inspect or finish it first")

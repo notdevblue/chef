@@ -129,7 +129,6 @@ def test_nested_mission_state_cli_cannot_write_as_managed_worker(project, monkey
 
 @pytest.mark.parametrize(("finished", "details", "action"), [
     (False, False, "status"),
-    (True, False, "wait"),
     (True, True, "status"),
 ])
 def test_worker_reads_never_return_mutation_token(project, monkeypatch, capsys, action, details, finished):

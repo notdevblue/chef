@@ -1,7 +1,9 @@
 """infrastructure / process."""
 
 import os
+import select
 import shutil
+import sys
 
 from chef.infrastructure.errors import UsageError
 
@@ -118,3 +120,57 @@ def child_env(cwd, p4_executable=None):
 
 def decode(data):
     return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
+def wait_pid(pid):
+    """Block until a live process exits. A process that is already gone returns."""
+    if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF or pid == os.getpid():
+        return
+    if os.name == "nt":
+        _wait_windows(pid)
+        return
+    if sys.platform.startswith("linux") and hasattr(os, "pidfd_open"):
+        try:
+            fd = os.pidfd_open(pid)
+        except OSError:
+            return
+        try:
+            poller = select.poll()
+            poller.register(fd, select.POLLIN)
+            poller.poll()
+        finally:
+            os.close(fd)
+        return
+    if hasattr(select, "kqueue"):
+        try:
+            queue = select.kqueue()
+        except OSError:
+            return
+        try:
+            event = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                  select.KQ_NOTE_EXIT)
+            queue.control([event], 1)
+        except OSError:
+            return
+        finally:
+            queue.close()
+        return
+    raise OSError("this platform cannot wait on a process it did not spawn")
+
+
+def _wait_windows(pid):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x00100000, False, pid)
+    if not handle:
+        return
+    try:
+        kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+    finally:
+        kernel.CloseHandle(handle)

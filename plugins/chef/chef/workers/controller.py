@@ -1,11 +1,10 @@
-"""Owned, idempotent cross-runtime work with durable detached execution."""
+"""Owned, idempotent cross-runtime work. Dispatch blocks on the supervisor process."""
 
 import hashlib
 import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 from chef.guards import mission
@@ -13,7 +12,7 @@ from chef.infrastructure import configuration, paths
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.locking import FileLock, LockBusy
-from chef.infrastructure.process import child_env
+from chef.infrastructure.process import child_env, wait_pid
 from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
@@ -23,8 +22,8 @@ from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
 from chef.verification.contracts import VerificationError
 from chef.workers import admission, backends, policy, profiles, review_results, role_settings
-from chef.workers.routing import candidate_key, role_name
-from chef.workers.store import Store, request_identity
+from chef.workers.routing import candidate_key, check_conflicts, role_name
+from chef.workers.store import Store, open_store, request_identity
 from chef.verification.execution import process_owner_alive, process_start
 
 RUNTIMES = ("claude", "codex", "grok")
@@ -404,39 +403,6 @@ def attempt_directory(store, record):
     return directory
 
 
-def overlaps(project, first, second):
-    def identity(name):
-        path = Path(project, name)
-        try:
-            value = path.stat()
-            return ("file", value.st_dev, value.st_ino)
-        except (FileNotFoundError, NotADirectoryError):
-            return ("path", paths.canonical_path(path))
-    if {identity(name) for name in first} & {identity(name) for name in second}:
-        return True
-    first_paths = [paths.canonical_path(Path(project, name)) for name in first]
-    second_paths = [paths.canonical_path(Path(project, name)) for name in second]
-    return any(left == right or paths.inside_root(left, right) or paths.inside_root(right, left)
-               for left in first_paths for right in second_paths)
-
-
-def check_conflicts(store, request):
-    from chef.health.service import live_lease
-    key, _ = request_identity(request)
-    writes = request["files"] if request["role"].removeprefix("chef:") not in READ_ONLY else []
-    reads = request["inputPaths"]
-    owners = {}
-    for record in store.list(metadata=True):
-        other = record.get("request", {})
-        if (record.get("status") not in ACTIVE_STATUSES or record["key"] == key
-                or not paths.same_path(other.get("project"), request["project"])
-                or not live_lease(request["project"], other, owners)):
-            continue
-        other_writes = other.get("files", []) if other.get("role", "").removeprefix("chef:") not in READ_ONLY else []
-        if overlaps(request["project"], writes, other_writes + other.get("inputPaths", [])) or overlaps(request["project"], reads, other_writes):
-            raise ValueError("worker file scope conflicts with an existing job; inspect or finish it first")
-
-
 def existing_submission(store, request, submission, *, source_intent=None):
     if not submission.exists():
         return None
@@ -461,7 +427,7 @@ def submission_paths(store, request):
 
 
 def dispatch(value, *, store=None, launch=None, _health_retry=False):
-    store = store or Store()
+    store = open_store(value, store)
     source_intent = None
     if isinstance(value, dict) and value.get("managedExecution") is True:
         text(value.get("requestId"), "requestId")
@@ -471,8 +437,8 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
         submission, gate = submission_paths(store, value)
         with FileLock(gate, "worker admission", timeout=10):
             existing = existing_submission(store, value, submission, source_intent=source_intent)
-            if existing is not None:
-                return existing
+        if existing is not None:
+            return settle(store, existing)
     # Use one order everywhere: canonical maintenance -> project admission ->
     # short registry mutations. Authentication never owns either project lock.
     from chef.health import service as health
@@ -482,11 +448,11 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     if not isinstance(project, str) or not Path(project).is_absolute() or not Path(project).is_dir():
         raise ValueError("project must be an existing absolute directory")
     with health.maintenance_lock(project, runtime) as maintenance, admission.lease(project, store.root) as admitted:
-        request, adapter, owner = prepare(value, lock_context=maintenance, admission_context=admitted, workers_root=store.root)
+        request, adapter, owner = prepare(value, lock_context=maintenance, admission_context=admitted, workers_root=store.machine.root)
         submission, gate = submission_paths(store, request)
         existing = existing_submission(store, request, submission, source_intent=source_intent)
-        if existing is not None:
-            return existing
+    if existing is not None:
+        return settle(store, existing)
     # Authentication may involve slow local credential helpers. Keep these
     # probes outside shared admission so unrelated sessions can still dispatch.
     candidates = available_candidates(adapter, request, owner)
@@ -514,24 +480,28 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
             previous = {name: prior["route"][name] for name in ("runtime", "profile", "accountKey") if name in prior["route"]}
     with health.maintenance_lock(project, owner["runtime"]), admission.lease(project, store.root) as admitted:
         existing = existing_submission(store, request, submission, source_intent=source_intent)
-        if existing is not None:
-            return existing
-        current_adapter, _ = ownership(request)
-        if digest(current_adapter) != request["adapterDigest"]:
-            raise ValueError("worker adapter changed during admission")
-        if (input_snapshot(request["project"], request["inputPaths"]) != request["before"]
-                or snapshot(request["project"], request["files"]) != request["beforeFiles"]):
-            raise ValueError("worker files changed during admission")
-        if request.get("healthWatch") and not health.current_watch(request["healthWatch"]):
-            if _health_retry:
-                raise ValueError("project generation changed repeatedly during worker admission")
-            retry = True
-        else:
-            retry = False
-        if not retry:
-            return _reserve_dispatch(store, request, candidates, previous, owner, submission, source_intent, launch, admitted)
-    # Exit both project contexts before retrying preparation.
-    return dispatch(value, store=store, launch=launch, _health_retry=True)
+        if existing is None:
+            current_adapter, _ = ownership(request)
+            if digest(current_adapter) != request["adapterDigest"]:
+                raise ValueError("worker adapter changed during admission")
+            if (input_snapshot(request["project"], request["inputPaths"]) != request["before"]
+                    or snapshot(request["project"], request["files"]) != request["beforeFiles"]):
+                raise ValueError("worker files changed during admission")
+            if request.get("healthWatch") and not health.current_watch(request["healthWatch"]):
+                if _health_retry:
+                    raise ValueError("project generation changed repeatedly during worker admission")
+                retry = True
+            else:
+                retry = False
+            if not retry:
+                record, process = _reserve_dispatch(
+                    store, request, candidates, previous, owner, submission, source_intent, launch, admitted)
+    if existing is not None:
+        return settle(store, existing)
+    if retry:
+        # Exit both project contexts before retrying preparation.
+        return dispatch(value, store=store, launch=launch, _health_retry=True)
+    return settle(store, record, process)
 
 
 def _reserve_dispatch(store, request, candidates, previous, owner, submission, source_intent, launch, admitted):
@@ -541,6 +511,7 @@ def _reserve_dispatch(store, request, candidates, previous, owner, submission, s
                            independent=bool(request.get("independent", False)), admission_context=admitted)
     directory = attempt_directory(store, record)
     native = profiles.is_native(record["route"], request, owner)
+    process = None
     if record.get("created"):
         atomic_write_json(directory / "request.json", request)
         if native:
@@ -551,11 +522,11 @@ def _reserve_dispatch(store, request, candidates, previous, owner, submission, s
         atomic_write_json(submission, saved, create_parents=True)
         if not native:
             try:
-                (launch or launch_supervisor)(store, record, directory)
+                process = (launch or launch_supervisor)(store, record, directory)
             except BaseException as error:
                 store.finish(record["key"], record["token"], {"ok": False, "error": str(error)}, status="needs-inspection")
                 raise
-    return {**record, "native": native, "actualRole": request["actualRole"], "brief": request["prompt"] if native else None}
+    return ({**record, "native": native, "actualRole": request["actualRole"], "brief": request["prompt"] if native else None}, process)
 
 
 def launch_supervisor(store, record, directory):
@@ -567,10 +538,14 @@ def launch_supervisor(store, record, directory):
     else:
         flags["start_new_session"] = True
     env = python_environment(child_env(record["request"]["project"]))
+    if store.machine is not store:
+        env["CHEF_MISSION_STORE"] = "1"
+        env["CHEF_WORKERS_HOME"] = str(store.machine.root)
     with (directory / "supervisor.log").open("ab") as log:
         process = subprocess.Popen(argv, cwd=record["request"]["project"], env=env,
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True, **flags)
     atomic_write_json(directory / "launch.json", {"pid": process.pid, "processStart": process_start(process.pid)})
+    return process
 
 
 def require_record(store, key, token=None):
@@ -816,18 +791,30 @@ def recover_owner(key, token, runtime, session, *, store=None):
     return store.recover_owner(key, token, owner_runtime=runtime, owner_session=session)
 
 
-def wait(key, *, seconds=30, store=None):
-    if type(seconds) is not int or not 1 <= seconds <= 3600:
-        raise ValueError("wait seconds must be 1..3600")
-    store = store or Store()
-    deadline = time.monotonic() + seconds
-    while True:
-        record = status(key, store=store)
-        pending_review = record.get("reviewRecord", {}).get("status") == "pending"
-        if (record.get("native") or (record["status"] not in ("reserved", "running") and not pending_review)
-                or time.monotonic() >= deadline):
-            return record
-        time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+def settle(store, record, process=None):
+    if process is not None and hasattr(process, "wait"):
+        process.wait()
+    elif record.get("native"):
+        return record
+    elif record.get("status") in ("reserved", "running"):
+        _wait_supervisor(store, record)
+    elif record.get("reviewRecord", {}).get("status") != "interrupted":
+        return record
+    else:
+        return finalize_review(store, record)
+    fresh = status(record["key"], store=store)
+    fresh.update({name: record[name] for name in ("created", "native", "actualRole", "brief") if name in record})
+    if fresh.get("reviewRecord", {}).get("status") == "interrupted":
+        return finalize_review(store, fresh)
+    return fresh
+
+
+def _wait_supervisor(store, record):
+    launch = attempt_directory(store, record) / "launch.json"
+    info = read_json(launch) if launch.is_file() else None
+    target = info if isinstance(info, dict) else record if isinstance(record.get("pid"), int) else None
+    if target and target.get("pid") != os.getpid() and process_owner_alive(target):
+        wait_pid(target["pid"])
 
 
 def reconcile(key, token, evidence, *, store=None):

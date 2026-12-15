@@ -15,6 +15,7 @@ payloads. Payloads are published durably before their references, and legacy
 inline records are hydrated and migrated on the next mutation.
 """
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -32,6 +33,7 @@ from chef.workers import admission, routing
 
 STATUSES = {"reserved", "running", "completed", "failed", "needs-inspection", "cancelled"}
 TERMINAL = {"completed", "failed", "cancelled"}
+ACTIVE = routing.ACTIVE
 MAX_STATE_BYTES = 32 * 1024 * 1024
 MAX_REQUEST_BYTES = 1024 * 1024
 MAX_RESULT_BYTES = 4 * 1024 * 1024
@@ -41,6 +43,50 @@ REQUEST_SUMMARY = ("project", "mission", "unit", "role", "inputDigest", "ownerRu
 
 def reservation_released(record):
     return record.get("status") == "failed" and (record.get("result") or {}).get("errorCode") == "reservation_released"
+
+
+def machine_directory():
+    return Path(os.environ.get("CHEF_WORKERS_HOME") or Path.home() / ".chef/workers").absolute()
+
+
+def open_store(request=None, store=None, home=None):
+    """Job records live in the mission store. Explicit store/home stay self-contained."""
+    if store is not None:
+        return store
+    if home:
+        return Store(home)
+    if request is not None:
+        from chef.workers.controller import ownership
+
+        _, owner = ownership(request)
+        return Store(Path(owner["state"]) / owner["mission"] / "workers", machine=Store(machine_directory()))
+    return Store()
+
+
+def bump_load(state, route, delta):
+    if not delta or not isinstance(route, dict):
+        return
+    load = state.setdefault("load", {"runtime": {}, "account": {}})
+    if not isinstance(load.get("runtime"), dict) or not isinstance(load.get("account"), dict):
+        state["load"] = load = {"runtime": {}, "account": {}}
+    runtime = route.get("runtime")
+    if runtime in routing.RUNTIMES:
+        count = load["runtime"].get(runtime, 0) + delta
+        if count > 0:
+            load["runtime"][runtime] = count
+        else:
+            load["runtime"].pop(runtime, None)
+    if route.get("accountKey"):
+        key = "account:" + route["accountKey"]
+    elif route.get("profile"):
+        key = "profile:" + route["profile"]
+    else:
+        return
+    count = load["account"].get(key, 0) + delta
+    if count > 0:
+        load["account"][key] = count
+    else:
+        load["account"].pop(key, None)
 
 
 def now():
@@ -75,12 +121,56 @@ def request_identity(request):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest(), value
 
 
-class Store:
-    def __init__(self, root=None, *, create=True):
-        self.root = Path(root or os.environ.get("CHEF_WORKERS_HOME") or Path.home() / ".chef/workers").absolute()
+from chef.workers.records import JobRecords
+
+
+class Store(JobRecords):
+    def __init__(self, root=None, *, machine=None, create=True):
+        default = machine_directory()
+        self.root = Path(root or default).absolute()
         if create:
             make_private_directory(self.root)
         self.path = self.root / "registry.json"
+        linked = os.environ.get("CHEF_MISSION_STORE")
+        if machine is not None:
+            self.machine = machine
+        elif linked and self.root != default:
+            self.machine = Store(default, create=create)
+        else:
+            self.machine = self
+            if self.root == default:
+                self._migrate_legacy()
+
+    def _is_global(self):
+        return self.machine is self and self.root == machine_directory()
+
+    def _migrate_legacy(self):
+        """One-time: drop terminal jobs from a file that has no routing load yet.
+
+        In-flight jobs stay so a supervisor started against this file can finish.
+        Later terminal jobs are not swept. Quality totals stay; the per-job list does not.
+        """
+        if not self.path.is_file():
+            return
+        with FileLock(self.root / "registry.lock", "Chef worker registry", timeout=10):
+            try:
+                raw = json.loads(self.path.read_bytes())
+            except (OSError, ValueError):
+                return
+            if not isinstance(raw, dict) or ("load" in raw and not raw.get("qualityJobs")):
+                return
+            try:
+                state = self._read()
+            except (OSError, ValueError):
+                return
+            jobs = state.get("jobs")
+            if not isinstance(jobs, dict):
+                return
+            for key in [key for key, job in jobs.items() if isinstance(job, dict) and job.get("status") in TERMINAL]:
+                del jobs[key]
+            state["load"] = {"runtime": {}, "account": {}}
+            state["qualityJobs"] = []
+            self._write(state)
 
     def _lock(self):
         return FileLock(self.root / "registry.lock", "Chef worker registry", timeout=10)
@@ -91,7 +181,8 @@ class Store:
         if not self.path.exists():
             if required:
                 raise ValueError("bound worker registry is missing; inspect its interrupted or removed state: " + str(self.path))
-            return {"schema": 1, "cursor": 0, "jobs": {}, "quality": [], "qualityJobs": [], "serviceHealth": {}}
+            return {"schema": 1, "cursor": 0, "jobs": {}, "quality": [], "qualityJobs": [],
+                    "serviceHealth": {}, "load": {"runtime": {}, "account": {}}}
         with self.path.open("rb") as stream:
             raw = stream.read(MAX_STATE_BYTES + 1)
         if len(raw) > MAX_STATE_BYTES:
@@ -99,8 +190,14 @@ class Store:
         value = json.loads(raw)
         if (not isinstance(value, dict) or value.get("schema") != 1 or type(value.get("cursor")) is not int
                 or value["cursor"] < 0 or not isinstance(value.get("jobs"), dict)
-                or not isinstance(value.get("quality"), list) or not isinstance(value.get("qualityJobs"), list)):
+                or not isinstance(value.get("quality"), list)
+                or ("qualityJobs" in value and not isinstance(value.get("qualityJobs"), list))):
             raise ValueError("invalid worker registry")
+        value.setdefault("qualityJobs", [])
+        load = value.setdefault("load", {"runtime": {}, "account": {}})
+        if (not isinstance(load, dict) or not isinstance(load.setdefault("runtime", {}), dict)
+                or not isinstance(load.setdefault("account", {}), dict)):
+            raise ValueError("invalid worker load")
         health = value.setdefault("serviceHealth", {})
         if not isinstance(health, dict):
             raise ValueError("invalid worker service health")
@@ -157,6 +254,8 @@ class Store:
                 job["requestMetadataVersion"] = 2
             if "result" in job:
                 job["resultRef"] = self._write_payload(job.pop("result"), MAX_RESULT_BYTES)
+        if self._is_global():
+            index["qualityJobs"] = []
         if len((json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")) > MAX_STATE_BYTES:
             raise ValueError("worker registry exceeds size limit")
         atomic_write_json(self.path, index, durable=True)
@@ -196,76 +295,98 @@ class Store:
         return reference
 
     def _reconcile(self, state):
-        changed = False
+        changed, left = False, []
         for job in state["jobs"].values():
             # Reservation callers are short-lived CLI commands, not worker
             # owners. Only a claimed running supervisor has a process lifetime.
             if job["status"] == "running" and not process_owner_alive(job):
+                left.append(job.get("route"))
                 job.update(status="needs-inspection", updatedAt=now(),
                            recoveryReason="worker owner exited; inspect partial changes before any new attempt")
                 changed = True
-        return changed
+        return changed, left
+
+    @contextlib.contextmanager
+    def _routing(self, state):
+        """Machine routing document. The same object when this store is the shared file."""
+        if self.machine is self:
+            state.setdefault("load", {"runtime": {}, "account": {}})
+            yield state
+            return
+        with self.machine._lock():
+            machine = self.machine._read()
+            yield machine
+            self.machine._write(machine)
 
     def reserve(self, request, candidates, *, previous=None, independent=False, admission_context=None):
         key, request = request_identity(request)
         with admission.lease(request["project"], self.root, supplied=admission_context) as admitted, self._lock():
             required_index = admitted.registry_required(self.root)
             state = self._read(required=required_index)
-            changed = self._reconcile(state)
-            if key in state["jobs"]:
-                existing = state["jobs"][key]["request"]
-                if any(existing[name] != request[name] for name in ("ownerRuntime", "ownerSession")):
-                    raise ValueError("worker ownership differs; explicitly recover after validating mission ownership")
-                if changed:
-                    self._write(state)
-                return {**self._hydrate(copy.deepcopy(state["jobs"][key])), "created": False}
-            available = self._healthy_candidates(state, candidates)
-            try:
-                route = routing.select(available, role=request["role"],
-                    required_tools=request.get("requiredTools", ()), jobs=list(state["jobs"].values()),
-                    quality=state["quality"], previous=previous or request.get("previous"),
-                    independent=independent or request.get("independent", False), cursor=state["cursor"],
-                    condition=request.get("condition", ""))
-            except ValueError as unavailable:
-                failure = routing.unavailable_failure(available)
-                if failure is not None:
-                    from chef.workers.role_settings import RoutingError
-                    raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
-                raise
-            selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route)
-                            and item.get("available") is True)
-            route["policy"] = selected.get("policy", "")
-            route["model"] = selected.get("model")
-            route["effort"] = selected.get("effort")
-            route["rolePriority"] = selected.get("rolePriority", 100)
-            if "sources" in selected:
-                route["sources"] = selected["sources"]
-            route["profile"] = selected.get("profile")
-            for field in ("binding", "accountKey", "native"):
-                if field in selected:
-                    route[field] = copy.deepcopy(selected[field])
-            if route.get("profile"):
-                unavailable = [{"profile": item["profile"],
-                                "reason": item.get("error") or item.get("unavailableReason") or "required capabilities unavailable"}
-                               for item in available if item.get("profile")
-                               and item.get("priority", 100) < selected.get("priority", 100)]
-                if unavailable:
-                    route["higherPriorityUnavailable"] = unavailable
-            # Bootstrap only a never-published index before requiring it. This
-            # leaves every ordinary first-admission crash safely retryable.
-            # The project lease rejects deletion of an already-required index.
-            if not self.path.exists():
-                if required_index:
-                    raise ValueError("bound worker registry disappeared during admission")
+            changed, left = self._reconcile(state)
+            with self._routing(state) as routing_state:
+                return self._reserve_locked(admitted, state, routing_state, key, request, candidates, previous,
+                                            independent, required_index, changed, left)
+
+    def _reserve_locked(self, admitted, state, routing_state, key, request, candidates, previous, independent,
+                        required_index, changed, left):
+        for route in left:
+            bump_load(routing_state, route, -1)
+        if key in state["jobs"]:
+            existing = state["jobs"][key]["request"]
+            if any(existing[name] != request[name] for name in ("ownerRuntime", "ownerSession")):
+                raise ValueError("worker ownership differs; explicitly recover after validating mission ownership")
+            if changed:
                 self._write(state)
-            admitted.require_registry(self.root)
-            job = {"key": key, "token": secrets.token_hex(16), "request": request, "route": route,
-                   "status": "reserved", "pid": os.getpid(), "processStart": process_start(os.getpid()),
-                   "createdAt": now(), "updatedAt": now(), "cancelRequested": False}
-            state["jobs"][key] = job
-            state["cursor"] = state["cursor"] + 1 if route.get("profile") else (routing.RUNTIMES.index(route["runtime"]) + 1) % len(routing.RUNTIMES)
+            return {**self._hydrate(copy.deepcopy(state["jobs"][key])), "created": False}
+        available = self._healthy_candidates(routing_state, candidates)
+        try:
+            route = routing.select(available, role=request["role"],
+                required_tools=request.get("requiredTools", ()), load=routing_state["load"],
+                quality=routing_state["quality"], previous=previous or request.get("previous"),
+                independent=independent or request.get("independent", False), cursor=routing_state["cursor"],
+                condition=request.get("condition", ""))
+        except ValueError as unavailable:
+            failure = routing.unavailable_failure(available)
+            if failure is not None:
+                from chef.workers.role_settings import RoutingError
+                raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
+            raise
+        selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route)
+                        and item.get("available") is True)
+        route["policy"] = selected.get("policy", "")
+        route["model"] = selected.get("model")
+        route["effort"] = selected.get("effort")
+        route["rolePriority"] = selected.get("rolePriority", 100)
+        if "sources" in selected:
+            route["sources"] = selected["sources"]
+        route["profile"] = selected.get("profile")
+        for field in ("binding", "accountKey", "native"):
+            if field in selected:
+                route[field] = copy.deepcopy(selected[field])
+        if route.get("profile"):
+            unavailable = [{"profile": item["profile"],
+                            "reason": item.get("error") or item.get("unavailableReason") or "required capabilities unavailable"}
+                           for item in available if item.get("profile")
+                           and item.get("priority", 100) < selected.get("priority", 100)]
+            if unavailable:
+                route["higherPriorityUnavailable"] = unavailable
+        # Bootstrap only a never-published index before requiring it. This
+        # leaves every ordinary first-admission crash safely retryable.
+        # The project lease rejects deletion of an already-required index.
+        if not self.path.exists():
+            if required_index:
+                raise ValueError("bound worker registry disappeared during admission")
             self._write(state)
-            return {**copy.deepcopy(job), "created": True}
+        admitted.require_registry(self.root)
+        job = {"key": key, "token": secrets.token_hex(16), "request": request, "route": route,
+               "status": "reserved", "pid": os.getpid(), "processStart": process_start(os.getpid()),
+               "createdAt": now(), "updatedAt": now(), "cancelRequested": False}
+        state["jobs"][key] = job
+        bump_load(routing_state, route, 1)
+        routing_state["cursor"] = routing_state["cursor"] + 1 if route.get("profile") else (routing.RUNTIMES.index(route["runtime"]) + 1) % len(routing.RUNTIMES)
+        self._write(state)
+        return {**copy.deepcopy(job), "created": True}
 
     def _healthy_candidates(self, state, candidates, *, exclude=()):
         clock = time.time()
@@ -294,6 +415,8 @@ class Store:
         return runtime + ":" + hashlib.sha256(profile.encode("utf-8")).hexdigest()
 
     def health(self):
+        if self.machine is not self:
+            return self.machine.health()
         with self._lock():
             return copy.deepcopy(self._read()["serviceHealth"])
 
@@ -304,6 +427,8 @@ class Store:
         remaining quota or the provider's reset time. Authentication success
         deliberately does not clear it.
         """
+        if self.machine is not self:
+            return self.machine.note_rate_limit(runtime, evidence, profile=profile)
         if runtime not in routing.RUNTIMES or not isinstance(evidence, dict) or not evidence:
             raise ValueError("rate limit requires a runtime and observed error evidence")
         canonical(evidence)
@@ -321,6 +446,8 @@ class Store:
 
     def note_model_success(self, runtime, *, profile=None):
         """Clear backoff only after an actual successful model invocation."""
+        if self.machine is not self:
+            return self.machine.note_model_success(runtime, profile=profile)
         key = self._health_key(runtime, profile)
         with self._lock():
             state = self._read()
@@ -345,183 +472,45 @@ class Store:
             tried = {routing.candidate_key(attempt["route"]) for attempt in history} | {routing.candidate_key(job["route"])} | set(exclude)
             tried_accounts = {route["accountKey"] for route in [job["route"], *(item["route"] for item in history)]
                               if route.get("accountKey")}
+            old_route = copy.deepcopy(job["route"])
             job["attemptHistory"] = [*history, {"route": job["route"], "evidence": copy.deepcopy(evidence), "endedAt": now()}]
             job["updatedAt"] = now()
             request = job["request"]
-            available = self._healthy_candidates(state, candidates, exclude=tried)
-            available = [{**item, "available": item.get("available") is True and item.get("accountKey") not in tried_accounts}
-                         for item in available]
-            try:
-                route = routing.select(available, role=request["role"],
-                    required_tools=request.get("requiredTools", ()), jobs=list(state["jobs"].values()),
-                    quality=state["quality"], independent=True, cursor=state["cursor"],
-                    condition=request.get("condition", ""))
-            except ValueError as unavailable:
+            with self._routing(state) as routing_state:
+                available = self._healthy_candidates(routing_state, candidates, exclude=tried)
+                available = [{**item, "available": item.get("available") is True and item.get("accountKey") not in tried_accounts}
+                             for item in available]
+                try:
+                    route = routing.select(available, role=request["role"],
+                        required_tools=request.get("requiredTools", ()), load=routing_state["load"],
+                        quality=routing_state["quality"], independent=True, cursor=routing_state["cursor"],
+                        condition=request.get("condition", ""))
+                except ValueError as unavailable:
+                    self._write(state)
+                    failure = routing.unavailable_failure(available)
+                    if failure is not None:
+                        from chef.workers.role_settings import RoutingError
+                        raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
+                    raise
+                selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route))
+                route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})
+                route["rolePriority"] = selected.get("rolePriority", 100)
+                if "sources" in selected:
+                    route["sources"] = copy.deepcopy(selected["sources"])
+                for field in ("binding", "accountKey", "native"):
+                    if field in selected:
+                        route[field] = copy.deepcopy(selected[field])
+                job.update(route=route, updatedAt=now())
+                if route.get("native", route["runtime"] == request["ownerRuntime"] and not request.get("managedExecution")):
+                    job["status"] = "reserved"
+                bump_load(routing_state, old_route, -1)
+                bump_load(routing_state, route, 1)
+                routing_state["cursor"] = routing_state["cursor"] + 1 if route.get("profile") else (routing.RUNTIMES.index(route["runtime"]) + 1) % len(routing.RUNTIMES)
                 self._write(state)
-                failure = routing.unavailable_failure(available)
-                if failure is not None:
-                    from chef.workers.role_settings import RoutingError
-                    raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
-                raise
-            selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route))
-            route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})
-            route["rolePriority"] = selected.get("rolePriority", 100)
-            if "sources" in selected:
-                route["sources"] = copy.deepcopy(selected["sources"])
-            for field in ("binding", "accountKey", "native"):
-                if field in selected:
-                    route[field] = copy.deepcopy(selected[field])
-            job.update(route=route, updatedAt=now())
-            if route.get("native", route["runtime"] == request["ownerRuntime"] and not request.get("managedExecution")):
-                job["status"] = "reserved"
-            state["cursor"] = state["cursor"] + 1 if route.get("profile") else (routing.RUNTIMES.index(route["runtime"]) + 1) % len(routing.RUNTIMES)
-            self._write(state)
-            return copy.deepcopy(job)
+                return copy.deepcopy(job)
 
     def _owned(self, state, key, token, *, hydrate=True):
         job = state["jobs"].get(key)
         if not job or not secrets.compare_digest(job["token"], token):
             raise ValueError("worker job ownership differs")
         return self._hydrate(job) if hydrate else job
-
-    def start(self, key, token, pid):
-        if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF:
-            raise ValueError("worker PID must be a positive integer")
-        with self._lock():
-            state = self._read()
-            job = self._owned(state, key, token, hydrate=False)
-            if job["status"] != "reserved" or job["cancelRequested"]:
-                raise ValueError("worker job is not available for launch")
-            job.update(status="running", pid=pid, processStart=process_start(pid), updatedAt=now())
-            self._write(state)
-            result = copy.deepcopy(job)
-        return self._hydrate(result)
-
-    def finish(self, key, token, result, status=None):
-        if not isinstance(result, dict):
-            raise ValueError("worker result must be an object")
-        status = status or ("completed" if result.get("ok") is True else "failed")
-        if status not in TERMINAL | {"needs-inspection"}:
-            raise ValueError("invalid terminal worker status")
-        canonical(result)
-        with self._lock():
-            state = self._read()
-            job = self._owned(state, key, token, hydrate=False)
-            if job["status"] in TERMINAL:
-                self._hydrate(job)
-                if job.get("result") == result and job["status"] == status:
-                    return copy.deepcopy(job)
-                raise ValueError("worker result is already final")
-            job.pop("resultRef", None)
-            job.update(status=status, result=copy.deepcopy(result), updatedAt=now())
-            self._write(state)
-            output = copy.deepcopy(job)
-        return self._hydrate(output)
-
-    def get(self, key, *, reconcile=True):
-        with self._lock():
-            state = self._read()
-            if reconcile and self._reconcile(state):
-                self._write(state)
-            job = state["jobs"].get(key)
-            if job is None:
-                raise ValueError("worker job was not found")
-            result = copy.deepcopy(job)
-        return self._hydrate(result)
-
-    def list(self, *, metadata=False):
-        with self._lock():
-            state = self._read()
-            if self._reconcile(state):
-                self._write(state)
-            jobs = copy.deepcopy(list(state["jobs"].values()))
-        return jobs if metadata else [self._hydrate(job) for job in jobs]
-
-    def inspect_records(self, *, required=False, key=None):
-        """Read the atomic worker index without reconciling or creating files."""
-        jobs = self._read(required=required)["jobs"]
-        if key is None:
-            return list(jobs.values())
-        return [self._hydrate(jobs[key])] if key in jobs else []
-
-    def release_reservation(self, key, token, inspect):
-        """Revoke the worker and publish the terminal result in one registry write."""
-        with self._lock():
-            state = self._read(required=True)
-            job = self._owned(state, key, token, hydrate=False)
-            prior = job.get("resultRef")
-            self._hydrate(job)
-            if job["status"] in TERMINAL:
-                return copy.deepcopy(job)
-            result = inspect(job)
-            if "result" in job:
-                result["previousResultRef"] = prior or self._write_payload(job["result"], MAX_RESULT_BYTES)
-            canonical(result)
-            job.pop("resultRef", None)
-            job.update(status="failed", cancelRequested=True, result=result, updatedAt=now())
-            self._write(state)
-            return self._hydrate(copy.deepcopy(job))
-
-    def cancel(self, key, token):
-        """Request cancellation; the execution supervisor must stop/reap first."""
-        with self._lock():
-            state = self._read()
-            job = self._owned(state, key, token, hydrate=False)
-            if job["status"] not in TERMINAL:
-                job.update(cancelRequested=True, updatedAt=now())
-                self._write(state)
-            result = copy.deepcopy(job)
-        return self._hydrate(result)
-
-    def recover_owner(self, key, token, *, owner_runtime, owner_session):
-        """Rebind a resumed mission only after the caller checks its ACTIVE owner.
-
-        This transfers result access, never starts or retries a worker. The
-        previous result and attempt identity remain intact.
-        """
-        if owner_runtime not in routing.RUNTIMES or not isinstance(owner_session, str) or not owner_session.strip():
-            raise ValueError("valid resumed mission owner is required")
-        with self._lock():
-            state = self._read()
-            job = self._owned(state, key, token, hydrate=False)
-            if job["status"] == "failed" and reservation_released(self._hydrate(copy.deepcopy(job))):
-                raise ValueError("released worker reservations cannot be rebound; dispatch a new attempt")
-            if "requestRef" in job:
-                job["request"] = self._load_request(job)
-                job.pop("requestRef")
-            job["request"].update(ownerRuntime=owner_runtime, ownerSession=owner_session)
-            job["updatedAt"] = now()
-            self._write(state)
-            result = copy.deepcopy(job)
-        return self._hydrate(result)
-
-    def record_quality(self, key, token, *, success, rework):
-        """Record one independently checked outcome, once per terminal job."""
-        if type(success) is not bool or type(rework) is not int or rework < 0:
-            raise ValueError("quality requires boolean success and nonnegative integer rework")
-        with self._lock():
-            state = self._read()
-            job = self._hydrate(copy.deepcopy(self._owned(state, key, token, hydrate=False)))
-            if job["status"] not in TERMINAL:
-                raise ValueError("quality requires a terminal worker job")
-            for field in ("model", "effort"):
-                preference = job["route"].get(field)
-                observed = job.get("result", {}).get("observed" + field.title())
-                if not routing.known_preference(preference) or observed != preference:
-                    raise ValueError("quality requires observed model and effort matching the fixed route")
-            if key in state["qualityJobs"]:
-                raise ValueError("quality was already recorded for this job")
-            identity = {"runtime": job["route"]["runtime"], "role": job["request"]["role"],
-                        "condition": job["request"].get("condition", ""), "policy": job["route"].get("policy", ""),
-                        "model": job["route"]["model"], "effort": job["route"]["effort"]}
-            row = next((row for row in state["quality"] if all(row[name] == value
-                        for name, value in identity.items())), None)
-            if row is None:
-                row = {**identity, "samples": 0, "successes": 0, "rework": 0}
-                state["quality"].append(row)
-            row["samples"] += 1
-            row["successes"] += int(success)
-            row["rework"] += rework
-            state["qualityJobs"].append(key)
-            self._write(state)
-            return copy.deepcopy(row)

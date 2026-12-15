@@ -838,7 +838,7 @@ def cmd_review(ctx, args):
     manual = (args.receipt, args.evidence, args.reviewer, args.kind, args.status)
     if args.job is not None:
         from chef.workers.review_results import record
-        from chef.workers.store import Store
+        from chef.workers.store import Store, machine_directory
 
         if (any(value is not None for value in manual) or args.findings_input or args.resolved_id
                 or args.findings_count != -1 or args.fixed_count != -1 or not args.session):
@@ -846,7 +846,7 @@ def cmd_review(ctx, args):
         try:
             with execution.unit_execution_lock(ctx.folder, args.id):
                 path = record(ctx.project, ctx.folder, row, ctx.adapter.get("verify") or {},
-                              ctx.runtime, args.session, args.job, Store())
+                              ctx.runtime, args.session, args.job, Store(os.path.join(ctx.folder, "workers"), machine=Store(machine_directory())))
         except (ValueError, infrastructure_errors.UsageError) as error:
             raise StateError(str(error)) from error
         review = verification.read_json(path)

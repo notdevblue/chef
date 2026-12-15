@@ -16,7 +16,7 @@ from chef.mission import owner_commands
 from chef.verification.contracts import VerificationError
 from chef.verification.execution import process_owner_alive
 from chef.workers import admission, controller
-from chef.workers.store import Store, TERMINAL
+from chef.workers.store import Store, TERMINAL, machine_directory
 
 JOB_KEY = re.compile(r"[0-9a-f]{64}")
 # A takeover drops the lease and the claim that the old result was accepted.
@@ -87,9 +87,16 @@ def _scope(job, args, project, active):
                  == (active.runtime, args.handoff_from)))
 
 
+def _open(root):
+    root = Path(root)
+    if root.absolute() == machine_directory():
+        return Store(root, create=False)
+    return Store(root, create=False, machine=Store(machine_directory(), create=False))
+
+
 def _records(args, project, active):
     for root, required in admission.known_stores(project).items():
-        store = Store(root, create=False)
+        store = _open(root)
         for job in store.inspect_records(required=required, key=args.job):
             if _scope(job, args, project, active) and (args.job or job["status"] not in TERMINAL):
                 yield store, job
@@ -248,7 +255,7 @@ def run(args, argv):
 
 def _mission_jobs(project, active):
     for root, required in admission.known_stores(project).items():
-        store = Store(root, create=False)
+        store = _open(root)
         try:
             records = store.inspect_records(required=required)
         except (OSError, ValueError):
