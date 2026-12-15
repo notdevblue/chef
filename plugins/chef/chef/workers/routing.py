@@ -208,29 +208,6 @@ def overlaps(project, first, second):
                for left in first_paths for right in second_paths)
 
 
-def _mission_jobs(store, project):
-    import os
-    from chef.workers import admission
-    from chef.workers.store import machine_directory
-    try:
-        roots = [*admission.known_stores(project), store.root]
-    except (OSError, ValueError):
-        roots = [store.root]
-    machine = os.path.normcase(os.path.realpath(machine_directory()))
-    here = os.path.normcase(os.path.realpath(store.root))
-    seen = set()
-    for root in roots:
-        marker = os.path.normcase(os.path.realpath(root))
-        if marker in seen or (marker == machine and marker != here):
-            continue
-        seen.add(marker)
-        other = store if marker == here else type(store)(root, machine=store.machine, create=False)
-        try:
-            yield from other.list(metadata=True)
-        except (OSError, ValueError):
-            continue
-
-
 def check_conflicts(store, request):
     from chef.health.service import live_lease
     from chef.infrastructure import paths
@@ -241,7 +218,7 @@ def check_conflicts(store, request):
     writes = request["files"] if request["role"].removeprefix("chef:") not in READ_ONLY else []
     reads = request["inputPaths"]
     owners = {}
-    for record in _mission_jobs(store, request["project"]):
+    for record in store.list(metadata=True):
         other = record.get("request", {})
         if (record.get("status") not in ACTIVE_STATUSES or record["key"] == key
                 or not paths.same_path(other.get("project"), request["project"])

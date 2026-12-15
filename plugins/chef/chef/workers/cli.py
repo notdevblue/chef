@@ -96,25 +96,6 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
         if not result_path.exists():
             atomic_write_json(result_path, result, create_parents=True)
         output["details"] = str(result_path)
-        compact = {name: result[name] for name in ("ok", "errorCode", "retryAfter", "session_id", "exit_code") if name in result}
-        if isinstance(result.get("unavailable"), list) and result["unavailable"]:
-            compact["unavailable"] = result["unavailable"]
-        truncated = False
-        for name in ("result", "error"):
-            text = result.get(name)
-            if isinstance(text, str):
-                compact[name] = text[:2000]
-                truncated = truncated or len(text) > 2000
-        for name in ("evidence", "files"):
-            evidence = result.get(name)
-            if isinstance(evidence, dict):
-                compact[name] = dict(list(evidence.items())[:20])
-                truncated = truncated or len(evidence) > 20
-        compact["truncated"] = truncated
-        if value["request"].get("reviewBinding") and result.get("ok") is True:
-            compact["review"] = {"findingsCount": len(result["review"]["findings"]),
-                                 "resolvedCount": len(result["review"]["resolvedIds"])}
-        output["result"] = compact
     return output
 
 
@@ -245,15 +226,6 @@ def main(argv=None):
         exit_code = 0
         if args.command == "run":
             request = run_request(args)
-            _owner_operation(argv, request)
-            store = Store(args.home) if args.home else open_store(request)
-            value = controller.settle(store, controller.dispatch(request, store=store))
-            if value.get("reviewRecord", {}).get("status") == "interrupted":
-                value = controller.finalize_review(store, value)
-            if value["status"] in ("failed", "cancelled", "needs-inspection") or value.get(
-                "reviewRecord", {}
-            ).get("status") in ("blocked", "interrupted"):
-                exit_code = 1
         elif args.command == "dispatch":
             if bool(args.unit) == bool(args.request):
                 raise ValueError("supply a unit or --request, exactly one")
@@ -269,9 +241,13 @@ def main(argv=None):
                 if args.stored_brief:
                     request["useStoredBrief"] = True
                 request = _dispatch_options(args, request)
+        if args.command in ("run", "dispatch"):
             _owner_operation(argv, request)
             store = Store(args.home) if args.home else open_store(request)
-            value = controller.settle(store, controller.dispatch(request, store=store))
+            value = controller.dispatch(request, store=store)
+            if args.command == "run" and (value["status"] in ("failed", "cancelled", "needs-inspection") or value.get(
+                    "reviewRecord", {}).get("status") in ("blocked", "interrupted")):
+                exit_code = 1
         else:
             store = _store_for_key(args.key, args.home)
             value = _existing_operation(args, store)
@@ -301,15 +277,10 @@ def _store_for_key(key, home):
     from chef.workers import admission
     from chef.workers.store import machine_directory
     try:
-        roots = [*admission.known_stores(configuration.locate(os.getcwd()).project), machine_directory()]
+        roots = admission.known_stores(configuration.locate(os.getcwd()).project)
     except (OSError, ValueError, UsageError):
         roots = [machine_directory()]
-    seen = set()
     for root in roots:
-        marker = os.path.normcase(os.path.realpath(root))
-        if marker in seen:
-            continue
-        seen.add(marker)
         try:
             found = Store(root, create=False)
             if found.path.is_file() and found.inspect_records(key=key):

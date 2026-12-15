@@ -285,7 +285,7 @@ def execute(argv):
             fail("this dispatch has not started", ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
         if args.cancel:
             job = controller.cancel(job["key"], job["token"], store=store)
-        elif args.reconcile:
+        else:
             owner = job["request"]
             _, bound = controller.ownership(owner)
             evidence = Path(bound["state"]) / owner["mission"] / "details" / ("dispatch-inspection-" + str(uuid.uuid4()) + ".json")
@@ -295,11 +295,9 @@ def execute(argv):
     elif job is None:
         request = {**request, "ownerRuntime": payload["han_runtime"], "ownerSession": payload["session_id"]}
         job = controller.dispatch(request, store=store)
-    if not (args.cancel or args.reconcile):
+    else:
         job = controller.settle(store, job)
     _remember(path, command)
-    if job.get("reviewRecord", {}).get("status") == "interrupted":
-        job = controller.finalize_review(store, job)
     return job
 
 

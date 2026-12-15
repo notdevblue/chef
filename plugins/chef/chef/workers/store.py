@@ -29,7 +29,7 @@ def reservation_released(record):
 
 
 def machine_directory():
-    return Path(os.environ.get("CHEF_WORKERS_HOME") or Path.home() / ".chef/workers").absolute()
+    return admission.workers_directory()
 
 
 def open_store(request=None, store=None, home=None):
@@ -156,7 +156,6 @@ class Store:
                 request = job["request"]
                 job["requestRef"] = self._write_payload(request, MAX_REQUEST_BYTES)
                 job["request"] = {name: request.get(name) for name in REQUEST_SUMMARY}
-                job["requestMetadataVersion"] = 2
             if "result" in job:
                 job["resultRef"] = self._write_payload(job.pop("result"), MAX_RESULT_BYTES)
         if len((json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8")) > MAX_STATE_BYTES:
@@ -284,12 +283,6 @@ class Store:
             raise ValueError("worker profile must be a nonempty opaque identifier")
         return runtime + ":" + hashlib.sha256(profile.encode("utf-8")).hexdigest()
 
-    def health(self):
-        if self.machine is not self:
-            return self.machine.health()
-        with self._lock():
-            return copy.deepcopy(self._read()["serviceHealth"])
-
     def note_rate_limit(self, runtime, evidence, *, profile=None):
         if self.machine is not self:
             return self.machine.note_rate_limit(runtime, evidence, profile=profile)
@@ -416,10 +409,7 @@ class Store:
 
     def list(self, *, metadata=False):
         with self._lock():
-            state = self._read()
-            if not metadata and self._reconcile(state):
-                self._write(state)
-            jobs = copy.deepcopy(list(state["jobs"].values()))
+            jobs = copy.deepcopy(list(self._read()["jobs"].values()))
         return jobs if metadata else [self._hydrate(job) for job in jobs]
 
     def inspect_records(self, *, required=False, key=None):
@@ -486,7 +476,7 @@ class Store:
                 if not routing.known_preference(preference) or observed != preference:
                     raise ValueError("quality requires observed model and effort matching the fixed route")
             stored = state["jobs"][key]
-            if stored.get("qualityRecorded") or key in state.get("qualityJobs", []):
+            if stored.get("qualityRecorded"):
                 raise ValueError("quality was already recorded for this job")
             stored["qualityRecorded"] = True
             identity = {"runtime": job["route"]["runtime"], "role": job["request"]["role"],

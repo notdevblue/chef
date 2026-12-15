@@ -26,5 +26,5 @@
   "plugins/chef/chef/workers/backends.py": 733,
   "plugins/chef/chef/workers/controller.py": 842,
   "plugins/chef/chef/workers/native_identity.py": 450,
-  "plugins/chef/chef/workers/store.py": 515
+  "plugins/chef/chef/workers/store.py": 505
 }
