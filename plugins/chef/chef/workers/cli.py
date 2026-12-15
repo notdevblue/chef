@@ -20,22 +20,6 @@ from chef.mission import owner_commands
 REQUEST_PREFLIGHT_API_VERSION = 1
 
 
-def _public_status(value):
-    """Return observational data without a credential or token-bearing path."""
-    token = value.get("token")
-
-    def clean(item):
-        if isinstance(item, str) and isinstance(token, str) and token:
-            return item.replace(token, "[redacted]")
-        if isinstance(item, dict):
-            return {clean(key): clean(detail) for key, detail in item.items()}
-        if isinstance(item, list):
-            return [clean(detail) for detail in item]
-        return item
-
-    return clean({key: item for key, item in value.items() if key != "token"})
-
-
 def error_payload(error):
     """Admission and worker failures keep their code and backoff expiry."""
     payload = {"error": str(error)}
@@ -51,7 +35,7 @@ def error_payload(error):
     return payload
 
 
-def summary(value, store, *, expose_token=False, public_read=False, coordinator=False):
+def summary(value, store, *, coordinator=False):
     """Keep the coordinator summary to status, unit, role, runtime and resultFile."""
     if coordinator:
         from chef.workers.dispatch import command
@@ -74,7 +58,7 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
               "cancelNative", "instruction", "reviewRecord")
     output = {name: value[name] for name in fields if name in value}
-    if expose_token and "token" in value:
+    if "token" in value:
         output["token"] = value["token"]
     output["mode"] = value["request"].get("mode", "auto")
     output["explicitRolePreferences"] = value["request"].get("explicitRolePreferences", {})
@@ -86,8 +70,7 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
         output["roleRuntimes"] = frozen
     if "allowedProfiles" in value["request"]:
         output["allowedProfiles"] = value["request"]["allowedProfiles"]
-    if not public_read:
-        output["details"] = str(controller.attempt_directory(store, value))
+    output["details"] = str(controller.attempt_directory(store, value))
     if value.get("native") and value.get("status") in ("reserved", "running"):
         output["brief"] = value.get("brief", value["request"]["prompt"])
     result = value.get("result")
@@ -149,19 +132,13 @@ def argument_parser(*, strict=False):
     run.set_defaults(host_role=None, host_tool=None, stored_brief=False)
     run.add_argument("--record-review", action="store_true", help="record the completed bound review automatically")
     run.add_argument("--close-low", action="store_true", help="have reviewer-small check and close the current Low IDs")
-    for name in ("status", "cancel", "native-result", "recover-owner", "reconcile", "supervise"):
+    for name in ("native-result", "supervise"):
         command = sub.add_parser(name)
         command.add_argument("--key", required=True)
+        command.add_argument("--token", required=True)
         command.add_argument("--details", action="store_true", help="include the complete stored request and result")
-        if name != "status":
-            command.add_argument("--token", required=True)
         if name == "native-result":
             command.add_argument("--result", required=True, help="result JSON file, or - for standard input")
-        if name == "recover-owner":
-            command.add_argument("--runtime", choices=controller.RUNTIMES, required=True)
-            command.add_argument("--session", required=True)
-        if name == "reconcile":
-            command.add_argument("--evidence", action="append", required=True)
     return parser
 
 
@@ -251,13 +228,7 @@ def main(argv=None):
         else:
             store = _store_for_key(args.key, args.home)
             value = _existing_operation(args, store)
-        read_only = args.command == "status"
-        if read_only:
-            value = _public_status(value)
-        if getattr(args, "details", False):
-            report = value
-        else:
-            report = summary(value, store, expose_token=not read_only, public_read=read_only)
+        report = value if getattr(args, "details", False) else summary(value, store)
         print(json.dumps(report, ensure_ascii=False))
         return exit_code
     except (OSError, ValueError, RuntimeError, GuardOff, UsageError, StateError, VerificationError) as error:
@@ -291,14 +262,6 @@ def _store_for_key(key, home):
 
 
 def _existing_operation(args, store):
-    if args.command == "status":
-        return controller.status(args.key, store=store)
-    if args.command == "cancel":
-        return controller.cancel(args.key, args.token, store=store)
-    if args.command == "recover-owner":
-        return controller.recover_owner(args.key, args.token, args.runtime, args.session, store=store)
-    if args.command == "reconcile":
-        return controller.reconcile(args.key, args.token, args.evidence, store=store)
     if args.command == "native-result":
         result = stdin_object() if args.result == "-" else controller.read_json(args.result)
         return controller.native_result(args.key, args.token, result, store=store)

@@ -126,23 +126,3 @@ def test_nested_mission_state_cli_cannot_write_as_managed_worker(project, monkey
     monkeypatch.delenv(context.ENV)
     assert state.main(args, unified=True) == 0
     assert path.read_bytes() != before
-
-@pytest.mark.parametrize(("finished", "details", "action"), [
-    (False, False, "status"),
-    (True, True, "status"),
-])
-def test_worker_reads_never_return_mutation_token(project, monkeypatch, capsys, action, details, finished):
-    token = "b" * 32
-    record = {**job({}), "status": "running"}
-    if finished:
-        record.update(status="completed", result={"result": "attempt directory ends in " + token})
-    monkeypatch.setattr(controller, action, lambda *a, **kw: record)
-    capsys.readouterr()
-    assert cli.main([action, "--key", "a" * 64, *(["--details"] if details else [])]) == 0
-    output = capsys.readouterr().out
-    result = json.loads(output)
-    assert "token" not in result and token not in output
-    if finished and not details:
-        assert token not in Path(result["details"]).read_text(encoding="utf-8")
-    elif not finished and not details:
-        assert "details" not in result

@@ -144,13 +144,6 @@ def _release_basis(store, job, active):
     drained = _marker(directory, "execution-drain.json")
     if drained == {"schema": 1, "status": "drained"}:
         return "contained-execution-drained"
-    # Older bundles did not emit a drain marker. This controller-generated
-    # exception was emitted after the contained CLI returned (not on timeout,
-    # process loss, or an arbitrary worker-reported failure).
-    if (drained is None and launch is not None and child is not None
-            and job["status"] == "needs-inspection"
-            and job.get("result") == {"ok": False, "error": "worker implementation changed during execution"}):
-        return "legacy-post-execution-check"
     # The receipt is written only by the supervisor after its CLI returns.
     # A dead owner session can never write it. Missing or still-unconfirmed
     # evidence is not the same as a live process, and it is not an invalid record.
@@ -168,7 +161,7 @@ def _basis(store, job, active, *, force, allow_proven):
         return "operator-force-takeover", False
     if force and not allow_proven:
         raise ValueError("the reservation can be recovered without --force-takeover; preview it again")
-    confirmed = basis in ("contained-execution-drained", "native-host-collected", "legacy-post-execution-check")
+    confirmed = basis in ("contained-execution-drained", "native-host-collected")
     return basis, confirmed
 
 

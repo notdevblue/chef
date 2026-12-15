@@ -162,11 +162,13 @@ def test_worker_admission_failure_2(tmp_path, capsys):
                         project.global_config.write_text(json.dumps(config), encoding="utf-8")
                         job = controller.dispatch(project.request(), store=project.store, launch=lambda *args: None)
                         project.global_config.write_text("damaged JSON", encoding="utf-8")
-                        assert unified.main(["worker", "--home", str(project.store.root), "status", "--key", job["key"]]) == 0
-                        captured = capsys.readouterr()
-                        assert json.loads(captured.out)["key"] == job["key"]
-                        assert "global config" in captured.err
+                        result = tmp_path / "native-result.json"
+                        result.write_text("{}", encoding="utf-8")
+                        assert unified.main(["worker", "--home", str(project.store.root), "native-result",
+                                             "--key", job["key"], "--token", job["token"], "--result", str(result)]) == 1
+                        assert project.store.get(job["key"])["key"] == job["key"]
                         assert project.global_config.read_text(encoding="utf-8") == "damaged JSON"
+                        assert project.store.get(job["key"], reconcile=False)["status"] == job["status"]
                     if case_id == 'test_foreign_owner_and_unknown_unit_are_rejected_before_probe':
                         request = project.request()
                         monkeypatch.setattr(controller.backends, "candidates", lambda *args, **kwargs: pytest.fail("not admitted"))
