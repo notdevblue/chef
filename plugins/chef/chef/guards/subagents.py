@@ -1,7 +1,6 @@
 import fnmatch
 import json
 import os
-import shlex
 import sys
 
 from chef.guards import mission as mission_guard
@@ -226,19 +225,16 @@ def decide(payload):
     located = mission_guard.locate_adapter(payload)
     denial = host_preference_denial(payload, located)
     if denial:
-        outcome.deny = denial
         if denial == "runtime_disabled":
+            from chef.roles import projection
+            from chef.workers.dispatch import command
             name, _ = requested_type(payload)
-            role = "<role>"
             try:
-                from chef.roles import projection
-                token = name if isinstance(name, str) and name.startswith("chef:") else "chef:" + str(name or "")
-                role = projection.logical_role(runtime, token)
+                role = projection.logical_role(runtime, name if isinstance(name, str) and name.startswith("chef:") else "chef:" + str(name or ""))
             except ValueError:
-                pass
-            line = " ".join((shlex.quote(sys.executable), shlex.quote(str(PLUGIN_ROOT / "chef_cli.py")),
-                             "dispatch", "<unit>", "--role", role))
-            outcome.deny = line + "\n" + line + " --wait"
+                role = "<role>"
+            denial = (line := command(["dispatch", "<unit>", "--role", role])) + "\n" + line + " --wait"
+        outcome.deny = denial
         return outcome
     if not located:
         return outcome

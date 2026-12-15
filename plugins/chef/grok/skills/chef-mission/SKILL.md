@@ -9,8 +9,7 @@ Read the entire [shared procedure](../../../shared/skills/mission.md) first; it 
 
 `<plugin-root>` is three directories above this skill directory; resolve its absolute path. Verify `.grok-plugin/plugin.json`; otherwise read the active chef path from `grok inspect --json`.
 
-Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime grok`.
-Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md). If the host role tool is refused, use those.
+Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime grok`. Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md). If the host role tool is refused, use those.
 Canonical references/scripts live under `<plugin-root>/skills/mission/`. [Grok adapter discovery](../../../skills/mission/references/adapter-schema.md) uses .grok, .claude, .codex orchestrator directories, then HAN_ADAPTERS_DIR and source checkout adapters/. Merge adapter → adapter.runtimes.grok → local → local.runtimes.grok; do not bypass invalid configured paths.
 `<p4-wrapper>` = `<plugin-root>/grok/skills/chef-mission/scripts/p4c.py`; use it for p4 writes when guard.p4Client.require is enabled. It passes runtime="grok". `<distill-skill>` = `<plugin-root>/grok/skills/chef-distill/SKILL.md`; use chef-slots and chef-adapter-init. Call common scripts at their actual canonical paths.
 [Grok roles](references/grok-roles.md) govern native tools, inherited selected Grok 4.7 model, fixed role effort, depth 1 and review routing; do not change coordinator effort. Missing role tools remove that candidate. Inspect actual installed project skills/Unity connections; missing ones leave stages unknown. Do not apply Claude JSONL usage aggregation to Grok logs; record actual model/effort evidence and limits.

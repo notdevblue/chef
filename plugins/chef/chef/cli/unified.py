@@ -48,46 +48,24 @@ def transition_args(argv):
     return None
 
 
-def _active_runtime(options):
-    """The mission owner runtime when exactly one ACTIVE record names it."""
-    from chef.guards import mission
-    from chef.infrastructure import configuration
-    from chef.infrastructure.errors import UsageError
-
-    project = None
-    for index, arg in enumerate(options):
-        if arg == "--project" and index + 1 < len(options):
-            project = options[index + 1]
-        elif arg.startswith("--project="):
-            project = arg.split("=", 1)[1]
-    found = []
-    for runtime in RUNTIMES:
-        try:
-            located = configuration.locate(project, runtime)
-            adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
-            active = mission.read_active(mission.state_dir_of(located.project, adapter))
-        except (OSError, ValueError, UsageError, mission.GuardOff):
-            continue
-        if active.id and not active.corrupt and active.runtime == runtime and runtime not in found:
-            found.append(runtime)
-    return found[0] if len(found) == 1 else ""
-
-
 def require_runtime(parser, argv, command=""):
-    # Only options before an explicit argv separator select the Chef runtime.
     options = argv[:argv.index("--")] if "--" in argv else argv
     if any(arg in ("--runtime", "--help", "-h") or arg.startswith("--runtime=") for arg in options):
         return
-    if command in ("unit", "decision"):
-        runtime = _active_runtime(options)
-        if runtime:
-            argv += ["--runtime", runtime]
-            return
-        line = " ".join((shlex.quote(sys.executable), shlex.quote(str(PLUGIN_ROOT / "chef_cli.py")),
-                         command, *argv, "--runtime", "<claude|codex|grok>"))
-        print(line, file=sys.stderr)
-        raise SystemExit(2)
-    parser.error("specify the current host with --runtime; use context to inspect its workspace")
+    if command not in ("unit", "decision"):
+        parser.error("specify the current host with --runtime; use context to inspect its workspace")
+    from chef.mission.owner_commands import _snapshot
+    project = options[options.index("--project") + 1] if "--project" in options[:-1] else next((item.split("=", 1)[1] for item in options if item.startswith("--project=")), os.getcwd())
+    found = []
+    for runtime in RUNTIMES:
+        try:
+            _snapshot(project, runtime)
+            found.append(runtime)
+        except (OSError, ValueError):
+            pass
+    if len(found) != 1:
+        raise SystemExit(print(" ".join((shlex.quote(sys.executable), shlex.quote(str(PLUGIN_ROOT / "chef_cli.py")), command, *argv, "--runtime", "<claude|codex|grok>")), file=sys.stderr) or 2)
+    argv += ["--runtime", found[0]]
 
 
 def context_parser():

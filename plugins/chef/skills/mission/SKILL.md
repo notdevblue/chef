@@ -9,8 +9,7 @@ Read the entire [shared procedure](../../shared/skills/mission.md) first; it own
 
 `<plugin-root>` is two directories above this skill directory; resolve its absolute path.
 
-Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime claude`.
-Dispatch: [two commands](references/cross-runtime-workers.md). If the host role tool is refused, use those.
+Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime claude`. Dispatch: [two commands](references/cross-runtime-workers.md). If the host role tool is refused, use those.
 Paths: `<p4-wrapper>` = `<plugin-root>/skills/mission/scripts/p4c.py`; `<distill-skill>` = `<plugin-root>/skills/distill/SKILL.md`. Use /chef:slots and /chef:adapter-init; CLAUDE_PLUGIN_ROOT may resolve the plugin root. Follow [adapter discovery](references/adapter-schema.md).
 Registered roles: roles.verify → chef:verifier, roles.review → chef:code-reviewer, roles.reviewSmall → chef:reviewer-small; audit uses roles.audit or roles.review. Global ~/.chef/config.json owns model/effort; inspect values/sources with `chef config show --runtime claude`. Native uses actually registered settings; if stale, use dispatch rather than manual overrides, project model headers or rolePolicy.model. Keep `rolePolicy.noDelegation: true` as a no-delegation brief line only.
 Use fresh, non-fork reviews: initial deep review/audit uses review; narrow follow-ups and eligible meaning-preserving documents use reviewSmall. If the project requires the deep role, retain it with --stage followup; evidence-based escalation uses --stage escalated. Default is initial, or followup when a bound prior review exists. Never select a model/role to bypass the contract.

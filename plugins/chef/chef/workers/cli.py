@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from chef.cli.input_json import stdin_object
 from chef.guards.adapters import GuardOff
@@ -12,7 +13,7 @@ from chef.verification.contracts import VerificationError
 
 from chef.workers import controller
 from chef.workers.store import Store
-from chef.infrastructure.storage import atomic_write_json
+from chef.infrastructure.storage import atomic_write_json, atomic_write_text
 from chef.mission import owner_commands
 
 REQUEST_PREFLIGHT_API_VERSION = 1
@@ -45,11 +46,30 @@ def error_payload(error):
     unavailable = getattr(error, "unavailable", None)
     if isinstance(unavailable, list) and unavailable:
         payload["unavailable"] = unavailable
+    payload.update({"next": error.next_command} if getattr(error, "next_command", None) else {})
     return payload
 
 
-def summary(value, store, *, expose_token=False, public_read=False):
+def summary(value, store, *, expose_token=False, public_read=False, coordinator=False):
     """Keep polling output small while preserving complete local evidence."""
+    if coordinator:
+        from chef.workers.dispatch import command
+        request, result = value["request"], value.get("result") if isinstance(value.get("result"), dict) else {}
+        text = next((item for item in (result.get("result"), result.get("error")) if isinstance(item, str) and item), "")
+        route = (value.get("route") or {}).get("runtime")
+        body = {"status": value["status"], "unit": request["unit"], "role": request["role"], **({"runtime": route} if route else {})}
+        if text and value["status"] not in ("reserved", "running"):
+            relative = f"details/dispatch/{request['unit']}-{request['role']}.txt"
+            try:
+                _, owner = controller.ownership(request)
+                atomic_write_text(Path(owner["state"]) / owner["mission"] / relative, text if text.endswith("\n") else text + "\n", create_parents=True)
+                body["resultFile"] = relative
+            except (OSError, ValueError, RuntimeError):
+                pass
+        step = {"reserved": "--wait", "running": "--wait", "needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
+        if step:
+            body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step])
+        return body
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
               "cancelNative", "instruction", "reviewRecord")
     output = {name: value[name] for name in fields if name in value}

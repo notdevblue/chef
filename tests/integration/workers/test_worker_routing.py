@@ -165,11 +165,8 @@ def test_native_spawn_refuses_a_disabled_host_only(tmp_path, monkeypatch):
         return subagents.decide({"cwd": str(tmp_path), "han_runtime": runtime, "tool_name": tool,
                                  "tool_input": {key: name}})
 
-    denied = spawn("claude", "chef:dev-small").deny.splitlines()
-    assert len(denied) == 2 and denied[1] == denied[0] + " --wait"
-    assert "dispatch" in denied[0] and "--role" in denied[0] and "dev-small" in denied[0]
-    longer = spawn("claude", "chef:dev-small-long").deny.splitlines()
-    assert len(longer) == 2 and longer[1] == longer[0] + " --wait" and "dev-small" in longer[0]
+    small, longer = (spawn("claude", "chef:dev-small").deny, spawn("claude", "chef:dev-small-long").deny)
+    assert all(lines[1:] == [lines[0] + " --wait"] and "dispatch" in lines[0] and "dev-small" in lines[0] for lines in (small.splitlines(), longer.splitlines()))
     assert spawn("claude", "chef:researcher").deny == ""
     assert spawn("grok", "chef:dev-small").deny == ""
     assert spawn("codex", "general-purpose").deny == ""

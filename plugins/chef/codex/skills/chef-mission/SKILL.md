@@ -9,8 +9,7 @@ Read the entire [shared procedure](../../../shared/skills/mission.md) first; it 
 
 `<plugin-root>` is three directories above this skill directory; resolve its absolute path.
 
-Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime codex`.
-Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md). If the host role tool is refused, use those.
+Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime codex`. Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md). If the host role tool is refused, use those.
 Read [Codex roles](references/codex-roles.md), use available spawn/collect/follow-up tools, and never pass unregistered role names or paste role prompts as replacements. Inspect actual registration and `config show --runtime codex` for model/effort/inheritance.
 rolePolicy (runtimes.codex overrides top level) applies only to skill dispatch: default model:"definition", noDelegation:false. Report that registered role models still apply under model:"inherit". For noDelegation:true, tell dev-medium-family workers not to spawn children and to return split proposals with units/files/contracts; this is a brief instruction, not enforced tool blocking. The coordinator dispatches returned splits.
 Apply [OS/runtime merges](../../../skills/mission/references/adapter-schema.md#merge-order). Hooks must be enabled and trusted in /hooks. Write neither project nor mission files until transition CLI success and ACTIVE ownership are confirmed. Read project AGENTS.md and actual installed Codex skills; missing required PoC/review/Unity tools means stop with the stage unknown.

@@ -216,7 +216,7 @@ onboard는 이 `resolve` 결과를 그대로 보여 주면 된다.
 - `plugins/chef/chef/guards/subagents.py`: 호스트 런타임이 꺼져 있으면 스폰 거부. 단계는 `initial`이다.
 - `plugins/chef/chef/health/service.py`, `plugins/chef/chef/workers/preflight.py`: doctor와 정의 검사가 같은 켜진 런타임만 요구한다. 꺼진 런타임의 정의가 없어도 그것만으로 FAIL이 아니다.
 - `plugins/chef/chef/cli/onboard.py`: 같은 행의 `enabled`, `priority`, `sources`를 보여 준다.
-- `docs/cross-runtime-workers.md`: 역할 모델 절에 두 키, 층, 티어.
+- `plugins/chef/skills/mission/references/cross-runtime-workers.md`: 역할 모델 절에 두 키, 층, 티어.
 - `plugins/chef/skills/mission/references/adapter-schema.md`: `workers.roles`에 이 키만 프로젝트에서 덮어쓸 수 있음.
 - `plugins/chef/shared/skills/adapter-init.md`: 확인할 때 역할별 켜짐과 순위를 같이 보여 주기.
 - Claude, Codex, Grok의 `chef-mission` 스킬: 같은 런타임이고 역할 행이 켜져 있으며 모델·effort가 맞으면 네이티브. 끄기는 `enabled: false`뿐이고 `rolePolicy.noDelegation`은 그 선택과 무관. `chef dispatch`는 네이티브가 안 될 때만.

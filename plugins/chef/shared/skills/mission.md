@@ -74,14 +74,7 @@ The guard evaluates equivalent `p4 -c <workspace> ...`, including submit denial.
 
 ## Dispatch
 
-```text
-python "<plugin-root>/chef_cli.py" dispatch U1 --role researcher
-python "<plugin-root>/chef_cli.py" dispatch U1 --role researcher --wait
-```
-
-The unit brief is the prompt. Config chooses the runtime. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md).
-
-Apply [usage-policy.md](../../skills/mission/references/usage-policy.md).
+The unit brief is the prompt. Config chooses the runtime. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
 ## Research (kind: research) and PoC (kind: design)
 
@@ -93,13 +86,7 @@ Before production dispatch reread actual skill and preserve its unit division/or
 
 ## Plan and gate B
 
-Milestones must finish within one hour with measurable done conditions matching approved PoC. Add complete briefs via unit add. `unit` and `decision` use the ACTIVE runtime when it is unambiguous.
-
-```text
-python "<plugin-root>/chef_cli.py" unit add M1 --goal "Check the count" --files fruit.txt --done "fruit.txt matches the brief" --verify "python -m pytest -q" --timebox 30 --forbid - --human - --after -
-python "<plugin-root>/chef_cli.py" unit set M1 --status doing
-python "<plugin-root>/chef_cli.py" decision add --what "Count source" --chosen "fruit.txt" --why "It is the approved input" --affects M1
-```
+Milestones must finish within one hour with measurable done conditions matching approved PoC. Add complete briefs via unit add:
 
 | Fields | Meaning |
 | --- | --- |
