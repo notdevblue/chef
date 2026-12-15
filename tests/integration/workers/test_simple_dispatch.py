@@ -58,12 +58,12 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     root, launches = project
     for unit in ("R1", "R2", "R3"):
         argv = [unit, "--role", "researcher"]
-        payload = host(root, argv, runtime)
         for repeat in range(2):
-            assert not mission.decide(payload).deny
-            assert dispatch.main(argv) == 0
+            call = argv if repeat == 0 else [*argv, "--wait"]
+            assert not mission.decide(host(root, call, runtime, tool_use_id=f"{unit}-{repeat}")).deny
+            assert dispatch.main(call) == 0
             output = json.loads(capsys.readouterr().out)
-            assert output["unit"] == unit and not {"key", "token", "brief"}.intersection(output)
+            assert output["unit"] == unit and "three apples" in (root / "state/sample" / output["resultFile"]).read_text(encoding="utf-8") and not {"key", "token", "brief", "result"}.intersection(output)
     assert len(launches) == 3
     assert not list((root / "state/sample").glob("*.json"))
     assert len(Store().list()) == 3
@@ -105,7 +105,7 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatc
     base = ["R1", "--role", "researcher"]
     assert not mission.decide(host(root, base)).deny
     first = dispatch.execute(base)
-    query = [*base, "--status"]
+    query = [*base, "--wait"]
     assert not mission.decide(host(root, query)).deny
     assert dispatch.execute(query)["key"] == first["key"]
     retry = [*base, "--retry"]

@@ -226,15 +226,26 @@ def decide(payload):
     located = mission_guard.locate_adapter(payload)
     denial = host_preference_denial(payload, located)
     if denial:
-        adapter = {}
-        if located:
-            try:
-                adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
-            except mission_guard.GuardOff:
-                adapter = {}
         name, _ = requested_type(payload)
         outcome.code = denial
-        outcome.deny = deny_reason(name, None, adapter, runtime)
+        if denial == "runtime_disabled":
+            from chef.roles import projection
+            from chef.workers.dispatch import command
+            token = name if isinstance(name, str) and name.startswith("chef:") else "chef:" + str(name or "")
+            try:
+                role = projection.logical_role(runtime, token)
+            except ValueError:
+                role = "<role>"
+            line = command(["dispatch", "<unit>", "--role", role])
+            outcome.deny = f"{line}\n{line} --wait"
+        else:
+            adapter = {}
+            if located:
+                try:
+                    adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
+                except mission_guard.GuardOff:
+                    adapter = {}
+            outcome.deny = deny_reason(name, None, adapter, runtime)
         return outcome
     if not located:
         return outcome

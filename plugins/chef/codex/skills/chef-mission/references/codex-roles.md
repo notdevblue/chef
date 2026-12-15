@@ -15,4 +15,4 @@ Use the merged adapter's role names and actual definitions. Audit defaults to re
 
 Use fresh context for review, not an implementation fork. Pass the same pinned references and current diff/evidence. Follow [review policy](usage-policy.md). `rolePolicy.noDelegation: true` tells medium developers to return a proposed split instead of spawning. It does not remove tools. `runtimes.codex.rolePolicy` overrides base policy only for mission dispatch.
 
-See [model authority](../../../../skills/mission/references/cross-runtime-workers.md#role-models). Use `config show --runtime codex` to check effective settings. Use managed dispatch if native model/effort cannot be confirmed. `config sync-native --runtime codex` updates existing bundled headers, not unrelated registrations, and needs a restart.
+See [model authority](../../../../../../docs/cross-runtime-workers.md). Use `config show --runtime codex` to check effective settings. Use managed dispatch if native model/effort cannot be confirmed. `config sync-native --runtime codex` updates existing bundled headers, not unrelated registrations, and needs a restart.
