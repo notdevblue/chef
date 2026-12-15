@@ -127,50 +127,36 @@ def wait_pid(pid):
     if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF or pid == os.getpid():
         return
     if os.name == "nt":
-        _wait_windows(pid)
-        return
-    if sys.platform.startswith("linux") and hasattr(os, "pidfd_open"):
-        try:
-            fd = os.pidfd_open(pid)
-        except OSError:
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x00100000, False, pid)
+        if not handle:
             return
         try:
-            poller = select.poll()
-            poller.register(fd, select.POLLIN)
-            poller.poll()
+            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
         finally:
-            os.close(fd)
-        return
-    if hasattr(select, "kqueue"):
-        try:
-            queue = select.kqueue()
-        except OSError:
-            return
-        try:
-            event = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-                                  select.KQ_NOTE_EXIT)
-            queue.control([event], 1)
-        except OSError:
-            return
-        finally:
-            queue.close()
-        return
-    raise OSError("this platform cannot wait on a process it did not spawn")
-
-
-def _wait_windows(pid):
-    import ctypes
-    from ctypes import wintypes
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.OpenProcess.restype = wintypes.HANDLE
-    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    handle = kernel.OpenProcess(0x00100000, False, pid)
-    if not handle:
+            kernel.CloseHandle(handle)
         return
     try:
-        kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
-    finally:
-        kernel.CloseHandle(handle)
+        if sys.platform.startswith("linux") and hasattr(os, "pidfd_open"):
+            fd = os.pidfd_open(pid)
+            try:
+                watcher = select.poll()
+                watcher.register(fd, select.POLLIN)
+                watcher.poll()
+            finally:
+                os.close(fd)
+            return
+        queue = select.kqueue()
+        try:
+            queue.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)], 1)
+        finally:
+            queue.close()
+    except (AttributeError, OSError):
+        if not (sys.platform.startswith("linux") and hasattr(os, "pidfd_open")) and not hasattr(select, "kqueue"):
+            raise

@@ -205,7 +205,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     if not isinstance(value, dict):
         raise ValueError("worker request must be an object")
     request = dict(value)
-    # Older requests stored a work deadline. It is not enforced.
     request.pop("timeout", None)
     for flag in ("managedExecution", "recordReview", "closeLow"):
         if type(request.get(flag, False)) is not bool:
@@ -439,8 +438,6 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
             existing = existing_submission(store, value, submission, source_intent=source_intent)
         if existing is not None:
             return settle(store, existing)
-    # Use one order everywhere: canonical maintenance -> project admission ->
-    # short registry mutations. Authentication never owns either project lock.
     from chef.health import service as health
 
     project = value.get("project") if isinstance(value, dict) else None
@@ -453,8 +450,6 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
         existing = existing_submission(store, request, submission, source_intent=source_intent)
     if existing is not None:
         return settle(store, existing)
-    # Authentication may involve slow local credential helpers. Keep these
-    # probes outside shared admission so unrelated sessions can still dispatch.
     candidates = available_candidates(adapter, request, owner)
     previous = None
     previous_key = request.get("previous")
@@ -499,7 +494,6 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     if existing is not None:
         return settle(store, existing)
     if retry:
-        # Exit both project contexts before retrying preparation.
         return dispatch(value, store=store, launch=launch, _health_retry=True)
     return settle(store, record, process)
 

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def error_payload(error):
 
 
 def summary(value, store, *, expose_token=False, public_read=False, coordinator=False):
-    """Keep polling output small while preserving complete local evidence."""
+    """Keep the coordinator summary to status, unit, role, runtime and resultFile."""
     if coordinator:
         from chef.workers.dispatch import command
         request, result = value["request"], value.get("result") if isinstance(value.get("result"), dict) else {}
@@ -272,7 +273,7 @@ def main(argv=None):
             store = Store(args.home) if args.home else open_store(request)
             value = controller.settle(store, controller.dispatch(request, store=store))
         else:
-            store = Store(args.home)
+            store = _store_for_key(args.key, args.home)
             value = _existing_operation(args, store)
         read_only = args.command == "status"
         if read_only:
@@ -291,6 +292,31 @@ def main(argv=None):
 def _owner_operation(argv, request):
     owner_commands.consume("worker", argv, project=request.get("project"), mission=request.get("mission"),
                            runtime=request.get("ownerRuntime"), session=request.get("ownerSession"))
+
+
+def _store_for_key(key, home):
+    if home:
+        return Store(home)
+    from chef.infrastructure import configuration
+    from chef.workers import admission
+    from chef.workers.store import machine_directory
+    try:
+        roots = [*admission.known_stores(configuration.locate(os.getcwd()).project), machine_directory()]
+    except (OSError, ValueError, UsageError):
+        roots = [machine_directory()]
+    seen = set()
+    for root in roots:
+        marker = os.path.normcase(os.path.realpath(root))
+        if marker in seen:
+            continue
+        seen.add(marker)
+        try:
+            found = Store(root, create=False)
+            if found.path.is_file() and found.inspect_records(key=key):
+                return found
+        except (OSError, ValueError):
+            continue
+    return Store()
 
 
 def _existing_operation(args, store):
