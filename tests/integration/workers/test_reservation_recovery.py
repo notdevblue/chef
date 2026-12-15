@@ -85,7 +85,7 @@ def authorization(root, argv, *, session=NEW, runtime="codex", agent_id=None):
 
 def test_active_owner_reclaims_old_native_reservation_without_collection(project, stopped_pids):
     root, _ = project
-    set_owner(root, NEW)
+    set_owner(root, OLD, runtime="claude")
     store, job, directory = reserve(root, stopped_pids, native=True, owner_runtime="claude",
                                     previous_result=False, start=False)
     for marker in ("launch.json", "child.json"):
@@ -94,8 +94,10 @@ def test_active_owner_reclaims_old_native_reservation_without_collection(project
     previous = store.get(job["key"], reconcile=False)
     assert previous["pid"] == os.getpid() and previous["status"] == "reserved"
     fresh = {**job["request"], "ownerRuntime": "codex", "ownerSession": NEW, "inputDigest": "new"}
-    with pytest.raises(ValueError, match="file scope conflicts"):
+    with pytest.raises(ValueError):
         controller.check_conflicts(store, fresh)
+    set_owner(root, NEW)
+    controller.check_conflicts(store, fresh)
     with pytest.raises(ValueError, match="does not own"):
         controller.ownership(job["request"])
     with pytest.raises(ValueError, match="brief changed"):

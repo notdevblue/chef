@@ -121,10 +121,11 @@ def role_names(adapter, runtime="claude"):
 
 
 def deny_reason(name, patterns, adapter, runtime="claude"):
-    listed = ", ".join(role_names(adapter, runtime))
+    listed = ", ".join(role_names(adapter if isinstance(adapter, dict) else {}, runtime))
+    rule = f"허용 패턴: {', '.join(patterns)}. " if patterns is not None else ""
     return (
-        f"서브에이전트 '{name}' 은(는) 어댑터 agents.allow 에 맞지 않아 파견할 수 없음. "
-        f"허용 패턴: {', '.join(patterns)}. 어댑터 roles 의 이름: {listed}. 허용되는 이름으로 다시 호출할 것. "
+        f"서브에이전트 '{name}' 은(는) 파견할 수 없음. {rule}"
+        f"어댑터 roles 의 이름: {listed}. 허용되는 이름으로 다시 호출할 것. "
         "맞는 역할이 없으면 다른 에이전트로 대신하지 말고 사용자에게 알릴 것"
     )
 
@@ -225,16 +226,26 @@ def decide(payload):
     located = mission_guard.locate_adapter(payload)
     denial = host_preference_denial(payload, located)
     if denial:
+        name, _ = requested_type(payload)
+        outcome.code = denial
         if denial == "runtime_disabled":
             from chef.roles import projection
             from chef.workers.dispatch import command
-            name, _ = requested_type(payload)
+            token = name if isinstance(name, str) and name.startswith("chef:") else "chef:" + str(name or "")
             try:
-                role = projection.logical_role(runtime, name if isinstance(name, str) and name.startswith("chef:") else "chef:" + str(name or ""))
+                role = projection.logical_role(runtime, token)
             except ValueError:
                 role = "<role>"
-            denial = (line := command(["dispatch", "<unit>", "--role", role])) + "\n" + line + " --wait"
-        outcome.deny = denial
+            line = command(["dispatch", "<unit>", "--role", role])
+            outcome.deny = f"{line}\n{line} --wait"
+        else:
+            adapter = {}
+            if located:
+                try:
+                    adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
+                except mission_guard.GuardOff:
+                    adapter = {}
+            outcome.deny = deny_reason(name, None, adapter, runtime)
         return outcome
     if not located:
         return outcome
@@ -260,11 +271,14 @@ def render_output(outcome):
     if outcome.messages:
         output["systemMessage"] = " / ".join(outcome.messages)
     if outcome.deny:
-        output["hookSpecificOutput"] = {
+        specific = {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
             "permissionDecisionReason": outcome.deny,
         }
+        if outcome.code:
+            specific["errorCode"] = outcome.code
+        output["hookSpecificOutput"] = specific
     return output
 
 

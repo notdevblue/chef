@@ -16,14 +16,10 @@ from chef.guards.contracts import MARKER, P4_TOKEN
 from chef.guards.shell import command_fragments, split_fragments
 from chef.infrastructure.locking import FileLock
 from chef.infrastructure.storage import atomic_write_bytes, atomic_write_json, make_private_directory
-from chef.runtimes.hooks import normalize_payload
+from chef.runtimes.hooks import SharedAllowOnceError, normalize_shared_payload
 
 
 SHARED_ALLOW_ONCE_VERSION = 1
-
-
-class SharedAllowOnceError(ValueError):
-    """An approval cannot safely be shared; callers must deny the invocation."""
 
 
 def configured_participants(adapter):
@@ -69,41 +65,6 @@ def shared_once_context(adapter):
         return {"adapter": copied, "authorityFiles": authorities}
     except (OSError, ValueError, TypeError) as error:
         raise SharedAllowOnceError(f"shared allow-once authority context failed: {error}") from error
-
-
-def normalize_shared_payload(payload):
-    """Normalize native shell aliases and their effective invocation directory."""
-    payload = dict(payload)
-    tool = payload.get("tool_name")
-    if tool in ("exec_command", "functions.exec_command", "functions.exec", "exec"):
-        payload["tool_name"] = "Bash"
-    original_input = payload.get("tool_input")
-    if not isinstance(original_input, dict):
-        return normalize_payload(payload)
-    tool_input = dict(original_input)
-    if "command" in tool_input and "cmd" in tool_input and tool_input["command"] != tool_input["cmd"]:
-        raise SharedAllowOnceError("shared allow-once has conflicting command aliases")
-    if "command" not in tool_input and "cmd" in tool_input:
-        tool_input["command"] = tool_input["cmd"]
-    payload["tool_input"] = tool_input
-    payload = normalize_payload(payload)
-    if payload.get("tool_name") in ("Bash", "PowerShell"):
-        cwd = tool_input.get("workdir") or tool_input.get("cwd")
-        if cwd:
-            if not isinstance(cwd, str):
-                raise SharedAllowOnceError("shared allow-once has an invalid effective working directory")
-            if not os.path.isabs(cwd):
-                base = payload.get("cwd")
-                if not isinstance(base, str) or not os.path.isabs(base):
-                    raise SharedAllowOnceError("shared allow-once has no absolute working-directory base")
-                cwd = os.path.join(base, cwd)
-            payload.setdefault("han_origin_cwd", payload.get("cwd") or os.getcwd())
-            payload["cwd"] = _path(cwd)
-            tool_input = dict(payload["tool_input"])
-            tool_input.pop("cwd", None)
-            tool_input["workdir"] = payload["cwd"]
-            payload["tool_input"] = tool_input
-    return payload
 
 
 def _path(value):

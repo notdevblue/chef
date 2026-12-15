@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from chef.guards import mission
+from chef.guards import adapters, mission
 from chef.locations import PLUGIN_ROOT
 from chef.roles import tool_policy
 from chef.workers import backends, context, identity
@@ -16,9 +16,9 @@ from chef.workers import backends, context, identity
 @pytest.mark.parametrize("runtime", backends.RUNTIMES)
 def test_worker_denial_uses_only_the_supported_permission_shape(runtime, monkeypatch, capsys):
     monkeypatch.setenv(context.ENV, "fixture")
-    monkeypatch.setattr(mission.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"{}")))
-    monkeypatch.setattr(mission, "normalize_payload", lambda payload, runtime: payload)
-    monkeypatch.setattr(mission, "log_payload", lambda payload: None)
+    monkeypatch.setattr(adapters.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(b"{}")))
+    monkeypatch.setattr(adapters, "normalize_payload", lambda payload, runtime: payload)
+    monkeypatch.setattr(adapters, "log_payload", lambda payload: None)
     monkeypatch.setattr(mission, "decide", lambda payload: mission.Outcome(deny="Scoped edit denied"))
     assert mission.main(runtime) == 0
     assert json.loads(capsys.readouterr().out) == {"hookSpecificOutput": {

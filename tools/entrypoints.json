@@ -10,7 +10,7 @@
     "module": "chef.workers.cli"
   },
   "codex/mission_guard.py": {
-    "module": "chef.guards.mission",
+    "module": "chef.guards.adapters",
     "runtime": "codex"
   },
   "codex/question_integrity.py": {
@@ -82,7 +82,7 @@
     "module": "chef.cli.mission_entry"
   },
   "hooks/mission_guard.py": {
-    "module": "chef.guards.mission"
+    "module": "chef.guards.adapters"
   },
   "hooks/question_integrity.py": {
     "module": "chef.guards.integrity",

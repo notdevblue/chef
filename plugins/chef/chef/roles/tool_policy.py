@@ -12,6 +12,7 @@ spawn has no proposal applier.
 Codex agent TOML has no tool allowlist. The sandbox flag is chosen here.
 """
 
+from chef.guards.contracts import ALIASES, NAMES, PATCH_NAMES, SHELL_NAMES, STRUCTURED_EDITS, WRITE_FAMILY
 from chef.workers.role_settings import ROLES
 
 CAPABILITIES = {
@@ -23,18 +24,6 @@ CAPABILITIES = {
     "dev-medium": frozenset({"read", "execute", "write"}),
 }
 QUERY_ROLES = frozenset({"researcher", "code-reviewer", "reviewer-small"})
-NAMES = {
-    "claude": {
-        "read": ("Read", "Grep", "Glob"),
-        "execute": ("Bash", "PowerShell"),
-        "write": ("Write", "Edit"),
-    },
-    "grok": {
-        "read": ("read_file", "grep", "list_dir"),
-        "execute": ("run_terminal_cmd",),
-        "write": ("search_replace", "write"),
-    },
-}
 # Host tools that are not a capability. Agent is the Claude dev-medium native
 # delegate; managed workers still refuse delegation. Web stays on researcher.
 EXTRAS = {
@@ -42,28 +31,6 @@ EXTRAS = {
     ("claude", "dev-medium"): ("Agent",),
     ("grok", "researcher"): ("web_search", "web_fetch"),
 }
-# Claude names the worker hook already accepts for a write role. They are not a
-# second allowlist and are not passed to a CLI.
-STRUCTURED_EDITS = ("MultiEdit", "NotebookEdit")
-PATCH_NAMES = ("apply_patch", "ApplyPatch")
-WRITE_FAMILY = (*STRUCTURED_EDITS, *PATCH_NAMES)
-ALIASES = {
-    "read_file": "Read",
-    "list_dir": "Glob",
-    "glob": "Glob",
-    "grep": "Grep",
-    "web_search": "WebSearch",
-    "web_fetch": "WebFetch",
-    "run_terminal_command": "Bash",
-    "run_terminal_cmd": "Bash",
-    "Shell": "Bash",
-    "search_replace": "Edit",
-    "hashline_edit": "Edit",
-    "StrReplace": "Edit",
-    "write": "Write",
-    "EditNotebook": "NotebookEdit",
-}
-SHELL_NAMES = NAMES["claude"]["execute"]
 _CLI_DROP = {"PowerShell", "Agent"}
 _GROK_BLOCKED = (
     *NAMES["grok"]["execute"], *NAMES["grok"]["write"],

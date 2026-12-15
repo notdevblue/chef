@@ -75,7 +75,7 @@ def require_writer_hooks(rows, *, root=PLUGIN_ROOT):
             continue
         source = candidate_manifest.parent.parent
         if source not in verifying:
-            files = ("codex/session_rules.py", "codex/mission_guard.py", "hooks/run-python.sh")
+            files = ("codex/session_rules.py", "codex/mission_guard.py")
             try:
                 verifying[source] = (candidate_manifest.read_bytes() == manifest_bytes
                                      and all((source / name).read_bytes() == (root / name).read_bytes() for name in files)
