@@ -28,6 +28,16 @@ def public(result):
     return {key: value for key, value in result.items() if not key.startswith("_")}
 
 
+def refusal(result):
+    status = result.get("status")
+    if status in ("healthy", "repaired", "reload-required"):
+        return ""
+    failed = next((row.get("text") for row in result.get("checks") or ()
+                   if isinstance(row, dict) and row.get("level") == "FAIL" and row.get("text")), "")
+    detail = failed or (result.get("reason") if isinstance(result.get("reason"), str) else "")
+    return f"{status}: {detail}" if detail else str(status)
+
+
 def watch(paths):
     result = {}
     for value in paths:
@@ -183,6 +193,25 @@ def busy(project, workers_root=None):
                for root, required in admission.known_stores(project, workers_root).items())
 
 
+def live_lease(project, request, owners):
+    runtime = request.get("ownerRuntime")
+    if runtime not in bindings.RUNTIMES or not request.get("mission") or not request.get("ownerSession"):
+        return True
+    if runtime not in owners:
+        try:
+            from chef.guards import mission
+            located = configuration.locate(project, runtime)
+            adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+            owners[runtime] = mission.read_active(mission.state_dir_of(project, adapter))
+        except (OSError, ValueError, RuntimeError):
+            return True
+    active = owners[runtime]
+    if active.corrupt:
+        return True
+    return (active.id == request["mission"] and active.session == request["ownerSession"]
+            and active.runtime in ("", runtime))
+
+
 def _store_busy(project, workers_root, *, required):
     path = Path(workers_root) / "registry.json"
     raw = managed.snapshot(path)
@@ -192,34 +221,14 @@ def _store_busy(project, workers_root, *, required):
     jobs = value.get("jobs") if isinstance(value, dict) else None
     if not isinstance(jobs, dict):
         raise ValueError("invalid worker registry during health maintenance")
-    from chef.guards import mission
-
     owners = {}
     for job in jobs.values():
         if (not isinstance(job, dict) or not isinstance(job.get("request"), dict)
                 or job.get("status") not in ("reserved", "running", "needs-inspection", "completed", "failed", "cancelled")):
             raise ValueError("invalid worker registry job during health maintenance")
         request = job.get("request", {})
-        if job.get("status") not in ("reserved", "running", "needs-inspection") or not same_path(request.get("project", ""), project):
-            continue
-        runtime = request.get("ownerRuntime")
-        if runtime not in bindings.RUNTIMES or not request.get("mission") or not request.get("ownerSession"):
-            return True  # An incomplete old record cannot prove that its authority ended.
-        if runtime not in owners:
-            try:
-                located = configuration.locate(project, runtime)
-                adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
-                owners[runtime] = mission.read_active(mission.state_dir_of(project, adapter))
-            except (OSError, ValueError, RuntimeError):
-                return True
-        active = owners[runtime]
-        if active.corrupt:
-            return True
-        # Worker hooks fence every tool call against this same ACTIVE identity.
-        # Historical reservations remain collectible records, not live leases.
-        fenced = (active.id != request["mission"] or active.session != request["ownerSession"]
-                  or active.runtime not in ("", runtime))
-        if not fenced:
+        if (job.get("status") in ("reserved", "running", "needs-inspection")
+                and same_path(request.get("project", ""), project) and live_lease(project, request, owners)):
             return True
     return False
 
@@ -293,8 +302,11 @@ def compile_roles(adapter, project, prepared, owner_runtime, roles=None, stage="
 
 def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admission_context=None,
         workers_root=None, providers=True, prepared=None, materialize=True, roles=None,
-        stage="initial", request=None):
-    """Repair only declared generated state; no mission markers or approvals are changed."""
+        stage=None, request=None):
+    """Repair declared generated state. Callers share this entry; stage follows the request unless pinned."""
+    if stage not in role_settings.STAGES:
+        chosen = request.get("stage") if isinstance(request, dict) else None
+        stage = chosen if chosen in role_settings.STAGES else "initial"
     located = None
     if adapter is None:
         located = configuration.locate(project, runtime)

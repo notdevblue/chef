@@ -165,8 +165,11 @@ def test_native_spawn_refuses_a_disabled_host_only(tmp_path, monkeypatch):
         return subagents.decide({"cwd": str(tmp_path), "han_runtime": runtime, "tool_name": tool,
                                  "tool_input": {key: name}})
 
-    assert spawn("claude", "chef:dev-small").deny == "runtime_disabled"
-    assert spawn("claude", "chef:dev-small-long").deny == "runtime_disabled"
+    refused = spawn("claude", "chef:dev-small")
+    assert refused.code == "runtime_disabled" and refused.deny
+    specific = subagents.render_output(refused)["hookSpecificOutput"]
+    assert specific["errorCode"] == "runtime_disabled" and specific["permissionDecision"] == "deny"
+    assert spawn("claude", "chef:dev-small-long").code == "runtime_disabled"
     assert spawn("claude", "chef:researcher").deny == ""
     assert spawn("grok", "chef:dev-small").deny == ""
     assert spawn("codex", "general-purpose").deny == ""
