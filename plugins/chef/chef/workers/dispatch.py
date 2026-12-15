@@ -19,7 +19,7 @@ from chef.infrastructure.paths import same_path
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
 from chef.workers import controller, unit_requests
-from chef.workers.store import Store, reservation_released
+from chef.workers.store import Store, open_store, reservation_released
 
 TTL_SECONDS = 120
 
@@ -39,17 +39,16 @@ class _Parser(argparse.ArgumentParser):
 
 
 def parser():
-    value = _Parser(prog="python chef_cli.py dispatch", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter, usage="%(prog)s UNIT --role ROLE [--wait] [--prompt TEXT] [--retry] [--cancel] [--reconcile] [--file PATH]", description="Send the stored unit, or collect it.", epilog="Config chooses the worker runtime. There is no --runtime on this command. One command from the project root: no pipes, substitution, or cd. Stdout is one JSON object: status, unit, role, runtime, resultFile. If another command is required, next is that exact command.")
+    value = _Parser(prog="python chef_cli.py dispatch", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter, usage="%(prog)s UNIT --role ROLE [--prompt TEXT] [--retry] [--cancel] [--reconcile] [--file PATH]", description="Run the stored unit until the worker exits.", epilog="Config chooses the worker runtime. There is no --runtime on this command. One command from the project root: no pipes, substitution, or cd. Stdout is one JSON object: status, unit, role, runtime, resultFile. If another command is required, next is that exact command.")
     value.add_argument("unit")
     value.add_argument("--role", required=True, help="researcher, dev-small, dev-medium, verifier, code-reviewer, reviewer-small (research, implement, implementSmall, verify, review, audit, reviewSmall accepted)")
-    value.add_argument("--prompt", default="", help="extra text stored on send; omit this on collect")
+    value.add_argument("--prompt", default="", help="extra text stored with this dispatch")
     value.add_argument("--file", action="append", help="approved write path from the unit brief, not a prompt file")
     value.add_argument("--input-path", action="append", help=argparse.SUPPRESS)
     value.add_argument("--mode", choices=controller.MODES, help=argparse.SUPPRESS)
     value.add_argument("--profile", help=argparse.SUPPRESS)
     value.add_argument("--stage", choices=("initial", "followup", "escalated"), help=argparse.SUPPRESS)
     value.add_argument("--close-low", action="store_true", help=argparse.SUPPRESS)
-    value.add_argument("--wait", action="store_true", help="wait until the job finishes (up to 3600s) and write details/dispatch/<unit>-<role>.txt")
     action = value.add_mutually_exclusive_group()
     action.add_argument("--cancel", action="store_true")
     action.add_argument("--reconcile", action="store_true", help="record stopped partial edits, then the job can be retried")
@@ -101,7 +100,7 @@ def receipt_path(cwd, args):
 
 
 def options(args):
-    return {key: value for key, value in vars(args).items() if key not in ("wait", "cancel", "reconcile", "retry")}
+    return {key: value for key, value in vars(args).items() if key not in ("cancel", "reconcile", "retry")}
 
 
 def current(payload, args):
@@ -206,10 +205,9 @@ def prepare(payload, argv):
         saved = controller.read_json(path) if path.exists() else {}
         mission_id = snapshot["active"]["id"]
         same_mission = saved.get("snapshot", {}).get("active", {}).get("id") == mission_id
-        store = Store()
+        store = open_store(request)
         prior = _admitted(saved, mission_id, args.unit, args.role, store)
         collecting = args.cancel or args.reconcile
-        attached = collecting or bool(args.wait)
         if collecting and prior is None:
             fail("no dispatch exists for this unit and role in the current mission", ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
         # A host can invoke the same pre-tool hook more than once for one call.
@@ -224,9 +222,9 @@ def prepare(payload, argv):
             request = saved["pending"]
             pending = request
         elif anchor is not None:
-            if options(args) != saved["options"] and not (attached or args.retry):
+            if options(args) != saved["options"] and not (collecting or args.retry):
                 fail("dispatch instructions changed", ["dispatch", args.unit, "--role", args.role, "--retry"], payload.get("han_runtime", ""))
-            if (not (attached or args.retry) and anchor.get("unitContract") != request.get("unitContract")):
+            if (not (collecting or args.retry) and anchor.get("unitContract") != request.get("unitContract")):
                 fail("unit brief changed", ["dispatch", args.unit, "--role", args.role, "--retry"], payload.get("han_runtime", ""))
             job = existing(anchor, store)
             new_retry = args.retry and (not call or saved.get("retryCall") != call)
@@ -244,7 +242,7 @@ def prepare(payload, argv):
         atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "consumed": False,
                                 "implementation": execution_digest(), "snapshot": snapshot,
                                 "payload": {key: payload[key] for key in ("cwd", "session_id", "han_runtime")},
-                                "argv": argv, "options": saved["options"] if attached and prior is not None else options(args),
+                                "argv": argv, "options": saved["options"] if collecting and prior is not None else options(args),
                                 "request": prior if pending is not None else request, "pending": pending,
                                 "retryCall": call if pending is not None else None}, durable=True)
 
@@ -272,7 +270,7 @@ def execute(argv):
                                   "ownerSession": payload["session_id"]})
         atomic_write_json(path, {**saved, "consumed": True}, durable=True)
     request = command
-    store = Store()
+    store = open_store(request)
     job = existing(request, store)
     if job is not None:
         if reservation_released(job):
@@ -287,7 +285,7 @@ def execute(argv):
             fail("this dispatch has not started", ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
         if args.cancel:
             job = controller.cancel(job["key"], job["token"], store=store)
-        elif args.reconcile:
+        else:
             owner = job["request"]
             _, bound = controller.ownership(owner)
             evidence = Path(bound["state"]) / owner["mission"] / "details" / ("dispatch-inspection-" + str(uuid.uuid4()) + ".json")
@@ -297,12 +295,9 @@ def execute(argv):
     elif job is None:
         request = {**request, "ownerRuntime": payload["han_runtime"], "ownerSession": payload["session_id"]}
         job = controller.dispatch(request, store=store)
-        job = controller.status(job["key"], store=store)
+    else:
+        job = controller.settle(store, job)
     _remember(path, command)
-    if args.wait and job["status"] in ("reserved", "running"):
-        job = controller.wait(job["key"], seconds=3600, store=store)
-    if job.get("reviewRecord", {}).get("status") == "interrupted":
-        job = controller.finalize_review(store, job)
     return job
 
 

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -12,27 +13,11 @@ from chef.mission.contracts import StateError
 from chef.verification.contracts import VerificationError
 
 from chef.workers import controller
-from chef.workers.store import Store
+from chef.workers.store import Store, open_store
 from chef.infrastructure.storage import atomic_write_json, atomic_write_text
 from chef.mission import owner_commands
 
 REQUEST_PREFLIGHT_API_VERSION = 1
-
-
-def _public_status(value):
-    """Return observational data without a credential or token-bearing path."""
-    token = value.get("token")
-
-    def clean(item):
-        if isinstance(item, str) and isinstance(token, str) and token:
-            return item.replace(token, "[redacted]")
-        if isinstance(item, dict):
-            return {clean(key): clean(detail) for key, detail in item.items()}
-        if isinstance(item, list):
-            return [clean(detail) for detail in item]
-        return item
-
-    return clean({key: item for key, item in value.items() if key != "token"})
 
 
 def error_payload(error):
@@ -50,8 +35,8 @@ def error_payload(error):
     return payload
 
 
-def summary(value, store, *, expose_token=False, public_read=False, coordinator=False):
-    """Keep polling output small while preserving complete local evidence."""
+def summary(value, store, *, coordinator=False):
+    """Keep the coordinator summary to status, unit, role, runtime and resultFile."""
     if coordinator:
         from chef.workers.dispatch import command
         request, result = value["request"], value.get("result") if isinstance(value.get("result"), dict) else {}
@@ -66,14 +51,14 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
                 body["resultFile"] = relative
             except (OSError, ValueError, RuntimeError):
                 pass
-        step = {"reserved": "--wait", "running": "--wait", "needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
+        step = {"needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
         if step:
             body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step], request.get("ownerRuntime", ""))
         return body
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
               "cancelNative", "instruction", "reviewRecord")
     output = {name: value[name] for name in fields if name in value}
-    if expose_token and "token" in value:
+    if "token" in value:
         output["token"] = value["token"]
     output["mode"] = value["request"].get("mode", "auto")
     output["explicitRolePreferences"] = value["request"].get("explicitRolePreferences", {})
@@ -85,8 +70,7 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
         output["roleRuntimes"] = frozen
     if "allowedProfiles" in value["request"]:
         output["allowedProfiles"] = value["request"]["allowedProfiles"]
-    if not public_read:
-        output["details"] = str(controller.attempt_directory(store, value))
+    output["details"] = str(controller.attempt_directory(store, value))
     if value.get("native") and value.get("status") in ("reserved", "running"):
         output["brief"] = value.get("brief", value["request"]["prompt"])
     result = value.get("result")
@@ -95,25 +79,6 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
         if not result_path.exists():
             atomic_write_json(result_path, result, create_parents=True)
         output["details"] = str(result_path)
-        compact = {name: result[name] for name in ("ok", "errorCode", "retryAfter", "session_id", "exit_code") if name in result}
-        if isinstance(result.get("unavailable"), list) and result["unavailable"]:
-            compact["unavailable"] = result["unavailable"]
-        truncated = False
-        for name in ("result", "error"):
-            text = result.get(name)
-            if isinstance(text, str):
-                compact[name] = text[:2000]
-                truncated = truncated or len(text) > 2000
-        for name in ("evidence", "files"):
-            evidence = result.get(name)
-            if isinstance(evidence, dict):
-                compact[name] = dict(list(evidence.items())[:20])
-                truncated = truncated or len(evidence) > 20
-        compact["truncated"] = truncated
-        if value["request"].get("reviewBinding") and result.get("ok") is True:
-            compact["review"] = {"findingsCount": len(result["review"]["findings"]),
-                                 "resolvedCount": len(result["review"]["resolvedIds"])}
-        output["result"] = compact
     return output
 
 
@@ -167,22 +132,13 @@ def argument_parser(*, strict=False):
     run.set_defaults(host_role=None, host_tool=None, stored_brief=False)
     run.add_argument("--record-review", action="store_true", help="record the completed bound review automatically")
     run.add_argument("--close-low", action="store_true", help="have reviewer-small check and close the current Low IDs")
-    run.add_argument("--wait-seconds", type=int, default=0, help="wait for the result, 0 returns the dispatched key")
-    for name in ("status", "wait", "cancel", "native-result", "recover-owner", "reconcile", "supervise"):
+    for name in ("native-result", "supervise"):
         command = sub.add_parser(name)
         command.add_argument("--key", required=True)
+        command.add_argument("--token", required=True)
         command.add_argument("--details", action="store_true", help="include the complete stored request and result")
-        if name not in ("status", "wait"):
-            command.add_argument("--token", required=True)
         if name == "native-result":
             command.add_argument("--result", required=True, help="result JSON file, or - for standard input")
-        if name == "wait":
-            command.add_argument("--seconds", type=int, default=30)
-        if name == "recover-owner":
-            command.add_argument("--runtime", choices=controller.RUNTIMES, required=True)
-            command.add_argument("--session", required=True)
-        if name == "reconcile":
-            command.add_argument("--evidence", action="append", required=True)
     return parser
 
 
@@ -192,8 +148,6 @@ def run_request(args):
 
     if args.command != "run":
         raise ValueError("expected the worker run operation")
-    if not 0 <= args.wait_seconds <= 3600:
-        raise ValueError("--wait-seconds must be 0..3600")
     request = build(args, managed=True)
     request["managedExecution"] = True
     if args.record_review or args.close_low:
@@ -249,17 +203,6 @@ def main(argv=None):
         exit_code = 0
         if args.command == "run":
             request = run_request(args)
-            _owner_operation(argv, request)
-            store = Store(args.home)
-            value = controller.dispatch(request, store=store)
-            value = (controller.wait(value["key"], seconds=args.wait_seconds, store=store)
-                     if args.wait_seconds else controller.status(value["key"], store=store))
-            if value.get("reviewRecord", {}).get("status") == "interrupted":
-                value = controller.finalize_review(store, value)
-            if value["status"] in ("failed", "cancelled", "needs-inspection") or value.get(
-                "reviewRecord", {}
-            ).get("status") in ("blocked", "interrupted"):
-                exit_code = 1
         elif args.command == "dispatch":
             if bool(args.unit) == bool(args.request):
                 raise ValueError("supply a unit or --request, exactly one")
@@ -275,19 +218,17 @@ def main(argv=None):
                 if args.stored_brief:
                     request["useStoredBrief"] = True
                 request = _dispatch_options(args, request)
+        if args.command in ("run", "dispatch"):
             _owner_operation(argv, request)
-            store = Store(args.home)
+            store = Store(args.home) if args.home else open_store(request)
             value = controller.dispatch(request, store=store)
+            if args.command == "run" and (value["status"] in ("failed", "cancelled", "needs-inspection") or value.get(
+                    "reviewRecord", {}).get("status") in ("blocked", "interrupted")):
+                exit_code = 1
         else:
-            store = Store(args.home)
+            store = _store_for_key(args.key, args.home)
             value = _existing_operation(args, store)
-        read_only = args.command in ("status", "wait")
-        if read_only:
-            value = _public_status(value)
-        if getattr(args, "details", False):
-            report = value
-        else:
-            report = summary(value, store, expose_token=not read_only, public_read=read_only)
+        report = value if getattr(args, "details", False) else summary(value, store)
         print(json.dumps(report, ensure_ascii=False))
         return exit_code
     except (OSError, ValueError, RuntimeError, GuardOff, UsageError, StateError, VerificationError) as error:
@@ -300,17 +241,27 @@ def _owner_operation(argv, request):
                            runtime=request.get("ownerRuntime"), session=request.get("ownerSession"))
 
 
+def _store_for_key(key, home):
+    if home:
+        return Store(home)
+    from chef.infrastructure import configuration
+    from chef.workers import admission
+    from chef.workers.store import machine_directory
+    try:
+        roots = admission.known_stores(configuration.locate(os.getcwd()).project)
+    except (OSError, ValueError, UsageError):
+        roots = [machine_directory()]
+    for root in roots:
+        try:
+            found = Store(root, create=False)
+            if found.path.is_file() and found.inspect_records(key=key):
+                return found
+        except (OSError, ValueError):
+            continue
+    return Store()
+
+
 def _existing_operation(args, store):
-    if args.command == "status":
-        return controller.status(args.key, store=store)
-    if args.command == "cancel":
-        return controller.cancel(args.key, args.token, store=store)
-    if args.command == "wait":
-        return controller.wait(args.key, seconds=args.seconds, store=store)
-    if args.command == "recover-owner":
-        return controller.recover_owner(args.key, args.token, args.runtime, args.session, store=store)
-    if args.command == "reconcile":
-        return controller.reconcile(args.key, args.token, args.evidence, store=store)
     if args.command == "native-result":
         result = stdin_object() if args.result == "-" else controller.read_json(args.result)
         return controller.native_result(args.key, args.token, result, store=store)

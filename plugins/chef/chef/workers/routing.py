@@ -1,10 +1,4 @@
-"""Deterministic role routing without a service concurrency limit.
-
-Candidates describe observed backend availability, supported roles and tools.
-Quality rows are coordinator-validated aggregates for one exact role/condition,
-with samples, successes and rework counts. A worker's own success text is not a
-quality observation. Active job counts are tie breakers, never admission caps.
-"""
+"""Role routing by priority, validated quality, service-health backoff, and rotation."""
 
 from chef.roles.tool_policy import covers
 
@@ -13,12 +7,10 @@ ROLES = ("researcher", "dev-small", "dev-medium", "verifier", "code-reviewer", "
 ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall": "dev-small",
            "verify": "verifier", "review": "code-reviewer", "audit": "code-reviewer",
            "reviewSmall": "reviewer-small"}
-ACTIVE = {"reserved", "running"}
 MIN_QUALITY_SAMPLES = 5
 
 
 def known_preference(value):
-    """A default/inherited setting cannot identify an observed model stratum."""
     return isinstance(value, str) and bool(value.strip()) and value.strip().casefold() not in (
         "inherit", "unknown", "default", "definition")
 
@@ -37,18 +29,13 @@ def candidate_key(value):
     return value.get("runtime"), value.get("profile")
 
 
-def select(candidates, *, role, required_tools=(), jobs=(), quality=(), previous=None,
+def select(candidates, *, role, required_tools=(), quality=(), previous=None,
            independent=False, cursor=0, condition=""):
-    """Select a priority tier, then a runtime, then one account of that runtime.
-
-    Account counts do not weight service choice. A valid continuation stays on
-    its original account before priority is considered. Legacy candidates keep
-    their original routing and return shape.
-    """
+    """Priority tier, then runtime, then one account. Continuations stay on their account."""
     if not isinstance(candidates, (list, tuple)):
         raise ValueError("worker candidates must be an array")
     if not any(isinstance(row, dict) and row.get("profile") is not None for row in candidates):
-        return _select_runtime(candidates, role=role, required_tools=required_tools, jobs=jobs,
+        return _select_runtime(candidates, role=role, required_tools=required_tools,
                                quality=quality, previous=previous, independent=independent,
                                cursor=cursor, condition=condition)
     role = role_name(role)
@@ -94,32 +81,20 @@ def select(candidates, *, role, required_tools=(), jobs=(), quality=(), previous
         pool = [row for row in tier if row["runtime"] == runtime]
         if not pool:
             continue
-        loads = {row["profile"]: sum(job.get("status") in ACTIVE
-                 and ((job.get("route") or {}).get("accountKey") == row.get("accountKey")
-                      if row.get("accountKey") else candidate_key(job.get("route") or {}) == candidate_key(row))
-                 for job in jobs) for row in pool}
-        minimum = min(loads.values())
-        tied = sorted((row for row in pool if loads[row["profile"]] == minimum), key=lambda row: row["profile"])
+        tied = sorted(pool, key=lambda row: row["profile"])
         representatives.append(tied[(cursor // runtime_count) % len(tied)])
     runtime_order = [row["runtime"] for row in representatives]
     service_cursor = RUNTIMES.index(runtime_order[cursor % len(runtime_order)])
-    routed = _select_runtime(representatives, role=role, required_tools=required_tools, jobs=jobs,
+    routed = _select_runtime(representatives, role=role, required_tools=required_tools,
                              quality=quality, independent=True, cursor=service_cursor, condition=condition)
     chosen = next(row for row in representatives if row["runtime"] == routed["runtime"])
     return {**routed, "profile": chosen["profile"], "priority": priority,
             "reason": f"profile priority {priority}; " + routed["reason"]}
 
 
-def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(), previous=None,
+def _select_runtime(candidates, *, role, required_tools=(), quality=(), previous=None,
            independent=False, cursor=0, condition=""):
-    """Select an eligible candidate and explain the observed choice.
-
-    A correction's previous runtime is preferred only while still eligible.
-    Independent work always requests a fresh context. Quality decides only if
-    every eligible candidate has at least five matching validated samples and
-    the observed success rates differ by >=20 percentage points or rework by
-    >=0.5 attempts per sample. Otherwise load and round-robin decide.
-    """
+    """Quality decides only at five samples and a 0.2 success or 0.5 rework gap; otherwise rotate."""
     role = role_name(role)
     if not isinstance(candidates, (list, tuple)):
         raise ValueError("worker candidates must be an array")
@@ -173,16 +148,9 @@ def _select_runtime(candidates, *, role, required_tools=(), jobs=(), quality=(),
                 success >= value[0] and value[1] - rework >= 0.5) for value in others):
             return {"runtime": best, "reason": "matched validated outcomes show lower rework or higher success", "fresh": True}
 
-    loads = dict.fromkeys(eligible, 0)
-    for job in jobs:
-        runtime = (job.get("route") or {}).get("runtime")
-        if job.get("status") in ACTIVE and runtime in loads:
-            loads[runtime] += 1
-    minimum = min(loads.values())
-    tied = {runtime for runtime, load in loads.items() if load == minimum}
     order = RUNTIMES[cursor % len(RUNTIMES):] + RUNTIMES[:cursor % len(RUNTIMES)]
-    chosen = next(runtime for runtime in order if runtime in tied)
-    return {"runtime": chosen, "reason": "least observed active work; rotating equal candidates", "fresh": True}
+    chosen = next(runtime for runtime in order if runtime in eligible)
+    return {"runtime": chosen, "reason": "rotating equal candidates", "fresh": True}
 
 
 def _role_priority(row):
@@ -196,12 +164,6 @@ def _narrow_role_tier(rows):
 
 
 def unavailable_failure(candidates):
-    """Rate-limit only when every usable candidate is in local backoff.
-
-    An enabled runtime that cannot run for another reason, such as a missing
-    CLI, stays out of that decision and is reported separately. Auth and CLI
-    failures remain the result when nothing usable is backed off.
-    """
     rows = [row for row in candidates if isinstance(row, dict)]
     if not rows or any(row.get("available") is True for row in rows):
         return None
@@ -225,3 +187,44 @@ def _unavailable_row(row):
     reason = row.get("error") or row.get("unavailableReason") or "unavailable"
     item["reason"] = str(reason)[:300]
     return item
+
+
+def overlaps(project, first, second):
+    from pathlib import Path
+    from chef.infrastructure import paths
+
+    def identity(name):
+        path = Path(project, name)
+        try:
+            value = path.stat()
+            return ("file", value.st_dev, value.st_ino)
+        except (FileNotFoundError, NotADirectoryError):
+            return ("path", paths.canonical_path(path))
+    if {identity(name) for name in first} & {identity(name) for name in second}:
+        return True
+    first_paths = [paths.canonical_path(Path(project, name)) for name in first]
+    second_paths = [paths.canonical_path(Path(project, name)) for name in second]
+    return any(left == right or paths.inside_root(left, right) or paths.inside_root(right, left)
+               for left in first_paths for right in second_paths)
+
+
+def check_conflicts(store, request):
+    from chef.health.service import live_lease
+    from chef.infrastructure import paths
+    from chef.workers.controller import ACTIVE_STATUSES, READ_ONLY
+    from chef.workers.store import request_identity
+
+    key, _ = request_identity(request)
+    writes = request["files"] if request["role"].removeprefix("chef:") not in READ_ONLY else []
+    reads = request["inputPaths"]
+    owners = {}
+    for record in store.list(metadata=True):
+        other = record.get("request", {})
+        if (record.get("status") not in ACTIVE_STATUSES or record["key"] == key
+                or not paths.same_path(other.get("project"), request["project"])
+                or not live_lease(request["project"], other, owners)):
+            continue
+        other_writes = other.get("files", []) if other.get("role", "").removeprefix("chef:") not in READ_ONLY else []
+        if overlaps(request["project"], writes, other_writes + other.get("inputPaths", [])) or overlaps(
+                request["project"], reads, other_writes):
+            raise ValueError("worker file scope conflicts with an existing job; inspect or finish it first")

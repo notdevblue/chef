@@ -7,7 +7,7 @@ description: "Coordinate phased missions with research, implementation, verifica
 
 Read the [shared procedure](../../../shared/skills/mission.md). This file is only the Codex difference.
 
-`<plugin-root>` is three directories above this skill. Run `chef` as `python "<plugin-root>/chef_cli.py"`. Pass `--runtime codex` except for `unit` and `decision`. Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md).
+`<plugin-root>` is three directories above this skill. Run `chef` as `python "<plugin-root>/chef_cli.py"`. Pass `--runtime codex` except for `unit` and `decision`. Dispatch: [one blocking command](../../../skills/mission/references/cross-runtime-workers.md).
 
 Read [Codex roles](references/codex-roles.md). `config show --runtime codex` prints model, effort, and sources. Report a missing role instead of pasting its prompt. `rolePolicy.noDelegation: true` tells dev-medium to return a split. Hooks stay enabled in `/hooks`. Write project files only after the transition succeeds and ACTIVE matches.
 

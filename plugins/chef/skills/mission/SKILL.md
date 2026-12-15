@@ -7,7 +7,7 @@ description: "Coordinate phased missions with research, implementation, verifica
 
 Read the [shared procedure](../../shared/skills/mission.md). This file is only the Claude difference.
 
-`<plugin-root>` is two directories above this skill. Run `chef` as `python "<plugin-root>/chef_cli.py"`. Pass `--runtime claude` except for `unit` and `decision`, which use the ACTIVE runtime. Dispatch: [two commands](references/cross-runtime-workers.md).
+`<plugin-root>` is two directories above this skill. Run `chef` as `python "<plugin-root>/chef_cli.py"`. Pass `--runtime claude` except for `unit` and `decision`, which use the ACTIVE runtime. Dispatch: [one blocking command](references/cross-runtime-workers.md).
 
 `<p4-wrapper>` is `<plugin-root>/skills/mission/scripts/p4c.py`. Distill is `<plugin-root>/skills/distill/SKILL.md`. Slots and adapter-init are `/chef:slots` and `/chef:adapter-init`.
 

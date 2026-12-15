@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 
 from chef.infrastructure.paths import inside_real_root, same_path
-from chef.workers.store import Store
+from chef.workers.store import Store, machine_directory
 
 
 def record_completed_unit(ctx, unit, verified_snapshot, *, store=None):
@@ -14,7 +14,7 @@ def record_completed_unit(ctx, unit, verified_snapshot, *, store=None):
     disk. Worker text, an exit code, and earlier superseded attempts cannot
     establish a quality sample. An exact repeated completion is idempotent.
     """
-    store = store or Store()
+    store = store or Store(Path(ctx.folder) / "workers", machine=Store(machine_directory()))
     history = store.list(metadata=True)
     jobs = [job for job in history
             if job["status"] == "completed"

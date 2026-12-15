@@ -166,7 +166,7 @@ def test_native_spawn_refuses_a_disabled_host_only(tmp_path, monkeypatch):
                                  "tool_input": {key: name}})
 
     small, longer = spawn("claude", "chef:dev-small"), spawn("claude", "chef:dev-small-long")
-    assert all(item.code == "runtime_disabled" and (lines := item.deny.splitlines())[1:] == [lines[0] + " --wait"] and "dispatch" in lines[0] and "dev-small" in lines[0] for item in (small, longer))
+    assert all(item.code == "runtime_disabled" and "\n" not in item.deny and "dispatch" in item.deny and "dev-small" in item.deny for item in (small, longer))
     specific = subagents.render_output(small)["hookSpecificOutput"]
     assert specific["errorCode"] == "runtime_disabled" and specific["permissionDecision"] == "deny"
     assert spawn("claude", "chef:researcher").deny == ""

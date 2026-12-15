@@ -846,7 +846,7 @@ def cmd_review(ctx, args):
         try:
             with execution.unit_execution_lock(ctx.folder, args.id):
                 path = record(ctx.project, ctx.folder, row, ctx.adapter.get("verify") or {},
-                              ctx.runtime, args.session, args.job, Store())
+                              ctx.runtime, args.session, args.job, Store(os.path.join(ctx.folder, "workers")))
         except (ValueError, infrastructure_errors.UsageError) as error:
             raise StateError(str(error)) from error
         review = verification.read_json(path)

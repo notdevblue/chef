@@ -2,7 +2,7 @@
 
 `chef` means `python "<plugin-root>/chef_cli.py"` from the bundle this session loaded. Use `chef <command> --help`. Project commands take `--runtime <host>`. Hermes uses its own lifecycle tools.
 
-`dispatch <unit>` sends the stored brief. `dispatch <unit> --wait` collects it. `plan save`, `preflight`, `verify`, `review-start`, and `review` use the registered plan unless you pass `--plan`.
+`dispatch <unit>` blocks until the worker exits. `plan save`, `preflight`, `verify`, `review-start`, and `review` use the registered plan unless you pass `--plan`.
 
 ## Documents
 

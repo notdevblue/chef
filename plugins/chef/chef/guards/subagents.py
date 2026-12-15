@@ -237,7 +237,7 @@ def decide(payload):
             except ValueError:
                 role = "<role>"
             line = command(["dispatch", "<unit>", "--role", role], runtime)
-            outcome.deny = f"{line}\n{line} --wait"
+            outcome.deny = line
         else:
             adapter = {}
             if located:

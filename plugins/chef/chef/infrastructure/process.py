@@ -1,7 +1,9 @@
 """infrastructure / process."""
 
 import os
+import select
 import shutil
+import sys
 
 from chef.infrastructure.errors import UsageError
 
@@ -118,3 +120,43 @@ def child_env(cwd, p4_executable=None):
 
 def decode(data):
     return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+
+def wait_pid(pid):
+    """Block until a live process exits. A process that is already gone returns."""
+    if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF or pid == os.getpid():
+        return
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            return
+        try:
+            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+        finally:
+            kernel.CloseHandle(handle)
+        return
+    try:
+        if sys.platform.startswith("linux") and hasattr(os, "pidfd_open"):
+            fd = os.pidfd_open(pid)
+            try:
+                watcher = select.poll()
+                watcher.register(fd, select.POLLIN)
+                watcher.poll()
+            finally:
+                os.close(fd)
+            return
+        queue = select.kqueue()
+        try:
+            queue.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)], 1)
+        finally:
+            queue.close()
+    except (AttributeError, OSError):
+        if not (sys.platform.startswith("linux") and hasattr(os, "pidfd_open")) and not hasattr(select, "kqueue"):
+            raise

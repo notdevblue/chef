@@ -34,6 +34,6 @@ If Claude and Grok share a machine, check [Grok registration](docs/install.md#gr
 | Grok | `chef-adapter-init` | `chef-run <task>` |
 | Hermes | `skill_view(name="chef:adapter-init")` | Load `chef:mission` and describe the task |
 
-First ask the researcher to read one file and verify its answer. Send with `python <plugin-root>/chef_cli.py dispatch <unit> --role <role>` and collect with the same command plus `--wait`. Config chooses the runtime. See [worker settings](docs/cross-runtime-workers.md).
+First ask the researcher to read one file and verify its answer. `python <plugin-root>/chef_cli.py dispatch <unit> --role <role>` blocks until the worker exits. Config chooses the runtime. See [worker settings](docs/cross-runtime-workers.md).
 
 [Install and update](docs/install.md) · [Develop and test](docs/development.md) · [Architecture](docs/architecture.md) · [Metrics and queue](docs/autonomous-lab.md)

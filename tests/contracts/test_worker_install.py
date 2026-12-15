@@ -17,7 +17,9 @@ def test_worker_contract_is_available_in_copied_install(tmp_path):
     result = subprocess.run([sys.executable, str(installed / "worker.py"), "--help"],
                             cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert result.returncode == 0, result.stderr
-    assert "native-result" in result.stdout and "reconcile" in result.stdout
+    assert "native-result" in result.stdout and "supervise" in result.stdout
+    for removed in ("status", "cancel", "reconcile", "recover-owner"):
+        assert removed not in result.stdout
     compact = subprocess.run([sys.executable, str(installed / "chef_cli.py"), "dispatch", "--help"],
                              cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert compact.returncode == 0 and "--role" in compact.stdout
