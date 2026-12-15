@@ -295,11 +295,11 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     prepared = role_settings.layers(project, request, runtime=owner["runtime"])
     from chef.health import service as health
 
-    health_result = health.run(project, owner["runtime"], adapter=adapter, repair=True,
-                               prepared=prepared, roles=(request["role"],), stage=stage, request=request,
-                               lock_context=lock_context, admission_context=admission_context, workers_root=workers_root)
-    if health_result["status"] not in ("healthy", "repaired", "reload-required"):
-        raise ValueError("project health requires attention: " + json.dumps(health.public(health_result), ensure_ascii=False))
+    health_result = health.run(project, owner["runtime"], adapter=adapter, repair=True, prepared=prepared,
+                               request=request, lock_context=lock_context, admission_context=admission_context,
+                               workers_root=workers_root)
+    if failed := health.refusal(health_result):
+        raise ValueError(failed)
     fresh_adapter = health_result.get("_adapter", adapter)
     if fresh_adapter != adapter:
         if _health_checked:
@@ -414,8 +414,6 @@ def overlaps(project, first, second):
             return ("path", paths.canonical_path(path))
     if {identity(name) for name in first} & {identity(name) for name in second}:
         return True
-    # A missing exact-file scope may later become a directory. Keep its
-    # descendants reserved too, until the original work has been inspected.
     first_paths = [paths.canonical_path(Path(project, name)) for name in first]
     second_paths = [paths.canonical_path(Path(project, name)) for name in second]
     return any(left == right or paths.inside_root(left, right) or paths.inside_root(right, left)
@@ -423,14 +421,16 @@ def overlaps(project, first, second):
 
 
 def check_conflicts(store, request):
+    from chef.health.service import live_lease
     key, _ = request_identity(request)
     writes = request["files"] if request["role"].removeprefix("chef:") not in READ_ONLY else []
     reads = request["inputPaths"]
+    owners = {}
     for record in store.list(metadata=True):
         other = record.get("request", {})
-        if record.get("status") not in ACTIVE_STATUSES or not paths.same_path(other.get("project"), request["project"]):
-            continue
-        if record["key"] == key:
+        if (record.get("status") not in ACTIVE_STATUSES or record["key"] == key
+                or not paths.same_path(other.get("project"), request["project"])
+                or not live_lease(request["project"], other, owners)):
             continue
         other_writes = other.get("files", []) if other.get("role", "").removeprefix("chef:") not in READ_ONLY else []
         if overlaps(request["project"], writes, other_writes + other.get("inputPaths", [])) or overlaps(request["project"], reads, other_writes):

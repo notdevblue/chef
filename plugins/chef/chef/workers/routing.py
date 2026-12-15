@@ -29,7 +29,8 @@ def role_name(value):
     value = value.removeprefix("chef:")
     value = ALIASES.get(value, value)
     if value not in ROLES:
-        raise ValueError("unsupported Chef worker role")
+        logical = ", ".join(dict.fromkeys((*ROLES, *ALIASES.values())))
+        raise ValueError("unsupported Chef worker role: " + logical)
     return value
 
 
