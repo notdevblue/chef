@@ -9,7 +9,7 @@ import tomllib
 from typing import NamedTuple
 
 from chef.guards.contracts import REGISTRY_ENV, REPO_ENV, USER_CONFIG_ENV
-from chef.infrastructure.native_inventory import codex_home
+from chef.locations import codex_home
 from chef.runtimes.hermes.home import active_home
 
 

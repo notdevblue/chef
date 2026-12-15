@@ -15,7 +15,8 @@ from chef.guards.contracts import (
     REGISTRY_FILE,
     SUPPORTED_SCHEMA,
 )
-from chef.guards.logging import append_log
+from chef.guards.logging import append_log, log_payload
+from chef.runtimes.hooks import HookContinue, classify, emit_guard_failure, heartbeat, normalize_payload
 from chef.guards.registry_path import (
     Registry,
     codex_config_registry_dir,
@@ -340,3 +341,29 @@ def state_dir_of(project, adapter):
     if not isinstance(relative, str) or not relative:
         raise GuardOff("adapter.json 에 paths.stateDir 없음")
     return os.path.normpath(os.path.join(project, relative))
+
+
+def heartbeat_simple(payload):
+    try:
+        located = find_adapter(payload)
+        adapter = load_adapter(located.adapter_path, runtime=payload.get("han_runtime", "claude"), project=located.project)
+        heartbeat(state_dir_of(located.project, adapter), payload)
+    except Exception:  # Activity reporting must never decide an ordinary shell call.
+        pass
+
+
+def main(runtime=""):
+    try:
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+        payload = normalize_payload(payload if isinstance(payload, dict) else {}, runtime)
+        log_payload(payload)
+        handled = classify(payload)
+    except GuardOff as error:
+        emit_guard_failure(error)
+        return 0
+    except Exception as error:  # 가드 오류로 도구를 막지 않음
+        emit_guard_failure(error, internal=True)
+        return 0
+    if handled is not None and handled[1]:
+        heartbeat_simple(handled[0])
+    return 0 if handled is not None else HookContinue("chef.guards.mission", payload, runtime)

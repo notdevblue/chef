@@ -2,9 +2,9 @@ import ast
 import os
 import re
 
-from chef.guards.contracts import WRITE_TOOLS as STRUCTURED_TOOLS
+from chef.guards.contracts import PATCH_NAMES as PATCH_TOOLS, WRITE_TOOLS as STRUCTURED_TOOLS
 from chef.locations import PLUGIN_ROOT
-from chef.roles.tool_policy import PATCH_NAMES as PATCH_TOOLS
+from chef.runtimes.hooks import input_mapping, resolved_payload
 
 QUESTION_NAME = re.compile(r"(?:ask|confirm)-[^/]*\.md$", re.IGNORECASE)
 PATCH_TARGET = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.MULTILINE)
@@ -39,26 +39,6 @@ def canonical_path(path):
 def question_path(path):
     """Conservative question spelling match, never a project identity key."""
     return canonical_path(path).casefold()
-
-
-def input_mapping(payload):
-    value = payload.get("tool_input")
-    return value if isinstance(value, dict) else {}
-
-
-def resolved_payload(payload):
-    if payload.get("han_runtime") == "grok":
-        return payload
-    tool_input = input_mapping(payload)
-    tool_cwd = tool_input.get("cwd")
-    if not isinstance(tool_cwd, str) or not tool_cwd:
-        return payload
-    return {
-        **payload,
-        "han_origin_cwd": payload.get("cwd") or os.getcwd(),
-        "cwd": absolute_path(tool_cwd, payload.get("cwd") or os.getcwd()),
-        "tool_input": {key: value for key, value in tool_input.items() if key != "cwd"},
-    }
 
 
 def adapter_contexts(payload, targets, guard):
