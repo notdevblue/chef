@@ -68,7 +68,7 @@ def summary(value, store, *, expose_token=False, public_read=False, coordinator=
                 pass
         step = {"reserved": "--wait", "running": "--wait", "needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
         if step:
-            body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step])
+            body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step], request.get("ownerRuntime", ""))
         return body
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
               "cancelNative", "instruction", "reviewRecord")

@@ -12,7 +12,6 @@ import contextlib
 import io
 import json
 import os
-import shlex
 import sys
 
 from chef.locations import PLUGIN_ROOT
@@ -24,6 +23,7 @@ from chef.cli.grok_doctor import GROK_NATIVE_ROLES, check_grok, grok_chef_hook
 from chef.guards import mission as mission_guard
 from chef.guards import subagents as subagent_allow
 from chef.guards.adapters import normalize_role_policy
+from chef.guards.argv import render
 from chef.infrastructure.native_inventory import check_versions
 from chef.workers.releases import note_install_skew
 from chef.workers.codex_registration import check_codex_agents
@@ -82,10 +82,7 @@ def check_active(report, adapter, root, runtime):
         if runtime in ("grok", "hermes"):
             argv.extend(["--runtime", runtime])
         argv.extend(["--project", str(root), "--mission", active.id, "close-stale"])
-        if os.name == "nt":
-            command = "& " + " ".join("'" + part.replace("'", "''") + "'" for part in argv)
-        else:
-            command = shlex.join(argv)
+        command = render(argv, runtime)
         report.add(
             "WARN",
             "active",

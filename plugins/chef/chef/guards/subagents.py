@@ -236,7 +236,7 @@ def decide(payload):
                 role = projection.logical_role(runtime, token)
             except ValueError:
                 role = "<role>"
-            line = command(["dispatch", "<unit>", "--role", role])
+            line = command(["dispatch", "<unit>", "--role", role], runtime)
             outcome.deny = f"{line}\n{line} --wait"
         else:
             adapter = {}

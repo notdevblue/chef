@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import sys
 import time
 import uuid
@@ -12,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from chef.guards import mission
+from chef.guards.argv import render
 from chef.infrastructure import configuration, user_config
 from chef.infrastructure.fingerprints import execution_digest
 from chef.infrastructure.locking import FileLock
@@ -23,13 +23,13 @@ from chef.workers.store import Store, reservation_released
 
 TTL_SECONDS = 120
 
-def command(argv):
-    return " ".join((shlex.quote(sys.executable), shlex.quote(str(PLUGIN_ROOT / "chef_cli.py")), *argv))
+def command(argv, runtime="", shell=""):
+    return render((sys.executable, str(PLUGIN_ROOT / "chef_cli.py"), *argv), runtime, shell=shell)
 
 
-def fail(message, argv):
-    error = ValueError(f"{message}: {command(argv)}")
-    error.next_command = command(argv)
+def fail(message, argv, runtime="", shell=""):
+    error = ValueError(f"{message}: {command(argv, runtime, shell)}")
+    error.next_command = command(argv, runtime, shell)
     raise error
 
 
@@ -57,14 +57,14 @@ def parser():
     return value
 
 
-def arguments(argv):
+def arguments(argv, runtime="", shell=""):
     args = parser().parse_args(argv)
     try:
         args.role = controller.role_name(args.role)
     except ValueError as error:
-        fail(str(error), ["dispatch", "--help"])
+        fail(str(error), ["dispatch", "--help"], runtime, shell)
     if args.close_low and args.role != "reviewer-small":
-        fail("--close-low requires reviewer-small", ["dispatch", "--help"])
+        fail("--close-low requires reviewer-small", ["dispatch", "--help"], runtime, shell)
     return args
 
 
@@ -78,7 +78,7 @@ def invocation(command, tool):
         return None
     bare = found[0][1] if len(found) == 1 else ["dispatch", "--help"]
     if len(found) != 1 or len(command_fragments(command, tool)) != 1:
-        fail("chef dispatch must run as one standalone command", bare)
+        fail("chef dispatch must run as one standalone command", bare, shell=tool)
     script, argv = found[0]
     values = tokens(command)
     masked = re.sub(r'''"[^"\r\n]*"|'[^'\r\n]*' ''', "", command, flags=re.VERBOSE)
@@ -88,10 +88,10 @@ def invocation(command, tool):
                                              re.split(r"[\\/]", values[0])[-1], re.IGNORECASE)
             or values[1:-len(argv)] not in ([script], ["-B", script])
             or not Path(script).is_absolute() or not same_path(script, PLUGIN_ROOT / "chef_cli.py")):
-        fail("use this bundle's literal standalone Python chef_cli.py dispatch command", argv)
+        fail("use this bundle's literal standalone Python chef_cli.py dispatch command", argv, shell=tool)
     if any(flag in argv for flag in ("--help", "-h")):
         return None
-    arguments(argv[1:])
+    arguments(argv[1:], shell=tool)
     return argv[1:]
 
 
@@ -128,7 +128,7 @@ def current(payload, args):
     try:
         request = unit_requests.build(supplied, managed=True)
     except ValueError as error:
-        fail(str(error), ["dispatch", args.unit, "--role", args.role])
+        fail(str(error), ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
     request["managedExecution"] = True
     if args.role in ("code-reviewer", "reviewer-small"):
         request["recordReview"] = True
@@ -142,7 +142,7 @@ def current(payload, args):
 
 def check(payload, command, tool):
     argv = invocation(command, tool)
-    return None if argv is None else current(payload, arguments(argv))[0]
+    return None if argv is None else current(payload, arguments(argv, payload.get("han_runtime", ""), tool))[0]
 
 
 def existing(request, store):
@@ -198,7 +198,7 @@ def _remember(path, command):
 
 
 def prepare(payload, argv):
-    args = arguments(argv)
+    args = arguments(argv, payload.get("han_runtime", ""))
     request, snapshot = current(payload, args)
     path = receipt_path(payload["cwd"], args)
     make_private_directory(path.parent)
@@ -211,7 +211,7 @@ def prepare(payload, argv):
         collecting = args.cancel or args.reconcile
         attached = collecting or bool(args.wait)
         if collecting and prior is None:
-            fail("no dispatch exists for this unit and role in the current mission", ["dispatch", args.unit, "--role", args.role])
+            fail("no dispatch exists for this unit and role in the current mission", ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
         # A host can invoke the same pre-tool hook more than once for one call.
         call = payload.get("tool_use_id") or payload.get("tool_call_id") or payload.get("call_id")
         reuse = (args.retry and call and saved.get("retryCall") == call and same_mission
@@ -225,14 +225,14 @@ def prepare(payload, argv):
             pending = request
         elif anchor is not None:
             if options(args) != saved["options"] and not (attached or args.retry):
-                fail("dispatch instructions changed", ["dispatch", args.unit, "--role", args.role, "--retry"])
+                fail("dispatch instructions changed", ["dispatch", args.unit, "--role", args.role, "--retry"], payload.get("han_runtime", ""))
             if (not (attached or args.retry) and anchor.get("unitContract") != request.get("unitContract")):
-                fail("unit brief changed", ["dispatch", args.unit, "--role", args.role, "--retry"])
+                fail("unit brief changed", ["dispatch", args.unit, "--role", args.role, "--retry"], payload.get("han_runtime", ""))
             job = existing(anchor, store)
             new_retry = args.retry and (not call or saved.get("retryCall") != call)
             if new_retry and job is not None:
                 if job["status"] not in ("completed", "failed", "cancelled"):
-                    fail("previous dispatch is active or needs inspection", ["dispatch", args.unit, "--role", args.role, "--reconcile"])
+                    fail("previous dispatch is active or needs inspection", ["dispatch", args.unit, "--role", args.role, "--reconcile"], payload.get("han_runtime", ""))
                 request["requestId"] = str(uuid.uuid4())
                 if args.role not in ("code-reviewer", "reviewer-small") and _continue_session(job):
                     request["previous"] = job["key"]
@@ -259,7 +259,7 @@ def execute(argv):
         age = time.time() - saved.get("createdAt", 0)
         if (saved.get("schema") != 1 or saved.get("consumed") or saved.get("argv") != argv
                 or not 0 <= age <= TTL_SECONDS or saved.get("implementation") != execution_digest()):
-            fail("dispatch host context is stale, consumed or belongs to another command", ["dispatch", *argv])
+            fail("dispatch host context is stale, consumed or belongs to another command", ["dispatch", *argv], saved.get("payload", {}).get("han_runtime", ""))
         payload = saved["payload"]
         if not same_path(payload["cwd"], os.getcwd()):
             raise ValueError("dispatch working directory changed")
@@ -284,7 +284,7 @@ def execute(argv):
             job = controller.status(job["key"], store=store)
     if args.cancel or args.reconcile:
         if job is None:
-            fail("this dispatch has not started", ["dispatch", args.unit, "--role", args.role])
+            fail("this dispatch has not started", ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
         if args.cancel:
             job = controller.cancel(job["key"], job["token"], store=store)
         elif args.reconcile:

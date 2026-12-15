@@ -16,8 +16,11 @@ class Invocation:
     child: tuple = ()
 
 
-def render(argv):
-    """Legacy regex view only. Execution and structural checks keep the argv."""
+def render(argv, runtime=None, *, shell=""):
+    """Legacy regex view, or a command for the host shell that will paste it."""
+    if (runtime is not None or shell) and (shell == "PowerShell" or (shell != "Bash" and os.name == "nt" and runtime != "claude")):
+        return "& " + " ".join("'" + str(part).replace("'", "''") + "'" for part in argv)
+    if runtime is not None or shell: return shlex.join(tuple(map(str, argv)))
     return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
 
 
