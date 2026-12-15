@@ -152,7 +152,14 @@ def test_worker_admission_failure_2(tmp_path, capsys):
                     project = make_project(tmp_path, monkeypatch)
                     if case_id == 'test_existing_job_remains_inspectable_when_global_model_config_is_damaged':
                         from chef.cli import unified
+                        from chef.workers import role_settings
 
+                        config = role_settings.initial_config()
+                        row = config["workers"]["roles"]["dev-medium"]["claude"]
+                        row["model"] = "inherit"
+                        row["effort"] = "inherit"
+                        project.global_config.parent.mkdir(parents=True)
+                        project.global_config.write_text(json.dumps(config), encoding="utf-8")
                         job = controller.dispatch(project.request(), store=project.store, launch=lambda *args: None)
                         project.global_config.write_text("damaged JSON", encoding="utf-8")
                         assert unified.main(["worker", "--home", str(project.store.root), "status", "--key", job["key"]]) == 0

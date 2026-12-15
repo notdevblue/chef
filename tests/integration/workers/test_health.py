@@ -190,10 +190,6 @@ def test_managed_health_2(tmp_path, capsys):
                         monkeypatch.setattr(service, "provider", lambda *a, **k: {"status": "healthy", "cached": True})
                         assert service.run(project, "codex", adapter=value, repair=True, roles=("researcher",), request={"ownerSession": "old"})["reloadRequired"]
                         assert not service.run(project, "codex", adapter=value, repair=True, roles=("researcher",), request={"ownerSession": "new"})["reloadRequired"]
-                        settings = {"nativeReloadRequired": True, "projectRoles": {"research": "example-reader"}}
-                        assert backends.observed_native_settings("codex", "researcher", settings)["model"] == "unobserved"
-                        settings["observedNativeRoles"] = {"example-reader": {"model": "observed", "effort": "high"}}
-                        assert backends.observed_native_settings("codex", "researcher", settings)["model"] == "observed"
                     if case_id == 'test_administrative_provider_repair_keeps_previous_session_reload_pending':
                         value = adapter(project)
                         value["health"] = {"providers": [{"id": "example", "command": [os.path.abspath("python")]}]}

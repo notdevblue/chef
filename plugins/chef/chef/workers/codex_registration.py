@@ -6,7 +6,6 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from chef.infrastructure import user_config
 from chef.infrastructure.native_inventory import codex_home
 from chef.locations import PLUGIN_ROOT
 from chef.workers import role_settings
@@ -51,22 +50,14 @@ def create_exclusive(target, text):
         temporary.unlink(missing_ok=True)
 
 
-def _preferences():
-    path = user_config.path()
-    return path.read_bytes() if path.exists() else None
-
-
-def register(render):
-    """Add only missing Chef roles using effective global settings."""
+def register():
+    """Add only missing Chef roles from the plugin files."""
     directory = agents_directory()
     result = {"directory": str(directory), "added": [], "existing": [], "conflicts": [],
               "reloadRequired": False, "instruction": RESTART}
     if directory.is_symlink() or (os.path.lexists(directory) and not directory.is_dir()):
         result["conflicts"].append({"path": str(directory), "reason": "agents directory must be a real directory"})
         return result
-    role_settings.ensure_global()
-    before = _preferences()
-    prepared = role_settings.layers()
     aliases = {}
     for file in directory.glob("*.toml"):
         if file.is_symlink() or not file.is_file():
@@ -91,9 +82,7 @@ def register(render):
             result["conflicts"].append({"path": str(target), "reason": found[len("conflict: "):]})
         else:
             source = (PLUGIN_ROOT / "codex/agents" / name).read_text(encoding="utf-8")
-            planned.append((target, render("codex", source, role_settings.resolve("codex", role, prepared=prepared))))
-    if _preferences() != before:
-        raise ValueError("global preferences changed during native role registration; retry")
+            planned.append((target, source))
     if planned:
         directory.mkdir(parents=True, exist_ok=True)
         if directory.is_symlink():
@@ -107,7 +96,7 @@ def register(render):
         result["added"].append(str(target))
     result["reloadRequired"] = bool(result["added"])
     if result["existing"]:
-        result["note"] = "Existing files were not modified; use sync-native to align their model fields."
+        result["note"] = "Existing files were left unchanged."
     return result
 
 

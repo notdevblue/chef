@@ -26,7 +26,7 @@ In a new trusted project session, review Chef's `/hooks`. If disabled, launch wi
 python "<plugin-root>/chef_cli.py" config register-native --runtime codex
 ```
 
-Check `chef:researcher` can be selected by name. Codex 0.172.0 was tested with `codex --enable multi_agent --disable multi_agent_v2` when the default spawn tool omitted `agent_type`. Use `fork_turns="none"` for independent research if parent history is unavailable. After model changes, use `config sync-native --runtime codex` and restart. See [role dispatch](../plugins/chef/codex/skills/chef-mission/references/codex-roles.md).
+Check `chef:researcher` can be selected by name. Codex 0.172.0 was tested with `codex --enable multi_agent --disable multi_agent_v2` when the default spawn tool omitted `agent_type`. Use `fork_turns="none"` for independent research if parent history is unavailable. Model and effort come from `~/.chef/config.json`. See [role dispatch](../plugins/chef/codex/skills/chef-mission/references/codex-roles.md).
 
 For a persistent registry setting, add `HAN_ADAPTERS_DIR` under `[shell_environment_policy.set]` in `${CODEX_HOME:-~/.codex}/config.toml`. A launch-shell value wins.
 

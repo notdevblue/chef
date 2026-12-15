@@ -6,7 +6,7 @@ Shared Python lives in `plugins/chef/chef/`. CLI and hook wrappers call that pac
 | --- | --- |
 | `mission`, `questions`, `verification` | Mission state, question records and rendering, evidence and review |
 | `slots`, `dashboard` | Workspace preparation and read-only views |
-| `workers`, `runtimes`, `roles` | Routing, host tools and logs, role declarations and projection |
+| `workers`, `runtimes`, `roles` | Routing, host tools and logs, and role declarations |
 | `health`, `infrastructure`, `guards` | Configuration checks, storage and locks, authorization |
 | `cli` | Public command and hook interface |
 
@@ -22,9 +22,9 @@ Use explicit `chef.*` imports. Only executable wrappers bootstrap `sys.path`. Ke
 
 ## Workers and extensions
 
-[Worker routing](cross-runtime-workers.md) describes policy, account binding, scoped reads, and managed verification. Accepted jobs pin policy, account, and `workers.roles.<role>.<runtime>` model, enabled, and priority choices. Parent/doctor own locked config migration; native projection only reads, and worker CLI never bootstraps or migrates. Quality comparisons require at least five independent verified observations per candidate under equivalent conditions, with a 20-point success or 0.5 rework-per-run difference. Otherwise use current load and rotation, not a concurrency cap. Count only observed execution and current receipts linked to matching artifacts and independent review.
+[Worker routing](cross-runtime-workers.md) describes policy, account binding, scoped reads, and managed verification. Accepted jobs pin policy, account, and `workers.roles.<role>.<runtime>` model, enabled, and priority choices. Parent and doctor own locked config migration. The worker CLI does not bootstrap or migrate config. Quality comparisons require at least five independent verified observations per candidate under equivalent conditions, with a 20-point success or 0.5 rework-per-run difference. Otherwise use current load and rotation, not a concurrency cap. Count only observed execution and current receipts linked to matching artifacts and independent review.
 
-Use `chef.roles.projection.snapshot()`, `logical_role(runtime, base)`, and `project(runtime, logical, definition, prepared=snapshot.layers)` to project model and effort into custom native registrations. Revalidate snapshot bytes before publishing. Use initial-stage settings for fresh registration and distinguish artifact writes from host reload. `chef.workers.dispatch.API_VERSION == 1` exposes the read-only `check(payload, command, tool)` for trusted extensions. It checks call binding and returns a worker request or `None` for unrelated commands. It does not admit or execute work.
+`chef.roles.projection.snapshot()` reads the global role table without writing it. `logical_role(runtime, base)` maps a `chef:` name, including the Claude long-cache profiles, to its scheduling role. Model and effort stay in that table; role files do not carry them. `chef.workers.dispatch.API_VERSION == 1` exposes the read-only `check(payload, command, tool)` for trusted extensions. It checks call binding and returns a worker request or `None` for unrelated commands. It does not admit or execute work.
 
 Hermes operates inside an existing macOS/Linux task using trusted host identity, never model-supplied session or cwd. The Hermes profile backend and explicit Codex, Claude, and JSONL attachments are separate from the common dispatcher and never silently substitute accounts or backends. Bridge binaries and children must be trusted. See [Hermes integration](../plugins/chef/hermes/README.md).
 

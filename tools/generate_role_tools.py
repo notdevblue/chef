@@ -26,7 +26,7 @@ def project_markdown(source, names):
     rows = [row for row in header.splitlines() if not row.startswith("tools:")]
     insert = len(rows)
     for index, row in enumerate(rows):
-        if row.startswith("effort:"):
+        if row.startswith("description:"):
             insert = index + 1
             break
     rows.insert(insert, line)

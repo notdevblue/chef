@@ -6,18 +6,9 @@ Read project AGENTS.md, CLAUDE.md and .claude/rules/. Keep global execution rule
 
 ## Native roles
 
-All inherit the selected Grok 4.7 model; effort is fixed per role. The coordinator integrates results and handles further splits at default depth 1; children return file ownership, contracts and verification scope instead of spawning. Do not alter global depth. That depth-1 rule is what `rolePolicy.noDelegation: true` asks for; it does not turn native roles off. Follow shared phases/confirmations and the [review contract](skills/chef-mission/references/grok-roles.md#review).
+Config chooses each role's model and effort. The host tool uses this session; a different value goes through dispatch, which passes `--reasoning-effort`. The coordinator integrates results. Children return file ownership, contracts, and verification scope instead of spawning. Depth stays 1. `rolePolicy.noDelegation: true` is that brief and leaves native roles available. Follow the [review contract](skills/chef-mission/references/grok-roles.md#review).
 
-| Role | Effort |
-| --- | --- |
-| chef:researcher | medium |
-| chef:dev-small | medium |
-| chef:dev-medium | high |
-| chef:verifier | low |
-| chef:code-reviewer | high |
-| chef:reviewer-small | medium |
-
-Deep review and record audit use separate fresh code-reviewer tasks. Narrow follow-ups and eligible small meaning-preserving documents use reviewer-small under [usage policy](../skills/mission/references/usage-policy.md).
+Deep review uses a fresh code-reviewer. Narrow follow-ups use reviewer-small under [usage policy](../skills/mission/references/usage-policy.md).
 
 ## Registration and inspection
 

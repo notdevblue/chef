@@ -238,9 +238,8 @@ class Store:
             route["model"] = selected.get("model")
             route["effort"] = selected.get("effort")
             route["rolePriority"] = selected.get("rolePriority", 100)
-            for name in ("sources", "nativeSyncRequired", "executionReason"):
-                if name in selected:
-                    route[name] = selected[name]
+            if "sources" in selected:
+                route["sources"] = selected["sources"]
             route["profile"] = selected.get("profile")
             for field in ("binding", "accountKey", "native"):
                 if field in selected:
@@ -367,9 +366,8 @@ class Store:
             selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route))
             route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})
             route["rolePriority"] = selected.get("rolePriority", 100)
-            for field in ("sources", "nativeSyncRequired", "executionReason"):
-                if field in selected:
-                    route[field] = copy.deepcopy(selected[field])
+            if "sources" in selected:
+                route["sources"] = copy.deepcopy(selected["sources"])
             for field in ("binding", "accountKey", "native"):
                 if field in selected:
                     route[field] = copy.deepcopy(selected[field])

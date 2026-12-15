@@ -13,7 +13,7 @@
 - `resolve`는 층마다, 그 다음 그 층의 `stages.<initial|followup|escalated>`마다, 있는 키만 덮어쓴다. 없는 키는 아래 값을 남긴다. 키마다 `sources`에 이긴 출처를 남긴다.
 - `layers`는 요청에 `roles`가 있으면 거부한다. 모델과 effort는 워커 요청에 적지 않는다.
 - 입장할 때 `plugins/chef/chef/workers/controller.py`의 `prepare`가 `resolve` 결과를 `request.resolvedRoleSettings`에 복사한다. 이미 제출된 작업은 그 사본을 쓴다. `plugins/chef/chef/health/service.py`는 제출된 요청의 preference를 고정된 것으로 보고, 이후 preference 수정은 감시하지 않는다. 수정은 새 디스패치부터 적용된다.
-- `plugins/chef/chef/roles/projection.py`의 `Preferences`는 그 전역 표의 읽기 전용 스냅샷이다. `render`는 네이티브 헤더에 `model`과 `effort`만 쓴다.
+- `plugins/chef/chef/roles/projection.py`의 `Preferences`는 그 전역 표의 읽기 전용 스냅샷이다. 역할 파일 헤더에는 `model`과 `effort`를 적지 않는다.
 
 `explicitRolePreferences`는 이 표가 아니다. 입장 때 허용된 런타임마다 `true`를 넣는 표시이고, 값이나 순위를 담지 않는다. 그 표시는 그대로 둔다.
 
@@ -21,7 +21,7 @@
 
 ## 지금 모델과 런타임이 정해지는 방식
 
-모델과 effort의 권한은 `~/.chef/config.json`뿐이다. `inherit`는 그 호스트나 CLI 설정을 따른다. 프로젝트 역할 파일 헤더와 `rolePolicy.model`은 이 값을 덮어쓰지 않는다. 전역 표는 여섯 역할 × 세 런타임의 `model`과 `effort`가 있어야 완전하다. `tools/generate_role_defaults.py`는 템플릿으로 기본 헤더만 맞추고, 사용자 설정을 생성기에 넣지 않는다.
+모델과 effort의 권한은 `~/.chef/config.json`뿐이다. `inherit`는 그 호스트나 CLI 설정을 따른다. 프로젝트 역할 파일과 `rolePolicy.model`은 이 값을 덮어쓰지 않는다. 전역 표는 여섯 역할 × 세 런타임의 `model`과 `effort`가 있어야 완전하다.
 
 서비스를 고르는 쪽은 따로다.
 
@@ -166,7 +166,7 @@ Codex는 전역 행 그대로다. 켜져 있고 `priority`는 생략된 100이�
 
 품질 기록의 기준은 지금의 `model`, `effort`, 런타임, 역할, 조건이다. `enabled`와 `priority`는 품질 층을 나누지 않는다. `inherit` 같은 모델 문자열이 관측 가능한 preference인지는 지금의 `known_preference`가 그대로 판단한다.
 
-네이티브 헤더 생성과 `config sync-native`는 `model`과 `effort`만 쓴다. 끈 런타임의 모델 행도 전역 표에 남고, 헤더 동기화는 그 모델을 계속 적는다. 라우팅과 스폰 거부가 실행을 막는다.
+끈 런타임의 모델 행도 전역 표에 남는다. 세션 기본값과 다른 model 또는 effort는 같은 런타임의 CLI로 가고, 같으면 네이티브다. 라우팅과 스폰 거부가 실행을 막는다.
 
 ## 호스트가 꺼진 네이티브 스폰
 
@@ -219,12 +219,12 @@ onboard는 이 `resolve` 결과를 그대로 보여 주면 된다.
 - `plugins/chef/skills/mission/references/cross-runtime-workers.md`: 역할 모델 절에 두 키, 층, 티어.
 - `plugins/chef/skills/mission/references/adapter-schema.md`: `workers.roles`에 이 키만 프로젝트에서 덮어쓸 수 있음.
 - `plugins/chef/shared/skills/adapter-init.md`: 확인할 때 역할별 켜짐과 순위를 같이 보여 주기.
-- Claude, Codex, Grok의 `chef-mission` 스킬: 같은 런타임이고 역할 행이 켜져 있으며 모델·effort가 맞으면 네이티브. 끄기는 `enabled: false`뿐이고 `rolePolicy.noDelegation`은 그 선택과 무관. `chef dispatch`는 네이티브가 안 될 때만.
+- Claude, Codex, Grok의 `chef-mission` 스킬: 역할 행이 켜져 있고 설정된 model과 effort가 세션 기본값이면 네이티브. 다르면 그 역할을 `chef dispatch`한다. 끄기는 `enabled: false`뿐이고 `rolePolicy.noDelegation`은 그 선택과 무관.
 - `plugins/chef/grok/skills/chef-run/SKILL.md`: 라우팅을 유지하라는 문장에 이 행의 `enabled`를 포함.
 
 Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포인터라 내용 복사가 필요 없다.
 
-바꾸지 않는 파일: `plugins/chef/templates/user-config.json`, `tools/generate_role_defaults.py`, `tools/generate_claude_profiles.py`, `roles/projection.py`의 헤더 출력, Hermes 워커, 역할 프롬프트 본문. long 프로필의 캐시 설정은 그대로다. 그 프로필의 스폰만 논리 역할의 `enabled`를 본다.
+설정 템플릿 `plugins/chef/templates/user-config.json`은 첫 설치 값이다. long 프로필의 캐시 설정은 그대로다. 그 프로필의 스폰만 논리 역할의 `enabled`를 본다.
 
 구현 PR에서는 플러그인 버전을 같이 올린다. `configVersion`은 2로 둔다. 이 설계 커밋은 버전을 올리지 않는다.
 

@@ -1,8 +1,6 @@
 ---
 name: researcher
 description: Research code, docs and the web read-only; return conclusions and source locations.
-model: inherit
-effort: medium
 tools: read_file, grep, list_dir, run_terminal_cmd, web_search, web_fetch
 ---
 

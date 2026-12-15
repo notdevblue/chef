@@ -1,8 +1,6 @@
 ---
 name: reviewer-small
 description: Independently check narrow follow-ups, finding resolution and small meaning-preserving documents; escalate material contract or approval changes and uncertain scope.
-model: claude-sonnet-5-5[1m]
-effort: medium
 tools: Read, Grep, Glob, Bash, PowerShell
 maxTurns: 32
 autoCompactWindow: 150000

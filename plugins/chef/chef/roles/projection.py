@@ -1,8 +1,5 @@
-"""Chef model projection for built-in roles and project-provided native definitions."""
+"""Read-only role identity for built-in roles. Model and effort stay in the user config."""
 
-import json
-import re
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,34 +39,3 @@ def logical_role(runtime, base):
     if name not in role_settings.ROLES:
         raise ValueError(f"Unknown Chef base role for {runtime}: {base}")
     return name
-
-
-def project(runtime, logical, definition, *, prepared, stage="initial"):
-    """Apply Chef policy to a fully decorated native definition without changing its instructions."""
-    return render(runtime, definition, role_settings.resolve(runtime, logical, prepared=prepared, stage=stage))
-
-
-def render(runtime, source, config):
-    """Keep role instructions intact; native headers are generated from model settings."""
-    if runtime == "codex":
-        parsed = tomllib.loads(source)
-        if all((parsed.get(field) or "inherit") == config[key]
-               for field, key in (("model", "model"), ("model_reasoning_effort", "effort"))):
-            return source
-        assignment = re.search(r"(?m)^developer_instructions[ \t]*=", source)
-        if not assignment:
-            raise ValueError("Codex role has no developer_instructions")
-        header, body = source[:assignment.start()], source[assignment.start():]
-        for field, key in (("model", "model"), ("model_reasoning_effort", "effort")):
-            header = re.sub(r"(?m)^" + field + r"[ \t]*=.*\n?", "", header)
-            if config[key] != "inherit":
-                header = header.rstrip() + "\n" + field + " = " + json.dumps(config[key]) + "\n"
-        return header.rstrip() + "\n\n" + body
-    opening, header, body = source.split("---", 2)
-    if opening.strip():
-        raise ValueError("role has invalid frontmatter")
-    for key in ("model", "effort"):
-        header, count = re.subn(r"(?m)^" + key + r":[^\n]*", lambda _: key + ": " + config[key], header)
-        if not count:
-            header = header.rstrip() + "\n" + key + ": " + config[key] + "\n"
-    return "---" + header + "---" + body

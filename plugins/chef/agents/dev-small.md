@@ -1,8 +1,6 @@
 ---
 name: dev-small
 description: Write approved documents and implement small, fully specified changes; return design or cross-layer work.
-model: claude-sonnet-5-5[1m]
-effort: medium
 tools: Read, Grep, Glob, Bash, PowerShell, Write, Edit
 maxTurns: 24
 autoCompactWindow: 150000
