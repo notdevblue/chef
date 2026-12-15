@@ -5,9 +5,6 @@ description: "Extract recorded user feedback from a session or mission, propose 
 
 # Grok distill
 
-Read the entire [shared procedure](../../../shared/skills/distill.md) first; it owns common workflow, approvals and evidence. This file defines Grok differences.
+Read the [shared procedure](../../../shared/skills/distill.md). This file is the Grok difference.
 
-`<plugin-root>` is three directories above this skill directory; resolve its absolute path. Verify `.grok-plugin/plugin.json`; otherwise read the active chef path from `grok inspect --json`.
-
-Use the explicit SessionStart (`new`/`load`) context or session transcript path, including supported ACP updates.jsonl. Never guess/select newest files or use Claude HAN_TRANSCRIPT. Pass every path returned by `mission_state.py transcripts` for missions, and no others.
-Do not invent feedback absent from extract output. If none remains, say so and advance only the watermark with `record --verdict 확인` (required CLI enum). Use that session's extracted `--until`; `--all` restarts extraction. Log: HAN_DISTILL_LOG, default `$GROK_HOME/han/distill/log.tsv` (home defaults to ~/.grok). Follow current memory rules.
+`<plugin-root>` is three directories above this skill, or the path from `grok inspect --json`. Use the SessionStart transcript, including ACP `updates.jsonl`. Do not pick the newest file or `HAN_TRANSCRIPT`. For a mission, pass every path from `mission_state.py transcripts`. If extract finds nothing, record `--verdict 확인` for that `--until`. The log defaults to `$GROK_HOME/han/distill/log.tsv`.

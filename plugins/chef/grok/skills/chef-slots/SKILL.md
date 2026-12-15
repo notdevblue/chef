@@ -5,18 +5,14 @@ description: "Manage concurrent mission workspaces and sessions: inspect, create
 
 # Grok slots
 
-Read the entire [shared procedure](../../../shared/skills/slots.md) first; it owns common workflow, approvals and evidence. This file defines Grok differences.
+Read the [shared procedure](../../../shared/skills/slots.md). This file is the Grok difference.
 
-`<plugin-root>` is three directories above this skill directory; resolve its absolute path. Verify `.grok-plugin/plugin.json`; otherwise read the active chef path from `grok inspect --json`.
+`<plugin-root>` is three directories above this skill, or the path from `grok inspect --json`. New missions need an empty ready slot. `run --runtime grok` opens the configured terminal. The dashboard is read-only.
 
-Follow [Grok adapter discovery](../../../skills/mission/references/adapter-schema.md); use runtimes.grok.slots.beforeRun. Show create/refresh --dry-run criteria and refusals, then execute after approval. Local-change flags require approval for that handling.
-New missions require empty ready slots. An existing Grok session in a registered slot uses chef-run there. On request, run --runtime grok opens a separate configured terminal (default Windows Terminal/POSIX foreground; GUI/tmux require slots.terminal); preserve readiness/ownership checks. Claude omits --runtime; Codex is an explicit user choice via its own slots.py. Dashboard is read-only; do not enter answers/approvals there.
-Inject answers only through:
+Inject an answer only with:
 
 ```text
-chef slots --runtime grok --project "<main>" inject <name> --file <answer.txt> [--session <id>] [--wait]
+chef slots --runtime grok --project "<main>" inject <name> --file <answer.txt>
 ```
 
-Supports --text or --file, --session (default ACTIVE.session), --wait/--timeout/--poll and --dry-run. Target cwd must equal the slot. Injection requires turn_completed, no unfinished calls, running children/background jobs or pending will_wake turns, checked in updates.jsonl/events.jsonl/subagents metadata; otherwise exit 3. --wait defaults to 1800 seconds. Steer mode makes active-turn injection unsafe.
-A live leader receives ACP input visible in its TUI. Without a leader the script uses headless resume, refusing any already open TUI. Success means a new turn was recorded; the sender runs in background until completion, logging under `<stateDir>/slots/inject/`. Never manually invoke grok -r -p.
-Grok run/resume uses --leader and ~/.grok/leader-<project>-<name>.sock, recording `<stateDir>/slots/<name>-grok-leader.json`. The TUI creates its persistent leader; old non-leader sessions gain visible injection after run --resume.
+`--help` lists `--text`, `--session`, `--wait`, and `--dry-run`. The slot cwd must match. Exit 3 means the turn is not idle. Do not call `grok -r -p` yourself. Success is a recorded new turn.

@@ -5,8 +5,6 @@ description: "Create or reconcile mission adapter.json/adapter.md from project e
 
 # Grok adapter-init
 
-Read the entire [shared procedure](../../../shared/skills/adapter-init.md) first; it owns common workflow, approvals and evidence. This file defines Grok differences.
+Read the [shared procedure](../../../shared/skills/adapter-init.md). This file is the Grok difference.
 
-`<plugin-root>` is three directories above this skill directory; resolve its absolute path. Verify `.grok-plugin/plugin.json`; otherwise read the active chef path from `grok inspect --json`.
-
-Local adapters: `<project>/.grok/orchestrator/`; registry: `HAN_ADAPTERS_DIR`, without Claude pluginConfigs injection. If unset, ask whether to use `HAN_REPO/adapters`; do not guess/create folders. Follow [adapter discovery](../../../skills/mission/references/adapter-schema.md) and [Grok roles](../chef-mission/references/grok-roles.md). First slot: `chef-slots`.
+`<plugin-root>` is three directories above this skill, or the path from `grok inspect --json`. Local adapters are `<project>/.grok/orchestrator/`. The registry is `HAN_ADAPTERS_DIR`. If it is unset, ask before using `HAN_REPO/adapters`. See [Grok roles](../chef-mission/references/grok-roles.md). The first slot uses chef-slots.

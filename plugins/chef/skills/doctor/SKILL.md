@@ -5,8 +5,6 @@ description: "Diagnose installation, adapters, guards, ownership and versions. O
 
 # Claude doctor
 
-Read the entire [shared procedure](../../shared/skills/doctor.md) first; it owns common workflow, approvals and evidence. This file defines Claude differences.
+Read the [shared procedure](../../shared/skills/doctor.md). This file is the Claude difference.
 
-`<plugin-root>` is two directories above this skill directory; resolve its absolute path.
-
-Use Claude Bash. After user approval, handle missions with `/chef:mission`.
+`<plugin-root>` is two directories above this skill. Use Claude Bash. After approval, continue with `/chef:mission`.

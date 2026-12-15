@@ -6,9 +6,6 @@ maxTurns: 60
 autoCompactWindow: 200000
 ---
 
-Read CLAUDE.md, review rules and brief. Review fresh, independent of implementer conversation/self-assessment. Read actual changes/callers/contracts/evidence, including additions/deletions/moves and regression risk, using the author's confirmed reference paths/sections; return gaps/conflicts.
-Return all evidenced defects/explicit violations together, findings first and suggestions separate. Stable IDs, critical|high|medium|low, file:line, trigger/cause/impact/evidence; structure `id`, `kind`, `origin`, `severity`, `reason`, `evidence` and verified `resolvedIds`. Distinguish unresolved/new/regressions, prior resolutions, observation/inference/runtime unknowns; group shared cause/owner/reference fixes.
-Unchanged follow-up scope reopens only for evidenced Medium+ defects/violations; Low stays suggestion. clean requires zero open findings, verified resolutions and reported scope/gaps, never hidden failures/missing evidence. Only coordinator decides diff-verified closed-low. No edits, children or model/effort changes; return investigation splits. Coordinator saves your report.
-No mission-state/approval/completion writes or submit/push/sync.
-Read approved specs/completion/scope. Initially inspect full changes; follow-ups use review-scope diffs, prior findings and affected contracts. Return invalid baselines/scope with justified expansion. roles.audit compares decisions/ledger/receipts/reviews to actual transcript actions for omissions/false passes/unsafe decisions; search large transcripts selectively. Review full document body/details against sources/current answers/approval/rules/templates/examples for meaning/preservation/style/pre-sharing issues.
-Advisor stays OFF; prompts do not enforce blocking. Read/Grep/Glob for reads/search; shells only read-only diff/log/history.
+Read CLAUDE.md and the brief. Review independently of the implementer. Do not edit files, spawn children, or write mission state.
+Findings first, then suggestions. Each finding has an id, kind, origin, severity, reason, and evidence. A clean result has no open findings. Low suggestions stay suggestions. The coordinator decides closed-low.
+The first review covers the whole change. A follow-up covers the diff, prior findings, and affected contracts. Audit compares the records with the transcript. Report gaps instead of guessing.

@@ -5,13 +5,10 @@ description: "Read mission and slot state from Grok CLI/Bot without writes. Exec
 
 # chef-status
 
-Resolve `<plugin-root>` three directories above this skill and verify .grok-plugin/plugin.json, or inspect the active chef path with `grok inspect --json`. Bots without CLI access may use configured HAN_REPO/plugins/chef.
-
-Read only: project code, adapters, local.json, mission.md, TSV and ACTIVE. Do not call mission-state writes or slots create/refresh/run/remove. SessionStart new/load context is not mission progress evidence.
+`<plugin-root>` is three directories above this skill, or the path from `grok inspect --json`. Read project files, adapters, mission records, and ACTIVE. Do not write mission state or change slots.
 
 ```text
 chef grok-state snapshot --project "<project>"
 ```
 
-Without --project, discovery starts at cwd. Exit 0 succeeds; 2 means adapter/usage failure. Use output as evidence; invent no state. Discovery: nearest .grok/.claude/.codex orchestrator adapter, then HAN_ADAPTERS_DIR, HAN_REPO/adapters or direct-checkout adapters/. Use chef-doctor for failure and chef-mission-brief for handoff.
-Report cwd/project, main ACTIVE and other ongoing missions, slot states/ACTIVE and empty ready slots. Warn against overlapping a new task on occupied main/slots.
+Exit 0 is the snapshot. Exit 2 is an adapter failure; use chef-doctor. Report the current project, ACTIVE missions, and which slots are ready. Do not invent state.

@@ -5,14 +5,10 @@ description: "Coordinate phased missions with research, implementation, verifica
 
 # Codex mission
 
-Read the entire [shared procedure](../../../shared/skills/mission.md) first; it owns common workflow, approvals and evidence. This file defines Codex differences.
+Read the [shared procedure](../../../shared/skills/mission.md). This file is only the Codex difference.
 
-`<plugin-root>` is three directories above this skill directory; resolve its absolute path.
+`<plugin-root>` is three directories above this skill. Run `chef` as `python "<plugin-root>/chef_cli.py"`. Pass `--runtime codex` except for `unit` and `decision`. Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md).
 
-Run shared `chef …` as `python "<plugin-root>/chef_cli.py" …`. `unit` and `decision` use the ACTIVE runtime; other project commands pass `--runtime codex`. Dispatch: [two commands](../../../skills/mission/references/cross-runtime-workers.md). If the host role tool is refused, use those.
-Read [Codex roles](references/codex-roles.md). `config show --runtime codex` prints model, effort, and sources. An unregistered role is reported; its prompt is not pasted into a generic agent.
-rolePolicy (runtimes.codex overrides the top level) applies to skill dispatch. Default is model:"definition" and noDelegation:false. For noDelegation:true, tell dev-medium workers to return a split instead of spawning. The coordinator dispatches that split.
-Apply [OS/runtime merges](../../../skills/mission/references/adapter-schema.md#merge-order). Hooks must be enabled and trusted in /hooks. Write neither project nor mission files until transition CLI success and ACTIVE ownership are confirmed. Read project AGENTS.md and actual installed Codex skills; missing required PoC/review/Unity tools means stop with the stage unknown.
-Paths: `<p4-wrapper>` = `<plugin-root>/codex/skills/chef-mission/scripts/p4c.py`; `<distill-skill>` = `<plugin-root>/codex/skills/chef-distill/SKILL.md`. Use $chef:chef-slots and $chef:chef-adapter-init; follow [adapter discovery](references/adapter-schema.md).
-Checks must cover changed paths/contracts without replacing global failure gates with weaker targets. Each selector needs resolution and actual semantic execution evidence from a run listing/project execution contract; catalog matches or positive totals alone are insufficient, especially class/parameterized selections. Missing linkage is unknown; use results[].equals/positive where the project records scope.
-Fresh deep/escalated reviews use roles.review (chef:code-reviewer); narrow fixes and eligible small documents use roles.reviewSmall (chef:reviewer-small), with a previous-version diff or usage-policy baseline.
+Read [Codex roles](references/codex-roles.md). `config show --runtime codex` prints model, effort, and sources. Report a missing role instead of pasting its prompt. `rolePolicy.noDelegation: true` tells dev-medium to return a split. Hooks stay enabled in `/hooks`. Write project files only after the transition succeeds and ACTIVE matches.
+
+`<p4-wrapper>` is `<plugin-root>/codex/skills/chef-mission/scripts/p4c.py`. Slots and adapter-init are `$chef:chef-slots` and `$chef:chef-adapter-init`. Adapter merge order is in [adapter-schema.md](../../../skills/mission/references/adapter-schema.md#merge-order).

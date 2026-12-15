@@ -5,9 +5,6 @@ description: "Create or reconcile mission adapter.json/adapter.md from project e
 
 # Claude adapter-init
 
-Read the entire [shared procedure](../../shared/skills/adapter-init.md) first; it owns common workflow, approvals and evidence. This file defines Claude differences.
+Read the [shared procedure](../../shared/skills/adapter-init.md). This file is the Claude difference.
 
-`<plugin-root>` is two directories above this skill directory; resolve its absolute path.
-
-Use `HAN_ADAPTERS_DIR`; SessionStart injects plugin `adapters_dir` into Bash. If the selected registry is unset, configure its path using installation guidance. Local adapters: `<project>/.claude/orchestrator/`; follow [adapter discovery](../mission/references/adapter-schema.md).
-Use registered `chef:researcher`, or report its absence without substitution. Default verify role: `chef:verifier`; models/tools follow actual agents/*.md and the mission runtime contract. Create the first slot with `/chef:slots create`.
+`<plugin-root>` is two directories above this skill. Local adapters are `<project>/.claude/orchestrator/`. The registry is `HAN_ADAPTERS_DIR`, then the plugin `adapters_dir`. See [adapter discovery](../mission/references/adapter-schema.md). Use `chef:researcher` when it is registered, and report it when it is not. The first slot is `/chef:slots create`.
