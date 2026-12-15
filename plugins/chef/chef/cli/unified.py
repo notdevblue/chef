@@ -3,10 +3,10 @@
 import argparse
 import json
 import os
-import shlex
 import sys
 from importlib import import_module
 
+from chef.guards.argv import render
 from chef.locations import PLUGIN_ROOT
 from chef.mission.contracts import RUNTIMES
 
@@ -64,7 +64,7 @@ def require_runtime(parser, argv, command=""):
         except (OSError, ValueError):
             pass
     if len(found) != 1:
-        raise SystemExit(print(" ".join((shlex.quote(sys.executable), shlex.quote(str(PLUGIN_ROOT / "chef_cli.py")), command, *argv, "--runtime", "<claude|codex|grok>")), file=sys.stderr) or 2)
+        raise SystemExit(print(render((sys.executable, str(PLUGIN_ROOT / "chef_cli.py"), command, *argv, "--runtime", "<claude|codex|grok>"), ""), file=sys.stderr) or 2)
     argv += ["--runtime", found[0]]
 
 
