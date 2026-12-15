@@ -34,6 +34,8 @@ from chef.guards.adapters import (
     resolve_registry,
     root_matches,
     runtime_overlay,
+    heartbeat_simple,
+    main as read_hook,
     state_dir_of,
     valid_mission_id,
 )
@@ -122,18 +124,11 @@ from chef.guards.shell import (
     substitution_bodies,
     unquote,
 )
-from chef.guards.ambient import (
-    active_path_of,
-    classify,
-    heartbeat,
-    heartbeat_simple,
-    participates_in_mission,
-    read_active,
-    run,
-    runs_in_other_session,
-    _ambient_shell,
+from chef.cli.entrypoints import complete
+from chef.runtimes.hooks import (
+    active_path_of, classify, emit_guard_failure, heartbeat, is_grok_subagent,
+    participates_in_mission, read_active, render_output, runs_in_other_session, _ambient_shell,
 )
-from chef.runtimes.hooks import is_grok_subagent
 from chef.verification import execution
 
 
@@ -820,8 +815,8 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
     if not marker_mode and not marker_locked and marker_snapshot is None:
         handled = classify(payload)
         if handled is not None:
-            if handled.heartbeat:
-                heartbeat_simple(handled.payload)
+            if handled[1]:
+                heartbeat_simple(handled[0])
             return Outcome()
     ambient = _ambient_shell(payload)
     try:
@@ -1098,24 +1093,29 @@ def decide(payload, **options):
     return outcome
 
 
-def render_output(outcome):
-    output = {}
-    specific = {}
-    if outcome.messages:
-        text = " / ".join(outcome.messages)
-        output["systemMessage"] = text
-        specific["additionalContext"] = f"미션 가드: {text}"
-    if outcome.deny:
-        specific["permissionDecision"] = "deny"
-        specific["permissionDecisionReason"] = outcome.deny
-    if specific:
-        output["hookSpecificOutput"] = {"hookEventName": "PreToolUse", **specific}
-    return output
+def continue_hook(payload, runtime=""):
+    try:
+        outcome = decide(payload)
+        if payload.get("han_worker"):
+            from chef.workers.context import acknowledge
+            acknowledge(payload, outcome.deny)
+        if payload.get("han_hermes_worker"):
+            from chef.runtimes.hermes.workers import acknowledge_guard
+            acknowledge_guard(payload, outcome.deny)
+    except GuardOff as error:
+        emit_guard_failure(error)
+        return 0
+    except Exception as error:  # 가드 오류로 도구를 막지 않음
+        emit_guard_failure(error, internal=True)
+        return 0
+    output = render_output(outcome)
+    if output:
+        sys.stdout.write(json.dumps(output, ensure_ascii=True))
+        sys.stdout.flush()
+    return 0
 
 
 def main(runtime=""):
-    return run(runtime)
-
-
+    return complete(read_hook(runtime))
 if __name__ == "__main__":
     sys.exit(main())

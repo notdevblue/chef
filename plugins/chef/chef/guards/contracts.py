@@ -6,7 +6,6 @@ from typing import NamedTuple
 
 from chef.locations import PLUGIN_ROOT
 
-# Host spellings for hook payloads. Role policy imports these names from here.
 NAMES = {
     "claude": {
         "read": ("Read", "Grep", "Glob"),
