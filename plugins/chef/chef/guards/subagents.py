@@ -247,6 +247,13 @@ def decide(payload):
                     adapter = {}
             outcome.deny = deny_reason(name, None, adapter, runtime)
         return outcome
+    from chef.guards.subagent_models import model_denial
+
+    wrong_model = model_denial(payload, located)
+    if wrong_model:
+        outcome.code = "model_mismatch"
+        outcome.deny = wrong_model
+        return outcome
     if not located:
         return outcome
     problems = []

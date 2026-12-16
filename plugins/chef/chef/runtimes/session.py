@@ -107,7 +107,22 @@ def decide(payload, runtime=""):
             contexts.append(
                 f"chef-distill 대화 기록 경로 (--transcript): {json.dumps(transcript.strip(), ensure_ascii=False)}"
             )
+    contexts.append(mission_context(payload, runtime, warnings))
     return render_output(event, "\n\n".join(filter(None, contexts)), warnings)
+
+
+def mission_context(payload, runtime, warnings):
+    """Re-add the mission rules when this workspace has an ACTIVE mission."""
+    from chef.runtimes import mission_reminder
+    from chef.workers.context import ENV as WORKER_ENV
+
+    if os.environ.get(WORKER_ENV) or os.environ.get("CHEF_HERMES_WORKER"):
+        return ""  # coordinator rules; a managed worker follows its brief
+    try:
+        return mission_reminder.reminder(payload, runtime)
+    except Exception as error:  # a reminder failure never blocks the session
+        warnings.append(f"Chef mission reminder: {type(error).__name__}: {error}")
+        return ""
 
 
 def main(runtime=""):

@@ -146,7 +146,8 @@ def test_plain_native_roles_need_no_worker_registration(project):
     for runtime, tool, key in (("claude", "Agent", "subagent_type"), ("codex", "spawn_agent", "agent_type"),
                                ("grok", "spawn_subagent", "subagent_type")):
         payload = {"cwd": str(root), "han_runtime": runtime, "session_id": "owner", "tool_name": tool,
-                   "tool_input": {key: "chef:researcher", "prompt": "Read fruit.txt"}}
+                   "tool_input": {key: "chef:researcher", "prompt": "Read fruit.txt",
+                                      **({"model": "sonnet"} if runtime == "claude" else {})}}
         assert not subagents.decide(payload).deny
     assert Store().list() == []
     assert not (user_config.path().parent / "dispatch").exists()

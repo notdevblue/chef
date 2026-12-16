@@ -59,7 +59,7 @@ After the units, one integration review and one read-only audit. C is the human 
 
 `questions/<id>.json` is the record. Publish and answer through the question CLI. Record a reversible choice with `decision add`.
 
-Stop to ask when there is no conservative option, the action is irreversible (submit, delete, send, deploy), the approved goal must change, a skill requires it, or a milestone is past its timebox or three review rounds.
+Stop to ask when there is no conservative option, the action is irreversible (submit, delete, send, deploy), the approved goal must change, a skill requires it, or a milestone is past its timebox or three review rounds. Reaching that limit never allows publishing without review. Splitting milestones needs no question, but B is still the user's approval.
 
 Hermes only: after the user approves one exact command, append that line to `<stateDir>/<id>/allow-once` and run that string once.
 

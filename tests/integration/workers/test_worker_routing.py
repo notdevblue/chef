@@ -162,8 +162,9 @@ def test_native_spawn_refuses_a_disabled_host_only(tmp_path, monkeypatch):
     def spawn(runtime, name):
         tool = {"claude": "Agent", "codex": "spawn_agent", "grok": "spawn_subagent"}[runtime]
         key = "agent_type" if runtime == "codex" else "subagent_type"
+        tool_input = {key: name, **({"model": "sonnet"} if runtime == "claude" else {})}
         return subagents.decide({"cwd": str(tmp_path), "han_runtime": runtime, "tool_name": tool,
-                                 "tool_input": {key: name}})
+                                 "tool_input": tool_input})
 
     small, longer = spawn("claude", "chef:dev-small"), spawn("claude", "chef:dev-small-long")
     assert all(item.code == "runtime_disabled" and "\n" not in item.deny and "dispatch" in item.deny and "dev-small" in item.deny for item in (small, longer))
