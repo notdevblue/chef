@@ -156,6 +156,16 @@ def test_native_read_scope_1(tmp_path, capsys):
                         assert queries.native_read_denial(payload) == ""
                         payload["tool_input"]["file_path"] = "../../outside"
                         assert queries.native_read_denial(payload)
+                        # A large result Claude saved beside the session transcript stays readable.
+                        session = tmp_path / "home/session.jsonl"
+                        saved = tmp_path / "home/session/tool-results/out.txt"
+                        grep = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Grep",
+                                "transcript_path": str(session), "tool_input": {"pattern": "x", "path": str(saved)}}
+                        assert queries.native_read_denial(grep) == ""
+                        grep["tool_input"]["path"] = str(tmp_path / "home/session/other.txt")
+                        assert queries.native_read_denial(grep)
+                        grep["tool_input"]["path"] = str(tmp_path / "home/session/tool-results/../../x")
+                        assert queries.native_read_denial(grep)
                     if case_id == 'test_only_the_registered_interpreter_can_invoke_a_query':
                         command = f'"{Path(worker["cwd"], "python.exe")}" "{queries.SCRIPT}" query read --path chapter.txt'
                         assert queries.invocation_denial({"han_worker": worker, "tool_name": "PowerShell", "tool_input": {"command": command}})

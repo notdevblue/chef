@@ -264,7 +264,8 @@ def native_read_denial(payload):
         if tool == "Read" and not names:
             raise ValueError("native file reads require an exact path")
         for name in names or [data["cwd"]]:
-            target(data, name, base=read_base(payload, data))
+            if not persisted_output(payload, name):
+                target(data, name, base=read_base(payload, data))
         if tool == "Glob":
             pattern = inputs.get("pattern", "")
             if (not isinstance(pattern, str) or os.path.isabs(pattern)
@@ -273,6 +274,14 @@ def native_read_denial(payload):
         return ""
     except (OSError, ValueError, TypeError, KeyError) as error:
         return "Chef read scope: " + str(error)
+
+
+def persisted_output(payload, name):
+    """Claude saves a large tool result beside this session's transcript: the worker's own output."""
+    transcript = payload.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript.endswith(".jsonl") or not isinstance(name, str):
+        return False
+    return os.path.isabs(name) and inside_real_root(os.path.join(transcript[:-6], "tool-results"), name)
 
 
 def read_base(payload, data):
