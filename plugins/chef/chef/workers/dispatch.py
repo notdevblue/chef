@@ -75,9 +75,8 @@ def invocation(command, tool):
              if Path(script).name == "chef_cli.py" and argv[:1] == ["dispatch"]]
     if not found:
         return None
-    bare = found[0][1] if len(found) == 1 else ["dispatch", "--help"]
     if len(found) != 1 or len(command_fragments(command, tool)) != 1:
-        fail("chef dispatch must run as one standalone command", bare, shell=tool)
+        fail("chef dispatch must run alone; run only this", found[0][1], shell=tool)
     script, argv = found[0]
     values = tokens(command)
     masked = re.sub(r'''"[^"\r\n]*"|'[^'\r\n]*' ''', "", command, flags=re.VERBOSE)
@@ -110,7 +109,7 @@ def current(payload, args):
     cwd = payload.get("cwd")
     located = configuration.locate(cwd, payload["han_runtime"])
     if not cwd or not same_path(cwd, located.project):
-        raise ValueError("run chef dispatch from the project root")
+        raise ValueError(f"run chef dispatch from the project root: {located.project}")
     adapter = configuration.read_adapter(located.adapter_path, payload["han_runtime"], project=located.project)
     active = mission.read_active(mission.state_dir_of(located.project, adapter))
     if active.corrupt or active.session != payload["session_id"] or active.runtime != payload["han_runtime"]:

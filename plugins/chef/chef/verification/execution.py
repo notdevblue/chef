@@ -71,7 +71,7 @@ def workspace_scope(project):
         return
     root = Path(project).resolve()
     info = root.stat()
-    key = digest([info.st_dev, info.st_ino] if info.st_ino else str(root))
+    key = digest(paths.volume_identity(info) if info.st_ino else str(root))
     token = REGISTRY_CONTEXT.set(registry_directory() / "workspaces" / key)
     try:
         yield

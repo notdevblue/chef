@@ -2,13 +2,25 @@
 
 `chef …` is the [bundled CLI](../../skills/mission/references/cli.md). The runtime entrypoint names tools, roles, transcripts, and the VCS wrapper. Hermes uses its [entrypoint](../../hermes/skills/mission/SKILL.md); approvals and evidence are the same.
 
-The coordinator writes records, dispatches, and reports. It does not edit project files. An author does not judge their own work. Follow the adapter stages, normally research, PoC, implementation, review.
+Follow the adapter stages, normally research, PoC, implementation, review.
 
 | Gate | Approval |
 | --- | --- |
 | A | Each design stage. Skip A when no PoC is needed. |
 | B | The plan. This is not submit approval. |
 | C | The reviewed result. Submit only when this gate asks for it. |
+
+## Always
+
+SessionStart repeats this section while a mission is ACTIVE.
+
+- Enter with `mission enter` before any project write. When the user asks for a mission, enter at any size; S opens with `--force-tier`.
+- The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role.
+- An author does not judge its own work. A revision that applies user answers or changes a contract returns to the author and gets a deep review before publish.
+- A, B, and C are the user's approvals. Do not skip, infer, or self-approve them. Only the user waives one, for one mission, recorded with `decision add`.
+- Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
+- Three review rounds or a passed timebox means stop, diagnose, and ask; it never permits publishing without review.
+- After compaction or resume, run `mission context` and re-read this procedure before the next action.
 
 ## Entry
 
@@ -59,8 +71,8 @@ After the units, one integration review and one read-only audit. C is the human 
 
 `questions/<id>.json` is the record. Publish and answer through the question CLI. Record a reversible choice with `decision add`.
 
-Stop to ask when there is no conservative option, the action is irreversible (submit, delete, send, deploy), the approved goal must change, a skill requires it, or a milestone is past its timebox or three review rounds. Reaching that limit never allows publishing without review. Splitting milestones needs no question, but B is still the user's approval.
+Stop to ask when there is no conservative option, the action is irreversible (submit, delete, send, deploy), the approved goal must change, a skill requires it, or a milestone is past its timebox or three review rounds.
 
 Hermes only: after the user approves one exact command, append that line to `<stateDir>/<id>/allow-once` and run that string once.
 
-On stop, hold unfinished units, `mission set --state 중단`, then close. After compaction, `mission context` first. One mission per workspace; another concurrent mission uses a slot.
+On stop, hold unfinished units, `mission set --state 중단`, then close. One mission per workspace; another concurrent mission uses a slot.

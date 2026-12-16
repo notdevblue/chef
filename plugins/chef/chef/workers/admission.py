@@ -8,7 +8,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from chef.infrastructure import cli_process, user_config
+from chef.infrastructure import cli_process, paths, user_config
 from chef.infrastructure.locking import FileLock
 from chef.infrastructure.storage import atomic_write_json
 
@@ -20,10 +20,9 @@ def workers_directory(root=None):
 
 
 def project_path(project, root=None):
-    identity = os.stat(project)
     # --home selects a worker store, never a different repair boundary.
     # All runtime installations share the one user configuration namespace.
-    encoded = json.dumps([identity.st_dev, identity.st_ino], sort_keys=True,
+    encoded = json.dumps(paths.volume_identity(os.stat(project)), sort_keys=True,
                          ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return user_config.path().parent / "coordination" / hashlib.sha256(encoded).hexdigest() / "admission.lock"
 

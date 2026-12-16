@@ -10,6 +10,15 @@ def normalize(path):
     return os.path.normpath(str(path))
 
 
+def volume_identity(info):
+    """Volume and file id for a key that a process on another Python reads back.
+
+    On Windows, Python 3.12+ reports the 64-bit volume serial in st_dev and 3.11
+    its low 32 bits, so the full value names one workspace twice.
+    """
+    return [info.st_dev & 0xFFFFFFFF if os.name == "nt" else info.st_dev, info.st_ino]
+
+
 def same_path(first, second):
     if not first or not second:
         return False

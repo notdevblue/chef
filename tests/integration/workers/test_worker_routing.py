@@ -193,8 +193,8 @@ def test_native_spawn_refuses_a_disabled_role_under_its_adapter_name(tmp_path, m
     located = Located(str(tmp_path), str(adapter))
 
     def denial(runtime, name):
-        return subagents.host_preference_denial(
-            {"han_runtime": runtime, "tool_input": {"subagent_type": name}}, located)
+        return (subagents.host_preference_denial(
+            {"han_runtime": runtime, "tool_input": {"subagent_type": name, "model": "sonnet"}}, located) or (None,))[0]
 
     assert denial("claude", "orchard-dev-small") == "runtime_disabled"
     assert denial("claude", "orchard-contract-small") == "runtime_disabled"

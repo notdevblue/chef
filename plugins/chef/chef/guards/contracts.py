@@ -281,6 +281,7 @@ class Outcome:
     deny: str = ""
     messages: list = field(default_factory=list)
     code: str = ""
+    updated_input: dict = field(default_factory=dict)
 
 
 LITERAL_ARGUMENT = r'(?:[A-Za-z0-9_./:\\-]+|"[A-Za-z0-9_./:\\ -]+"|\'[A-Za-z0-9_./:\\ -]+\')'

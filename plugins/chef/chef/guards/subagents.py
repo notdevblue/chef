@@ -1,6 +1,7 @@
 import fnmatch
 import json
 import os
+import re
 import sys
 
 from chef.guards import mission as mission_guard
@@ -44,11 +45,10 @@ def is_spawn_tool(runtime, tool_name):
     return tool_name in SPAWN_TOOLS.get(runtime, SPAWN_TOOLS["claude"])
 
 
-def requested_type(payload):
-    """(이름, 읽지 못한 이유). 이유가 있으면 이름을 판정할 수 없음."""
-    runtime = payload.get("han_runtime", "claude")
-    if runtime == "grok" and payload.get("toolInputTruncated"):
-        return "", "도구 입력이 잘려 서브에이전트 이름을 판정할 수 없음"
+def parsed_input(payload):
+    """(도구 입력 객체, 읽지 못한 이유)."""
+    if payload.get("han_runtime") == "grok" and payload.get("toolInputTruncated"):
+        return {}, "도구 입력이 잘려 서브에이전트 이름을 판정할 수 없음"
     tool_input = payload.get("tool_input")
     if tool_input is None:
         tool_input = {}
@@ -56,9 +56,18 @@ def requested_type(payload):
         try:
             tool_input = json.loads(tool_input)
         except ValueError:
-            return "", "도구 입력을 JSON 으로 읽을 수 없어 서브에이전트 이름을 판정할 수 없음"
+            return {}, "도구 입력을 JSON 으로 읽을 수 없어 서브에이전트 이름을 판정할 수 없음"
     if not isinstance(tool_input, dict):
-        return "", "도구 입력이 객체가 아니어서 서브에이전트 이름을 판정할 수 없음"
+        return {}, "도구 입력이 객체가 아니어서 서브에이전트 이름을 판정할 수 없음"
+    return tool_input, ""
+
+
+def requested_type(payload):
+    """(이름, 읽지 못한 이유). 이유가 있으면 이름을 판정할 수 없음."""
+    runtime = payload.get("han_runtime", "claude")
+    tool_input, unreadable = parsed_input(payload)
+    if unreadable:
+        return "", unreadable
     keys = (TYPE_KEYS[runtime],) + (("subagentType",) if runtime == "grok" else ())
     for key in keys:
         value = tool_input.get(key)
@@ -157,29 +166,46 @@ def aliased_roles(adapter, name):
     return list(dict.fromkeys(found))
 
 
-def host_row_denial(runtime, logical, located):
+def model_family(value):
+    """Agent tool alias for a configured Claude id: claude-sonnet-5-5[1m] -> sonnet."""
+    tokens = re.split(r"[^a-z0-9]+", value.strip().lower()) if isinstance(value, str) else []
+    found = [token for token in tokens if token in ("opus", "sonnet", "haiku", "fable")]
+    return found[0] if len(found) == 1 and tokens[0] in ("claude", found[0]) else ""
+
+
+def host_row_denial(runtime, logical, prepared, passed_model):
+    """(code, detail) for one logical role, or None.
+
+    Enabled comes from the initial row. On Claude the Agent tool inherits the parent
+    model when ``model`` is omitted, so ("set_model", alias) has the hook pass the
+    configured one; a model of another configured stage is kept.
+    """
     from chef.workers import role_settings
 
     try:
-        prepared = role_settings.layers(
-            located.project if located else None,
-            runtime=runtime,
-            adapter_path=str(located.adapter_path) if located else None,
-        )
-        row = role_settings.resolve(runtime, logical, prepared=prepared, stage="initial")
+        rows = [role_settings.resolve(runtime, logical, prepared=prepared, stage=stage)
+                for stage in role_settings.STAGES]
     except role_settings.RoutingError as error:
-        return error.code
-    if row.get("enabled") is False:
-        return "runtime_disabled"
+        return error.code, ""
+    if rows[0].get("enabled") is False:
+        return "runtime_disabled", ""
+    models = [row["model"].strip() for row in rows if isinstance(row.get("model"), str)]
+    if runtime != "claude" or not models or "inherit" in models:
+        return None
+    wanted = list(dict.fromkeys(model_family(model) for model in models))
+    if "" in wanted:
+        return "model_mismatch", f"{logical} is configured for {models[0]}, which the Agent tool cannot set; dispatch the role"
+    if model_family(passed_model) not in wanted:
+        return "set_model", wanted[0]
     return None
 
 
 def host_preference_denial(payload, located):
-    """Refuse a native Chef role when this host runtime is disabled for it.
+    """(code, detail) refusing a native Chef role this host must not run as called.
 
-    The pre-tool hook has no mission stage, so the check uses the initial row.
+    The pre-tool hook has no mission stage, so enabled uses the initial row.
     A worse priority still allows the spawn when the host runtime is enabled.
-    Adapter role names and task-contract role names use the same enabled row
+    Adapter role names and task-contract role names use the same rows
     as the logical role they declare.
     """
     runtime = payload.get("han_runtime")
@@ -192,21 +218,29 @@ def host_preference_denial(payload, located):
         name = GROK_REVIEW_NAMES.get(name, name)
     token = name if name.startswith("chef:") else "chef:" + name
     from chef.roles import projection
+    from chef.workers import role_settings
 
     try:
-        logical = projection.logical_role(runtime, token)
+        logicals = [projection.logical_role(runtime, token)]
     except ValueError:
-        logical = None
-    if logical is not None:
-        return host_row_denial(runtime, logical, located)
-    if not located:
+        logicals = []
+    if not logicals and located:
+        try:
+            adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
+        except mission_guard.GuardOff:
+            return None
+        logicals = aliased_roles(adapter, name)
+    if not logicals:
         return None
     try:
-        adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
-    except mission_guard.GuardOff:
-        return None
-    for logical in aliased_roles(adapter, name):
-        denial = host_row_denial(runtime, logical, located)
+        prepared = role_settings.layers(
+            located.project if located else None, runtime=runtime,
+            adapter_path=str(located.adapter_path) if located else None)
+    except role_settings.RoutingError as error:
+        return error.code, ""
+    passed_model = parsed_input(payload)[0].get("model")
+    for logical in logicals:
+        denial = host_row_denial(runtime, logical, prepared, passed_model)
         if denial:
             return denial
     return None
@@ -224,11 +258,15 @@ def decide(payload):
     if not is_spawn_tool(runtime, payload.get("tool_name")):
         return outcome
     located = mission_guard.locate_adapter(payload)
-    denial = host_preference_denial(payload, located)
-    if denial:
+    denial, detail = host_preference_denial(payload, located) or (None, "")
+    if denial == "set_model":
+        outcome.updated_input = {**parsed_input(payload)[0], "model": detail}
+    elif denial:
         name, _ = requested_type(payload)
         outcome.code = denial
-        if denial == "runtime_disabled":
+        if detail:
+            outcome.deny = detail
+        elif denial == "runtime_disabled":
             from chef.roles import projection
             from chef.workers.dispatch import command
             token = name if isinstance(name, str) and name.startswith("chef:") else "chef:" + str(name or "")
@@ -246,13 +284,6 @@ def decide(payload):
                 except mission_guard.GuardOff:
                     adapter = {}
             outcome.deny = deny_reason(name, None, adapter, runtime)
-        return outcome
-    from chef.guards.subagent_models import model_denial
-
-    wrong_model = model_denial(payload, located)
-    if wrong_model:
-        outcome.code = "model_mismatch"
-        outcome.deny = wrong_model
         return outcome
     if not located:
         return outcome
@@ -286,6 +317,14 @@ def render_output(outcome):
         if outcome.code:
             specific["errorCode"] = outcome.code
         output["hookSpecificOutput"] = specific
+    elif outcome.updated_input:
+        # updatedInput replaces the whole input; deny and ask rules still apply to it.
+        output["hookSpecificOutput"] = {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "permissionDecisionReason": "chef role model from config: " + outcome.updated_input["model"],
+            "updatedInput": outcome.updated_input,
+        }
     return output
 
 
