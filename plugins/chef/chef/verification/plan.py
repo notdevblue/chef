@@ -6,6 +6,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from chef.infrastructure.fingerprints import implementation_digest
@@ -49,13 +50,12 @@ def command_runtime(project, command):
     if not cwd.is_dir():
         raise VerificationError(f"명령 cwd 폴더 없음: {cwd}", "preflight")
     name = command["argv"][0]
-    local = (cwd / name).resolve()
-    executable = local
-    if not local.is_file():
-        search_path = os.pathsep.join(str((cwd / entry).resolve()) for entry in tool_search_path().split(os.pathsep))
-        found = ""
-        if not Path(name).is_absolute() and Path(name).parent == Path("."):
-            found = shutil.which(name, path=os.pathsep.join([str(cwd), search_path])) or ""
+    executable = (cwd / name).resolve()
+    if not executable.is_file():
+        first = [str(Path(sys.executable).absolute().parent)] if os.name == "nt" else []  # as python_environment
+        search_path = os.pathsep.join([*first, *(str((cwd / entry).resolve()) for entry in tool_search_path().split(os.pathsep))])
+        plain = not Path(name).is_absolute() and Path(name).parent == Path(".")
+        found = (shutil.which(name, path=os.pathsep.join([str(cwd), search_path])) or "") if plain else ""
         if not found:
             raise VerificationError(f"실행 파일 없음: {name}", "preflight")
         executable = Path(found).resolve()

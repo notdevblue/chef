@@ -1,10 +1,13 @@
 """Verification input selection stays linear and rejects resolved control characters."""
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
 from chef.verification.contracts import VerificationError, file_hash
+from chef.verification.plan import command_runtime
 from chef.verification.inputs import (
     input_matcher,
     parse_input_entry,
@@ -55,6 +58,14 @@ def test_command_inputs_resolve_once_per_declaration(tmp_path, monkeypatch):
         if any(input_matcher(*parse_input_entry(root, item))(key) for item in ("src/f0.txt", "src/f1.txt", "src/nested")):
             oracle[key] = value
     assert selected == oracle == {"src/f0.txt": "hash", "src/f1.txt": "hash", "src/nested/extra.txt": "hash"}
+    if os.name == "nt":
+        # A coordinator check names the python a worker ran: this interpreter's folder comes first.
+        other = tmp_path / "bin"
+        other.mkdir()
+        (other / "python.exe").write_bytes(b"other")
+        monkeypatch.setenv("PATH", str(other))
+        resolved = command_runtime(str(root), {"argv": ["python", "-V"]})["executable"]
+        assert Path(resolved).parent == Path(sys.executable).absolute().parent
 
 
 def test_snapshot_rejects_control_characters_on_resolved_paths(tmp_path):
