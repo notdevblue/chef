@@ -144,11 +144,8 @@ def role_config(runtime, role, settings=None):
         "scope. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
     if tool_policy.query_only(role):
         config["instructions"] += (
-            "\nRead-only execution: use the host's Read/Grep/Glob tools when available. "
-            "Perforce queries (info, where, fstat, opened, diff, diff2, describe, print, changes, files, "
-            "have, ignores, filelog, annotate, dirs) require the registered project read-query provider; print -o is forbidden. "
-            "Do not read through python -c, arbitrary interpreter scripts, shell substitutions, redirection or write pipelines. "
-            "If a required operation is denied, report the exact command and reason without retrying a wrapper.")
+            "\nRead-only role: the shell is available for builds, queries and inspection. "
+            "Do not modify, check out, revert or submit files, and do not change mission or approval state.")
     config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
     return config
 

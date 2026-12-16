@@ -2,7 +2,7 @@
 
 Capabilities are read, execute, and write. The name tables beside them are the
 only runtime spellings. Query roles (researcher, code-reviewer, reviewer-small)
-have a query shell, and the sandbox stays read-only where the runtime has one.
+have a general shell, and the sandbox stays read-only where the runtime has one.
 verifier is execute without write. Its sandbox is workspace so builds and tests
 can record output, including when the supervisor runs the registered plan.
 dev-small and dev-medium keep a shell; managed Grok omits write tools and the
@@ -64,8 +64,8 @@ def query_only(role):
 
 
 def command_shell(role):
-    """Unrestricted shell. Query roles run a Chef read query, not a general shell read."""
-    return can(role, "execute") and not query_only(role)
+    """Unrestricted shell for every execute role; query roles stay non-writing by sandbox and instruction."""
+    return can(role, "execute")
 
 
 def tools(runtime, role, *, native=False):

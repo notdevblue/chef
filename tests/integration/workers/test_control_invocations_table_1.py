@@ -214,8 +214,9 @@ def test_owner_control_3(tmp_path, capsys):
                         native = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Read",
                                   "tool_input": {"file_path": str(outside)}}
                         assert context.denial(native)
-                        assert context.denial(payload(worker, "cat chapter.txt", "Bash"))
-                        assert context.denial(payload(worker, "Get-Content -LiteralPath chapter.txt", "PowerShell"))
+                        # Read roles have a general shell; only native reads stay scoped.
+                        assert context.denial(payload(worker, "cat chapter.txt", "Bash")) == ""
+                        assert context.denial(payload(worker, "Get-Content -LiteralPath chapter.txt", "PowerShell")) == ""
                         worker["readOperations"] = {"sources": {str(outside.resolve()): hashlib.sha256(outside.read_bytes()).hexdigest()}}
                         assert context.denial(native) == ""
                     if case_id == 'test_registered_query_does_not_use_the_general_state_mutation_exception':
@@ -271,7 +272,7 @@ def test_owner_control_4(tmp_path, capsys):
         ('test_state_read_policy_uses_the_execution_parser', [{'arguments': arguments} for arguments in [['status', '--runtime', 'codex'], ['unit', 'list', '--status', 'doing'], ['question', 'check'], ['reference', 'show', '--input', 'references.json']]]),
         ('test_state_read_policy_rejects_mutation_or_invalid_options', [{'arguments': arguments} for arguments in [['unit', 'set', 'Q1', '--status', 'done'], ['mission', 'set', '--state', 'done'], ['unit', 'list', '--state', 'done'], ['status', '--runtime', 'unsupported'], ['question', 'check', '--approval', 'approved'], ['--help']]]),
         ('test_unified_control_reads_share_cli_argument_validation', [{'arguments': arguments, 'expected': expected} for arguments, expected in [(['context', '--runtime', 'claude', '--json'], True), (['context', '--runtime', 'invalid'], False), (['context', '--runtime', 'codex', '--repair'], False), (['context', '--runtime', 'codex', '--help'], False), (['mission', 'context', '--runtime', 'grok'], True), (['mission', 'set', '--state', 'done'], False), (['config', 'show', '--runtime', 'codex', '--role', 'researcher', '--stage', 'initial'], False), (['config', 'show', '--runtime', 'invalid'], False), (['config', 'register-native', '--runtime', 'codex'], False), (['config', 'show', '--repair'], False)]]),
-        ('test_read_workers_cannot_gain_python_execution_through_control_queries', [{'options': options} for options in ['"-cprint(123)"', '-mmodule', '-X presite=module']]),
+        ('test_read_workers_run_interpreter_options_as_general_shell', [{'options': options} for options in ['"-cprint(123)"', '-mmodule', '-X presite=module']]),
         ('test_read_workers_reject_a_fake_interpreter_even_with_a_real_control_script', [{}]),
     ]
     table_root = tmp_path
@@ -294,11 +295,12 @@ def test_owner_control_4(tmp_path, capsys):
                         arguments = values['arguments']
                         expected = values['expected']
                         assert verification.control_read(str(verification.UNIFIED), arguments) is expected
-                    if case_id == 'test_read_workers_cannot_gain_python_execution_through_control_queries':
+                    if case_id == 'test_read_workers_run_interpreter_options_as_general_shell':
                         options = values['options']
                         worker["role"] = "researcher"
                         value = f'"{sys.executable}" {options} "{verification.UNIFIED}" context --runtime codex'
-                        assert context.denial(payload(worker, value))
+                        # Read roles have a general shell, so interpreter options are ordinary commands.
+                        assert context.denial(payload(worker, value)) == ""
                     if case_id == 'test_read_workers_reject_a_fake_interpreter_even_with_a_real_control_script':
                         worker["role"] = "researcher"
                         fake = tmp_path / "python.exe"
