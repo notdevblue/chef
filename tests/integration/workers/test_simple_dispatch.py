@@ -66,8 +66,20 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
             assert output["unit"] == unit and "three apples" in (root / "state/sample" / output["resultFile"]).read_text(encoding="utf-8") and not {"key", "token", "brief", "result"}.intersection(output)
     assert len(launches) == 3
     assert not list((root / "state/sample").glob("*.json"))
-    assert len(Store(root / "state/sample/workers").list()) == 3
+    jobs = Store(root / "state/sample/workers").list()
+    assert len(jobs) == 3
     assert Store().list() == []
+    spec = root / "state/sample/spec.md"
+    spec.write_text("# Spec\n\nCount only ripe apples.\n", encoding="utf-8")
+    retry = ["R1", "--role", "researcher", "--retry"]
+    assert not mission.decide(host(root, retry, runtime, tool_use_id="spec-retry")).deny
+    capsys.readouterr()
+    assert dispatch.main(retry) == 0
+    capsys.readouterr()
+    fresh = [item for item in Store(root / "state/sample/workers").list() if item["key"] not in {job["key"] for job in jobs}]
+    assert len(fresh) == 1
+    assert any(path.endswith("spec.md") for path in fresh[0]["request"]["inputPaths"])
+    assert "Count only ripe apples." in fresh[0]["request"]["prompt"]
 
 def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     root, launches = project

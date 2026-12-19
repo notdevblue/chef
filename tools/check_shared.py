@@ -26,6 +26,7 @@ REQUIRED_REFERENCES = (
     "templates/answered.md",
     "templates/design-confirm.md",
     "templates/mission.md",
+    "templates/spec.md",
     "templates/report.md",
     "templates/question.json",
     "templates/units.tsv",
