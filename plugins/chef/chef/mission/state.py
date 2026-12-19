@@ -115,6 +115,7 @@ from chef.mission.storage import (
     write_text,
 )
 from chef.mission import evidence as file_evidence
+from chef.mission import spec as mission_spec
 from chef.mission import managed_plans
 from chef.mission import unit_contracts
 from chef.mission import unit_input
@@ -558,15 +559,14 @@ def cmd_context(ctx, args):
             "status": "needs-replan" if overdue else "current",
             "active": [row["id"] for row in active], "ready": [row["id"] for row in ready],
             "overdue": overdue, "summary": lines[:3],
-            "approvalSources": [ctx.path("mission.md"), *[
+            "approvalSources": mission_spec.sources(ctx.folder, [ctx.path("mission.md"), *[
                 str(question_records.source_path(ctx.folder, name))
-                for name in question_records.document_names(ctx.folder)]],
-            "unitSource": ctx.path(UNITS_FILE), "decisionSource": ctx.path(DECISIONS_FILE),
-            "recentDecisions": [{"id": row["id"], "what": row["what"][:120]} for row in decisions[-4:]],
+                for name in question_records.document_names(ctx.folder)]]),
+            "unitSource": ctx.path(UNITS_FILE),
+            **mission_spec.context_json(ctx.folder, decisions),
             "semanticApproval": "read_original_sources",
         }, ensure_ascii=False)]
-    for row in decisions[-4:]:
-        lines.append(f"{row['id']}: {row['what'][:120]} → {row['chosen'][:180]}")
+    lines.extend(mission_spec.context_lines(ctx.folder, decisions))
     lines.append(f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
     lines.append(f"전체 판정·결정·질문 원본: {ctx.folder} (관련 단위·번호만 조회)")
     return lines
@@ -724,7 +724,7 @@ def cmd_brief(ctx, args):
         "schema": 1,
         "unit": args.id,
         **{name: row[name] for name in EDITABLE_FIELDS},
-        "approvalSources": [ctx.path("mission.md")],
+        "approvalSources": mission_spec.sources(ctx.folder, [ctx.path("mission.md")]),
     }
     contract = unit_contracts.status(ctx.folder, row)
     if contract:

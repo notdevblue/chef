@@ -16,7 +16,7 @@ from chef.infrastructure.process import child_env, wait_pid
 from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
-from chef.mission import unit_contracts
+from chef.mission import spec as mission_spec, unit_contracts
 from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
@@ -241,6 +241,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     if extra.strip():
         request["prompt"] = (request["prompt"] + "\n\nRole-specific instructions:\n" if reuse else "") + extra
+    mission_spec.attach(request, owner)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")
@@ -261,7 +262,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
         raise ValueError("stage must be initial, followup or escalated")
     request["stage"] = stage
     from chef.workers.verification import bind
-
     request["verification"] = bind(request, owner)
     project = request["project"]
     request["files"] = project_paths(project, request.get("files", []), "files")

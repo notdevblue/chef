@@ -165,7 +165,8 @@ def cmd_question_answer(ctx, args):
             status, reason = args.approval
             payload["approval"] = {"status": status, "reason": reason}
     record = question_records.answer_document(ctx.folder, args.name, payload)
-    return [f"답변 저장: {record['id']}.md (revision {record['revision']})"]
+    return [f"답변 저장: {record['id']}.md (revision {record['revision']})",
+            "규칙·스펙이 바뀌었으면 spec.md 해당 항목을 덮어쓸 것"]
 
 
 def reply_payload(revision):

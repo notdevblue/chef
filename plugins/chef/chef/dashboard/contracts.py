@@ -135,11 +135,12 @@ FILE_URL = re.compile(r"file:///([^\s)>\]\"'`]*)")
 NATURAL_SPLIT = re.compile(r"(\d+)")
 
 
-DOC_FIRST = ("mission.md", "report.md")
+DOC_FIRST = ("mission.md", "spec.md", "report.md")
 
 
 SYSTEM_DOCUMENTS = {
     "mission.md",
+    "spec.md",
     mission_state.UNITS_FILE,
     mission_state.LEDGER_FILE,
     mission_state.DECISIONS_FILE,

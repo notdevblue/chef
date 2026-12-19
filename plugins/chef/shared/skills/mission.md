@@ -21,6 +21,7 @@ SessionStart repeats this section while a mission is ACTIVE.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
 - Three review rounds or a passed timebox means stop, diagnose, and ask; it never permits publishing without review.
 - After compaction or resume, run `mission context` and re-read this procedure before the next action.
+- When a user answer confirms or changes a rule, overwrite that topic in `spec.md`. Check `spec.md` before asking or writing a design. Leave one-off operational notes out of it.
 
 ## Entry
 
@@ -49,7 +50,8 @@ Replace `open` with `resume` or `close`. Hooks do not write ACTIVE. After a succ
 | Record | What it holds |
 | --- | --- |
 | `mission.md` | Goal, stage, approvals. Keep the `## 목표` heading. |
-| `units.tsv`, `ledger.tsv`, `decisions.tsv` | Briefs, verdicts, provisional `[~]` decisions. CLI only. |
+| `spec.md` | Current confirmed spec. Overwrite topics in place. |
+| `units.tsv`, `ledger.tsv`, `decisions.tsv` | Briefs, verdicts, decision history. CLI only. |
 | `questions/<id>.json` | Questions and answers. Question CLI only. |
 | `confirm-*.md`, `ask-*.md`, `details/`, `report.md` | Human documents. See [question-records.md](../../skills/mission/references/question-records.md) and [human-writing.md](../../skills/mission/references/human-writing.md). |
 
