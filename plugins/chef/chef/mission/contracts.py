@@ -18,7 +18,7 @@ FAILED = 1
 TEMPLATES_DIR = os.path.join(SKILLS_DIR, "mission", "references", "templates")
 
 
-TEMPLATE_FILES = ("mission.md", "units.tsv", "ledger.tsv", "decisions.tsv", "report.md")
+TEMPLATE_FILES = ("mission.md", "spec.md", "units.tsv", "ledger.tsv", "decisions.tsv", "report.md")
 
 
 ID_TEMPLATES = ("mission.md", "report.md")
@@ -34,6 +34,9 @@ LEDGER_FILE = "ledger.tsv"
 
 
 DECISIONS_FILE = "decisions.tsv"
+
+
+SPEC_FILE = "spec.md"
 
 
 SHARED_DOCUMENTS_FILE = "shared-documents.tsv"
@@ -66,6 +69,7 @@ SHARED_DOCUMENTS_HEADER = ("path", "sha256", "at")
 
 SYSTEM_DOCUMENTS = {
     "mission.md",
+    SPEC_FILE,
     UNITS_FILE,
     LEDGER_FILE,
     DECISIONS_FILE,
