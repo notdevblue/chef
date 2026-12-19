@@ -21,10 +21,10 @@
   "plugins/chef/chef/slots/configuration.py": 418,
   "plugins/chef/chef/verification/execution.py": 674,
   "plugins/chef/chef/verification/plan.py": 453,
-  "plugins/chef/chef/verification/reviews.py": 432,
-  "plugins/chef/chef/verification/runner.py": 447,
+  "plugins/chef/chef/verification/reviews.py": 425,
+  "plugins/chef/chef/verification/runner.py": 445,
   "plugins/chef/chef/workers/backends.py": 730,
-  "plugins/chef/chef/workers/controller.py": 842,
+  "plugins/chef/chef/workers/controller.py": 840,
   "plugins/chef/chef/workers/native_identity.py": 450,
   "plugins/chef/chef/workers/store.py": 505
 }

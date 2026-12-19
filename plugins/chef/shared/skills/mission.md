@@ -65,7 +65,7 @@ The unit brief is the prompt. Config chooses the runtime, model, and effort. Use
 
 Research is read-only. New screens, rules, or data need a PoC; a bug fix with an approved spec can skip A. Publish A only after every design stage, and record it with `mission set --poc <path>`.
 
-B is a plan of units that can finish within an hour, added with `unit add`. Parallel units have disjoint files. Implementation starts from `reference snapshot` and `brief <id> --references <bundle>`. Use implementSmall for a fully specified small change. Verification, review, `closed-low`, and `complete` are in [verification-workflow.md](../../skills/mission/references/verification-workflow.md). Tests alone are not completion.
+B is a plan of units that can finish within an hour, added with `unit add`. Parallel units have disjoint files. Implementation starts from `reference snapshot` and `brief <id> --references <bundle>`. Use implementSmall for a fully specified small change. Verification, review, and `complete` are in [verification-workflow.md](../../skills/mission/references/verification-workflow.md). Tests alone are not completion.
 
 After the units, one integration review and one read-only audit. C is the human report. A submit request covers the named changelists only. Then `mission set --state 닫힘` and close. Plan approval is not submit approval.
 

@@ -131,7 +131,6 @@ def argument_parser(*, strict=False):
     unit_options(run)
     run.set_defaults(host_role=None, host_tool=None, stored_brief=False)
     run.add_argument("--record-review", action="store_true", help="record the completed bound review automatically")
-    run.add_argument("--close-low", action="store_true", help="have reviewer-small check and close the current Low IDs")
     for name in ("native-result", "supervise"):
         command = sub.add_parser(name)
         command.add_argument("--key", required=True)
@@ -150,10 +149,8 @@ def run_request(args):
         raise ValueError("expected the worker run operation")
     request = build(args, managed=True)
     request["managedExecution"] = True
-    if args.record_review or args.close_low:
+    if args.record_review:
         request["recordReview"] = True
-    if args.close_low:
-        request["closeLow"] = True
     for field, name in (("mode", "mode"), ("profile", "profile"),
                         ("allowed_profile", "allowedProfiles"), ("stage", "stage")):
         value = getattr(args, field)

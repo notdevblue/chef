@@ -884,7 +884,7 @@ def cmd_review(ctx, args):
         require_structured=unified,
     )
     review = verification.read_json(path)
-    return [f"리뷰 {args.id} {args.status} {args.kind} | {path}", *review.get("diagnostics", [])]
+    return [f"리뷰 {args.id} {review['status']} {args.kind} | {path}", *review.get("diagnostics", [])]
 
 
 def cmd_review_open(ctx, args):
