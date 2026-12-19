@@ -295,4 +295,4 @@ def denial(payload):
         files = data["owner"].get("files", [])
         if files and not any(same_path(path, os.path.join(data["cwd"], item)) for item in files):
             return "worker write is outside the assigned files"
-    return project_denial(payload, data)
+    return ""

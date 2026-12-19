@@ -290,17 +290,18 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
     assert "Read the orchard handbook." in " ".join(calls[0])
 
 def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scoped(tmp_path, monkeypatch):
-    data = {"phase": "work", "role": "dev-small", "backend": "codex", "cwd": str(tmp_path),
-            "owner": {"session": "owner", "runtime": "codex", "state": str(tmp_path / "state"),
-                      "files": ["assigned.txt"]}}
+    from chef.runtimes.hermes import workers
+    state, calls = str(tmp_path / "state"), []
+    data = {"phase": "work", "role": "dev-small", "backend": "codex", "cwd": str(tmp_path), "guard": ["guard"],
+            "owner": {"session": "owner", "runtime": "codex", "state": state, "files": ["assigned.txt"]}}
     monkeypatch.setattr(context, "read", lambda: data)
-    payload = {"cwd": str(tmp_path), "session_id": "native", "tool_name": "PowerShell",
-               "tool_input": {"command": "build.cmd", "workdir": ".."}}
-    assert context.denial(context.normalize(payload, "codex")) == ""
-    calls = []
-    monkeypatch.setattr(context, "project_denial", lambda p, d: calls.append(p) or "")
-    edit = {**payload, "tool_name": "Write", "tool_input": {"file_path": "other.txt"}}
-    assert "outside the assigned files" in context.denial(context.normalize(edit, "codex"))
-    assert not calls
+    monkeypatch.setattr(context, "project_denial", lambda p, d, **k: calls.append(p["tool_name"]) or "")
+    monkeypatch.setattr(workers, "project_denial", lambda p, env=None: calls.append("hermes:" + p["tool_name"]) or "")
+    shell = {"cwd": data["cwd"], "session_id": "native", "tool_name": "PowerShell", "tool_input": {"command": "build.cmd", "workdir": ".."}}
+    edit = {**shell, "tool_name": "Write", "tool_input": {"file_path": "other.txt"}}
+    assert context.denial(context.normalize(shell, "codex")) == "" and "outside the assigned files" in context.denial(context.normalize(edit, "codex"))
     edit["tool_input"]["file_path"] = "assigned.txt"
-    assert context.denial(context.normalize(edit, "codex")) == "" and len(calls) == 1
+    assert context.denial(context.normalize(edit, "codex")) == "" and not calls
+    data["owner"]["lease"] = True; context.project_lifecycle(data, "ChefWorkerPrepare"); context.project_lifecycle(data, "ChefWorkerFinalize")
+    mission.decide({**edit, "han_hermes_worker": {"state": state, "cwd": data["cwd"], "guard": data["guard"]}}); mission.decide({**shell, "han_hermes_worker": {"state": state, "cwd": data["cwd"], "guard": data["guard"]}})
+    assert calls == ["ChefWorkerPrepare", "ChefWorkerFinalize", "hermes:PowerShell"]
