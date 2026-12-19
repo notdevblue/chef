@@ -206,13 +206,11 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
         raise ValueError("worker request must be an object")
     request = dict(value)
     request.pop("timeout", None)
-    for flag in ("managedExecution", "recordReview", "closeLow"):
+    for flag in ("managedExecution", "recordReview"):
         if type(request.get(flag, False)) is not bool:
             raise ValueError(f"{flag} must be a boolean")
     if request.get("recordReview") and not (request.get("managedExecution") and request.get("reviewKind")):
         raise ValueError("automatic review recording requires a supervised bound review")
-    if request.get("closeLow") and not request.get("recordReview"):
-        raise ValueError("closeLow requires automatic review recording")
     for key in ("requestId", "unit", "role", "ownerSession", "mission"):
         text(request.get(key), key)
     reuse = request.pop("useStoredBrief", False)

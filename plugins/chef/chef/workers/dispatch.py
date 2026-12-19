@@ -48,7 +48,6 @@ def parser():
     value.add_argument("--mode", choices=controller.MODES, help=argparse.SUPPRESS)
     value.add_argument("--profile", help=argparse.SUPPRESS)
     value.add_argument("--stage", choices=("initial", "followup", "escalated"), help=argparse.SUPPRESS)
-    value.add_argument("--close-low", action="store_true", help=argparse.SUPPRESS)
     action = value.add_mutually_exclusive_group()
     action.add_argument("--cancel", action="store_true")
     action.add_argument("--reconcile", action="store_true", help="record stopped partial edits, then the job can be retried")
@@ -62,8 +61,6 @@ def arguments(argv, runtime="", shell=""):
         args.role = controller.role_name(args.role)
     except ValueError as error:
         fail(str(error), ["dispatch", "--help"], runtime, shell)
-    if args.close_low and args.role != "reviewer-small":
-        fail("--close-low requires reviewer-small", ["dispatch", "--help"], runtime, shell)
     return args
 
 
@@ -130,8 +127,6 @@ def current(payload, args):
     request["managedExecution"] = True
     if args.role in ("code-reviewer", "reviewer-small"):
         request["recordReview"] = True
-    if args.close_low:
-        request["closeLow"] = True
     for key in ("mode", "profile", "stage"):
         if getattr(args, key) is not None:
             request[key] = getattr(args, key)

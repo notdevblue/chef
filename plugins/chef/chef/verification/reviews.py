@@ -68,30 +68,22 @@ def review_history(folder, unit):
     return history
 
 
-def first_origin(history, identity):
-    for _, review in reversed(history):
-        for finding in review.get("findings", []):
-            if finding.get("id") == identity:
-                return finding.get("origin")
-    return ""
-
-
-def require_closed_low(history, prior_open, findings, resolved):
-    if not history or history[0][1].get("status") != "findings":
-        raise VerificationError("closed-low 는 직전 리뷰가 findings 일 때만 기록할 수 있음(연속 닫기 금지)")
-    if not prior_open:
-        raise VerificationError("closed-low 로 닫을 직전 구조화 지적이 없음")
-    if history[0][1].get("inputChangedDuringReview"):
-        raise VerificationError(
-            "직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것"
-        )
+def settle_low_findings(path, history):
+    source = path if isinstance(path, dict) else read_json(path)
+    if not isinstance(source, dict):
+        raise VerificationError("지적 입력은 JSON 객체여야 함")
+    findings, resolved, suggestions = source.get("findings"), source.get("resolvedIds", []), source.get("suggestions", [])
+    if not isinstance(findings, list) or not isinstance(resolved, list) or not isinstance(suggestions, list):
+        return dict(source)
+    lows = [item for item in findings if isinstance(item, dict) and item.get("severity") == "low"]
+    blocking = [item for item in findings if not (isinstance(item, dict) and item.get("severity") == "low")]
+    resolved = list(resolved)
+    prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])} if history else {}
+    blocking_ids = {item.get("id") for item in blocking if isinstance(item, dict)}
     for identity, finding in prior_open.items():
-        if finding.get("severity") != "low" or first_origin(history, identity) == "regression":
-            raise VerificationError(f"closed-low 는 Low 이고 회귀가 아닌 지적만 닫을 수 있음: {identity}")
-    if findings or not set(prior_open) <= set(resolved):
-        raise VerificationError(
-            "closed-low 는 findings 가 비어 있고 resolvedIds 가 직전 지적을 모두 덮어야 함"
-        )
+        if finding.get("severity") == "low" and identity not in blocking_ids and identity not in resolved:
+            resolved.append(identity)
+    return {**source, "findings": blocking, "resolvedIds": resolved, "suggestions": [*suggestions, *lows]}
 
 
 def lowered_severity(previous, current):
@@ -123,8 +115,6 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     prior_open = {}
     if history:
         prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])}
-    if status == "closed-low":
-        require_closed_low(history, prior_open, findings, resolved)
     ids = set()
     for finding in findings:
         if (
@@ -170,15 +160,21 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
                 raise VerificationError("regression 은 새 id 와 이전 해소 지적의 relatedId 가 필요함")
         else:
             raise VerificationError("지적 origin 은 new·unresolved·regression 이어야 함")
+    listed, fixed = len(findings), len(resolved)
+    settled = settle_low_findings(
+        {"findings": findings, "resolvedIds": resolved, "suggestions": suggestions}, history
+    )
+    findings, resolved, suggestions = settled["findings"], settled["resolvedIds"], settled["suggestions"]
+    ids = {finding["id"] for finding in findings}
     if any(identity not in prior_open for identity in resolved):
         raise VerificationError("resolvedIds 는 직전 미해소 지적만 참조할 수 있음")
     if set(prior_open) != (ids & set(prior_open)) | set(resolved):
         raise VerificationError("직전 미해소 지적은 이번 지적 또는 resolvedIds 에 남겨야 함")
-    if status in PASSING_REVIEW_STATUSES and findings or status == "findings" and not findings:
+    if status in PASSING_REVIEW_STATUSES and findings:
         raise VerificationError("리뷰 상태와 구조화된 미해소 지적이 다름")
-    if findings_count != -1 and findings_count != len(findings):
+    if findings_count != -1 and findings_count != listed:
         raise VerificationError("findings-count 와 구조화된 지적 수가 다름")
-    if fixed_count != -1 and fixed_count != len(resolved):
+    if fixed_count != -1 and fixed_count != fixed:
         raise VerificationError("fixed-count 와 resolvedIds 수가 다름")
     result = {
         "findings": findings,
@@ -209,11 +205,17 @@ def record_review(
     *,
     require_structured=False,
     worker_job="",
-    worker_diff=None,
 ):
     if findings_count < -1 or fixed_count < -1:
         raise VerificationError("지적·해소 수는 0 이상 또는 미기록(-1)이어야 함")
-    if (
+    receipt = read_json(receipt_path)
+    validate_receipt(project, folder, unit, receipt, settings=settings)
+    validate_latest(folder, unit, receipt_path)
+    report = Path(evidence).resolve()
+    if not report.is_file() or not reviewer.strip():
+        raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
+    history = review_history(folder, unit)
+    if not findings_input and (
         status in PASSING_REVIEW_STATUSES
         and findings_count > 0
         or status == "findings"
@@ -222,13 +224,6 @@ def record_review(
         raise VerificationError("리뷰 상태와 남은 지적 수가 다름")
     if status == "closed-low" and not findings_input:
         raise VerificationError("closed-low 는 직전 지적을 해소한 findings-input 이 필요함")
-    receipt = read_json(receipt_path)
-    validate_receipt(project, folder, unit, receipt, settings=settings)
-    validate_latest(folder, unit, receipt_path)
-    report = Path(evidence).resolve()
-    if not report.is_file() or not reviewer.strip():
-        raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
-    history = review_history(folder, unit)
     if not findings_input and history and history[0][1].get("findings"):
         raise VerificationError("직전 구조화된 미해소 지적은 findings-input 으로 해소·이월해야 함")
     review = {
@@ -254,19 +249,17 @@ def record_review(
     }
     if worker_job:
         review["workerJob"] = worker_job
-    if worker_diff:
-        review.update(workerDiff=worker_diff["path"], workerDiffHash=worker_diff["sha256"])
     if history:
         review["previousReview"] = history[0][0]
         review["previousReviewHash"] = file_hash(history[0][0])
     if findings_input:
         review.update(structured_findings(findings_input, history, status, findings_count, fixed_count,
                                           require_structured=require_structured))
-    if status == "closed-low":
-        review["closedLowIds"] = list(review["resolvedIds"])
+        if not review["findings"] and review["status"] != "clean":
+            review["status"] = status = "clean"
     if review["round"] >= 3 and status not in PASSING_REVIEW_STATUSES:
         review["diagnostics"].append(
-            "리뷰 3회 이상: 남은 지적이 Low뿐이고 회귀가 아니면 수정 diff를 확인해 closed-low 로 닫고, 아니면 지적 원인·해소 근거·범위를 진단한 뒤 질문할 것"
+            "리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것"
         )
     if any(finding["origin"] in ("unresolved", "regression") for finding in review.get("findings", [])):
         review["diagnostics"].append("반복 지적: 원인과 이전 해소 근거를 다시 확인할 것")
@@ -297,7 +290,7 @@ def record_review(
         review["copies"] = copy_snapshot_files(project, receipt["snapshot"], copy_store(folder, unit))
     if isinstance(findings_input, dict):
         source = directory / f"{unit}-findings-{uuid.uuid4().hex}.json"
-        write_json(source, findings_input)
+        write_json(source, settle_low_findings(findings_input, history))
         review.update(findingsSource=str(source.resolve()), findingsSourceHash=file_hash(source))
     path = directory / f"{name}.json"
     write_json(path, review)
