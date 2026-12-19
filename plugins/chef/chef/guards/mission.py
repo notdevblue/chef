@@ -833,7 +833,7 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
             return Outcome(deny=denied)
     if payload.get("han_hermes_worker"):
         from chef.runtimes.hermes.workers import project_denial, worker_denial
-        denied = worker_denial(payload) or project_denial(payload)
+        denied = worker_denial(payload) or ("" if payload.get("tool_name") in (*WRITE_TOOLS, *question_write_guard.PATCH_TOOLS) else project_denial(payload))
         if denied:
             return Outcome(deny=denied)
     payload = question_write_guard.resolved_payload(payload)

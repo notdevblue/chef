@@ -48,7 +48,6 @@ def snapshot(cwd, names):
 
 def authorize(data, cwd, path, content):
     from chef.guards import mission
-    from chef.workers import context
     from chef.workers.identity import applied_edit, observed_session
 
     owner = data["owner"]
@@ -71,7 +70,7 @@ def authorize(data, cwd, path, content):
                "tool_input": {"file_path": str(path), "content": content or "",
                               "operation": "delete" if content is None else "write"},
                "han_worker": data}
-    denied = context.denial(payload) or mission.decide(payload).deny
+    denied = mission.decide(payload).deny
     if denied:
         raise ValueError("proposed edit guard denied: " + denied)
 
