@@ -77,6 +77,22 @@ def recordings(tmp_path, monkeypatch, runtime):
     options = {"workspace": root, "owner_session": OWNER, "owner_runtime": runtime, "native_role": ROLE}
     return binding, parent, options, hook, meta
 
+def claude_child(path, root, attachments=(), user_update=None):
+    records, parent = [], None
+    for index, update in enumerate(attachments):
+        record = {"type": "attachment", "attachment": {"type": "queued_command"}, "uuid": "attach-" + str(index),
+                  "parentUuid": parent, "isSidechain": True, "sessionId": OWNER, "agentId": ACTOR, **update}
+        records.append(record)
+        parent = record.get("uuid")
+    user = {"sessionId": OWNER, "agentId": ACTOR, "isSidechain": True, "type": "user", "cwd": root,
+            "parentUuid": parent, **(user_update or {})}
+    path.write_bytes(b"".join(line(item) for item in (*records, user)))
+    raw = line(user)
+    proof = {"path": str(path), "firstRecordSha256": hashlib.sha256(raw).hexdigest()}
+    if records:
+        proof["firstRecordOffset"] = path.stat().st_size - len(raw)
+    return proof
+
 @pytest.mark.parametrize("runtime,worker_session", [("claude", OWNER), ("codex", ACTOR), ("grok", WORKER)])
 def test_real_native_shapes_bind_owner_and_worker(scratch, monkeypatch, runtime, worker_session):
     binding, owner, options, hook, _ = recordings(scratch, monkeypatch, runtime)
@@ -125,6 +141,23 @@ def test_copied_records_and_non_boundary_offsets_are_rejected(scratch, monkeypat
         verify_native(binding, {**owner, "path": str(copied)}, **options)
     with pytest.raises(ValueError, match="record boundary"):
         verify_native(binding, {**owner, "spawnRecordOffset": owner["spawnRecordOffset"] - 1}, **options)
+    child = Path(binding["metadata"]["path"])
+    root = options["workspace"]
+    proof = claude_child(child, root, attachments=({}, {"sessionId": "other-owner"}))
+    with pytest.raises(ValueError):
+        verify_native({**binding, "metadata": proof}, owner, **options)
+    proof = claude_child(child, root, attachments=({"agentId": "other-actor"},))
+    with pytest.raises(ValueError):
+        verify_native({**binding, "metadata": proof}, owner, **options)
+    proof = claude_child(child, root, attachments=({"parentUuid": "broken-parent"},))
+    with pytest.raises(ValueError):
+        verify_native({**binding, "metadata": proof}, owner, **options)
+    proof = claude_child(child, root, attachments=({"type": "assistant"},))
+    with pytest.raises(ValueError):
+        verify_native({**binding, "metadata": proof}, owner, **options)
+    proof = claude_child(child, root)
+    proof["firstRecordOffset"] = 0
+    assert verify_native({**binding, "metadata": proof}, owner, **options)["agentId"] == ACTOR
 
 def test_grok_hook_cannot_be_proven_with_a_role_label_alone(scratch, monkeypatch):
     binding, owner, options, hook, _ = recordings(scratch, monkeypatch, "grok")
@@ -156,6 +189,12 @@ def test_discovery_emits_real_beginning_and_spawn_record_proofs(scratch, monkeyp
     assert value["principal"] == verify_native(binding, owner, **options)
     with pytest.raises((OSError, ValueError)):
         discover_native(**options, agent_id="not-spawned")
+    child = Path(binding["metadata"]["path"])
+    for attachments in (({},), ({}, {})):
+        proof = claude_child(child, options["workspace"], attachments=attachments)
+        value = discover_native(**options, agent_id=ACTOR)
+        assert value["actorBinding"]["metadata"] == proof
+        assert value["principal"] == verify_native(value["actorBinding"], value["ownerMetadata"], **options)
 
 def test_discovery_rejects_ambiguous_codex_rollouts(scratch, monkeypatch):
     binding, owner, options, _, _ = recordings(scratch, monkeypatch, "codex")
