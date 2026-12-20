@@ -25,12 +25,10 @@ def _object(value, what):
         raise ValueError(what + " must be an object")
     return value
 
-
 def _identifier(value, what):
     if not isinstance(value, str) or not _ID.fullmatch(value):
         raise ValueError(what + " must be a literal native identifier")
     return value
-
 
 def _canonical_file(value, what):
     if not isinstance(value, str) or not value or "\x00" in value:
@@ -43,18 +41,22 @@ def _canonical_file(value, what):
         raise ValueError(what + " must be a regular, nonredirected file")
     return resolved
 
+def _metadata_bytes(path):
+    with path.open("rb") as stream:
+        raw = stream.read(_MAX_METADATA + 1)
+    if len(raw) > _MAX_METADATA:
+        raise ValueError("Native worker metadata exceeds its size limit")
+    return raw
 
 def _file(proof, what, expected=None):
-    proof = _object(proof, what)
-    path = _canonical_file(proof.get("path"), what)
+    path = _canonical_file(_object(proof, what).get("path"), what)
     if expected is not None and not same_literal_path(path, expected):
         raise ValueError(what + " is not the canonical native transcript")
     return path
 
-
 def _record(proof, what, *, sha_key, offset_key=None, expected=None):
     path = _file(proof, what, expected)
-    offset = proof.get(offset_key) if offset_key else 0
+    offset = (proof.get(offset_key, 0) if sha_key == "firstRecordSha256" else proof.get(offset_key)) if offset_key else 0
     sha = proof.get(sha_key)
     if type(offset) is not int or offset < 0 or not isinstance(sha, str) or not _SHA.fullmatch(sha):
         raise ValueError(what + " needs a byte offset and SHA-256")
@@ -64,26 +66,16 @@ def _record(proof, what, *, sha_key, offset_key=None, expected=None):
             if stream.read(1) != b"\n":
                 raise ValueError(what + " offset is not at a record boundary")
         raw = stream.readline(_MAX_RECORD + 1)
-    if (len(raw) > _MAX_RECORD or not raw.endswith(b"\n")
-            or not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), sha)):
+    if len(raw) > _MAX_RECORD or not raw.endswith(b"\n") or not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), sha):
         raise ValueError(what + " original native metadata changed")
-    return _object(json.loads(raw.decode("utf-8-sig")), what), {
-        "path": str(path), "offset": offset, "sha256": sha,
-    }
-
+    return _object(json.loads(raw.decode("utf-8-sig")), what), {"path": str(path), "offset": offset, "sha256": sha}
 
 def _metadata(path):
     path = _canonical_file(str(path), "Native worker metadata")
-    with path.open("rb") as stream:
-        raw = stream.read(_MAX_METADATA + 1)
-    if len(raw) > _MAX_METADATA:
-        raise ValueError("Native worker metadata exceeds its size limit")
-    return _object(json.loads(raw.decode("utf-8-sig")), "Native worker metadata")
-
+    return _object(json.loads(_metadata_bytes(path).decode("utf-8-sig")), "Native worker metadata")
 
 def _workspace(value, workspace):
     return isinstance(value, str) and same_literal_path(value, workspace) and same_path(value, workspace)
-
 
 def _home(name, default):
     home = Path(os.environ.get(name) or Path.home() / default)
@@ -91,18 +83,19 @@ def _home(name, default):
         raise ValueError("Native configuration root must be absolute")
     return home.resolve(strict=True)
 
+def _root(workspace):
+    root = Path(workspace) if isinstance(workspace, (str, os.PathLike)) else None
+    if root is None or not root.is_absolute() or not root.is_dir():
+        raise ValueError("Native worker proof requires an existing absolute workspace")
+    return root
 
 def _codex(binding, owner_metadata, workspace, owner, actor, role):
-    legacy = binding.get("kind") is None
-    evidence = {}
-    rows = {}
+    legacy, evidence, rows = binding.get("kind") is None, {}, {}
     for key, proof in (("owner", owner_metadata), ("worker", binding.get("metadata"))):
         row, evidence[key] = _record(proof, key, sha_key="firstRecordSha256")
-        if not legacy:
-            root = _home("CODEX_HOME", ".codex") / "sessions"
-            path = Path(evidence[key]["path"])
-            if path.suffix != ".jsonl" or not path.is_relative_to(root):
-                raise ValueError("Codex worker evidence must come from the native session store")
+        path = Path(evidence[key]["path"])
+        if not legacy and (path.suffix != ".jsonl" or not path.is_relative_to(_home("CODEX_HOME", ".codex") / "sessions")):
+            raise ValueError("Codex worker evidence must come from the native session store")
         if row.get("type") != "session_meta":
             raise ValueError(key + " has no native session metadata")
         rows[key] = _object(row.get("payload"), key + " session metadata")
@@ -121,11 +114,7 @@ def _codex(binding, owner_metadata, workspace, owner, actor, role):
         raise ValueError("Native Codex owner must be the non-subagent mission session")
     return actor, evidence
 
-
 def _claude(binding, owner_metadata, workspace, owner, actor, role):
-    # Claude can launch a worker after changing cwd without moving the
-    # owner's transcript. Use the original project directory and require the
-    # actual launch and initial child records to name the trusted workspace.
     base = _home("CLAUDE_CONFIG_DIR", ".claude") / "projects"
     parent_path = _file(owner_metadata, "Claude owner")
     project = parent_path.parent
@@ -135,14 +124,15 @@ def _claude(binding, owner_metadata, workspace, owner, actor, role):
                                   offset_key="spawnRecordOffset", expected=parent_path)
     stem = project / owner / "subagents" / ("agent-" + actor)
     child, child_proof = _record(binding.get("metadata"), "Claude worker", sha_key="firstRecordSha256",
-                                 expected=stem.with_suffix(".jsonl"))
+                                 offset_key="firstRecordOffset", expected=stem.with_suffix(".jsonl"))
     meta = _metadata(stem.with_suffix(".meta.json"))
     tool_id = _identifier(meta.get("toolUseId"), "Claude spawn tool ID")
     if (meta.get("agentType") != role or meta.get("isBuiltIn") is not False
             or type(meta.get("spawnDepth")) is not int or meta["spawnDepth"] != 1):
         raise ValueError("Native Claude worker role or nesting differs")
     if ((child.get("sessionId"), child.get("agentId"), child.get("type")) != (owner, actor, "user")
-            or child.get("isSidechain") is not True or child.get("parentUuid") is not None
+            or child.get("isSidechain") is not True
+            or child.get("parentUuid") != _claude_chain(child_proof["path"], child_proof["offset"], owner, actor)
             or not _workspace(child.get("cwd"), workspace)):
         raise ValueError("Native Claude worker session, identity or workspace differs")
     if ((parent.get("sessionId"), parent.get("type")) != (owner, "assistant")
@@ -150,8 +140,7 @@ def _claude(binding, owner_metadata, workspace, owner, actor, role):
         raise ValueError("Native Claude owner record is not in the mission workspace")
     message = _object(parent.get("message"), "Claude owner message")
     content = message.get("content")
-    matches = ([entry for entry in content if isinstance(entry, dict) and entry.get("id") == tool_id]
-               if isinstance(content, list) else [])
+    matches = [entry for entry in content if isinstance(entry, dict) and entry.get("id") == tool_id] if isinstance(content, list) else []
     if len(matches) != 1 or message.get("role") != "assistant":
         raise ValueError("Native Claude owner did not spawn the observed worker")
     launch = matches[0]
@@ -159,7 +148,6 @@ def _claude(binding, owner_metadata, workspace, owner, actor, role):
             or _object(launch.get("input"), "Claude spawn input").get("subagent_type") != role):
         raise ValueError("Native Claude spawn does not select the assigned role")
     return owner, {"owner": owner_proof, "worker": child_proof, "toolUseId": tool_id}
-
 
 def _grok(binding, owner_metadata, workspace, owner, actor, role):
     base = Path(grok_home())
@@ -193,19 +181,12 @@ def _grok(binding, owner_metadata, workspace, owner, actor, role):
         raise ValueError("Native Grok worker transcript belongs to another session")
     return child_session, {"owner": owner_proof, "worker": child_proof, "attemptId": attempt}
 
-
 _VERIFIERS = {"claude": _claude, "codex": _codex, "grok": _grok}
 
-
 def verify_native(binding, owner_metadata, *, workspace, owner_session, owner_runtime, native_role=None):
-    """Bind an observed native child/role to the active owner, not a caller assertion.
-
-    An out-of-process backend uses a managed lease instead. Existing Codex
-    first-record proofs retain their historical shape during migration.
-    """
+    """Bind an observed native child/role to the active owner, not a caller assertion."""
     binding = _object(binding, "Native worker binding")
-    runtime = binding.get("runtime")
-    kind = binding.get("kind")
+    runtime, kind = binding.get("runtime"), binding.get("kind")
     if not isinstance(runtime, str) or runtime not in _VERIFIERS:
         raise ValueError("This runtime has no supported native worker identity proof")
     legacy = kind is None and runtime == "codex"
@@ -217,11 +198,7 @@ def verify_native(binding, owner_metadata, *, workspace, owner_session, owner_ru
     if (binding.get("session") != owner or actor == owner or not isinstance(role, str) or not role or role.strip() != role
             or len(role) > 128 or any(ord(char) < 32 for char in role) or (native_role is not None and role != native_role)):
         raise ValueError("Native worker must match the assigned owner, actor and role")
-    if not isinstance(workspace, (str, os.PathLike)):
-        raise ValueError("Native worker proof requires an existing absolute workspace")
-    root = Path(workspace)
-    if not root.is_absolute() or not root.is_dir():
-        raise ValueError("Native worker proof requires an existing absolute workspace")
+    root = _root(workspace)
     worker_session, evidence = _VERIFIERS[runtime](binding, owner_metadata, root.resolve(), owner, actor, role)
     if "workerSession" in binding and binding["workerSession"] != worker_session:
         raise ValueError("Native worker session differs from its observed session")
@@ -229,23 +206,17 @@ def verify_native(binding, owner_metadata, *, workspace, owner_session, owner_ru
             "workerSession": worker_session, "agentId": actor, "nativeRole": role,
             "workspace": str(root.resolve()), "evidence": evidence}
 
-
 def authority_files():
     """Native identity implementation and the path/store adapters it trusts."""
     from chef.infrastructure import paths
     from chef.runtimes.grok import transcript
-
-    return tuple(Path(value).resolve(strict=True) for value in (
-        __file__, paths.__file__, transcript.__file__,
-    ))
-
+    return tuple(Path(value).resolve(strict=True) for value in (__file__, paths.__file__, transcript.__file__))
 
 def _observed(payload, *keys):
     values = [payload.get(key) for key in keys if key in payload]
     if not values or any(not isinstance(value, str) or value != values[0] for value in values):
         return None
     return values[0]
-
 
 def _observed_workspace(payload, workspace):
     cwd = payload.get("cwd") or payload.get("workspaceRoot")
@@ -254,7 +225,6 @@ def _observed_workspace(payload, workspace):
     if "workspaceRoot" in payload and not _workspace(payload["workspaceRoot"], workspace):
         return False
     return _workspace(cwd, workspace) or inside_real_root(workspace, cwd)
-
 
 def matches_native_hook(actor, payload, *, runtime):
     """Compare a verified native principal with the installed host's actual hook call."""
@@ -273,8 +243,6 @@ def matches_native_hook(actor, payload, *, runtime):
             or not _observed_workspace(payload, workspace)):
         return False
     if runtime == "grok":
-        # Grok dispatches the hook from the child session rather than
-        # transmitting a stable owner/agent tuple on every tool call.
         if (session != actor.get("workerSession") or not claimed_roles
                 or ("agentId" in payload and agent != actor["agentId"])
                 or ("agent_id" in payload and agent not in (actor["agentId"], "subagentType:" + actor["nativeRole"]))):
@@ -287,16 +255,11 @@ def matches_native_hook(actor, payload, *, runtime):
             return False
     if session != actor.get("ownerSession") or agent != actor["agentId"]:
         return False
-    # Some native versions omit transcript paths on child calls. When
-    # present, the owner transcript field can refer to either session, but an
-    # explicit child transcript must identify the assigned worker.
     evidence = actor.get("evidence")
     if not isinstance(evidence, dict):
         return False
-    for keys, expected in (
-        (("transcript_path", "transcriptPath"), ("owner", "worker")),
-        (("agent_transcript_path", "agentTranscriptPath"), ("worker",)),
-    ):
+    for keys, expected in ((("transcript_path", "transcriptPath"), ("owner", "worker")),
+                           (("agent_transcript_path", "agentTranscriptPath"), ("worker",))):
         if not any(payload.get(key) for key in keys):
             continue
         path = _observed(payload, *keys)
@@ -304,7 +267,6 @@ def matches_native_hook(actor, payload, *, runtime):
                                for key in expected):
             return False
     return True
-
 
 def _unique(paths, what):
     found = None
@@ -317,7 +279,6 @@ def _unique(paths, what):
         raise ValueError("Native " + what + " transcript is not available yet")
     return found
 
-
 def _first_proof(path):
     path = _canonical_file(str(path), "Native transcript")
     with path.open("rb") as stream:
@@ -326,11 +287,54 @@ def _first_proof(path):
         raise ValueError("Native transcript has no complete first record")
     return {"path": str(path), "firstRecordSha256": hashlib.sha256(raw).hexdigest()}
 
+def _claude_row(stream):
+    raw = stream.readline(_MAX_RECORD + 1)
+    if not raw or len(raw) > _MAX_RECORD or not raw.endswith(b"\n"):
+        return None, None
+    row = json.loads(raw.decode("utf-8-sig"))
+    return raw, row if isinstance(row, dict) else None
+
+def _claude_proof(path, owner, actor):
+    path = _canonical_file(str(path), "Native transcript")
+    parent = None
+    with path.open("rb") as stream:
+        while stream.tell() <= _MAX_DISCOVERY_BYTES:
+            offset = stream.tell()
+            raw, row = _claude_row(stream)
+            uuid = None if row is None else row.get("uuid")
+            if (row and row.get("type") == "attachment" and row.get("isSidechain") is True
+                    and (row.get("sessionId"), row.get("agentId"), row.get("parentUuid")) == (owner, actor, parent)
+                    and isinstance(uuid, str) and uuid):
+                parent = uuid
+                continue
+            if row and row.get("type") == "user" and (parent is None or row.get("parentUuid") == parent):
+                proof = {"path": str(path), "firstRecordSha256": hashlib.sha256(raw).hexdigest()}
+                return {**proof, "firstRecordOffset": offset} if offset else proof
+            break
+        else:
+            raise ValueError("Native transcript exceeds the bounded discovery size")
+    raise ValueError("Native transcript has no complete first record")
+
+def _claude_chain(path, offset, owner, actor):
+    if not offset:
+        return None
+    parent = None
+    with Path(path).open("rb") as stream:
+        while stream.tell() < offset and stream.tell() <= _MAX_DISCOVERY_BYTES:
+            raw, row = _claude_row(stream)
+            uuid = None if row is None else row.get("uuid")
+            if (row is None or stream.tell() > offset or row.get("type") != "attachment" or row.get("isSidechain") is not True
+                    or (row.get("sessionId"), row.get("agentId")) != (owner, actor) or row.get("parentUuid") != parent
+                    or not isinstance(uuid, str) or not uuid):
+                raise ValueError("Native Claude worker session, identity or workspace differs")
+            parent = uuid
+        if parent is None or stream.tell() != offset:
+            raise ValueError("Native Claude worker session, identity or workspace differs")
+    return parent
 
 def _spawn_proof(path, token, predicate):
     """Locate an immutable launch record without returning conversation content."""
-    marker = token.encode("ascii")
-    found = None
+    marker, found = token.encode("ascii"), None
     with path.open("rb") as stream:
         while stream.tell() <= _MAX_DISCOVERY_BYTES:
             offset = stream.tell()
@@ -360,14 +364,11 @@ def _spawn_proof(path, token, predicate):
         raise ValueError("Native owner spawn record is not available yet")
     return found
 
-
 def _discover_codex(workspace, owner, actor):
-    del workspace  # The verifier checks both records against the actual workspace.
+    del workspace
     store = _home("CODEX_HOME", ".codex") / "sessions"
 
     def paths(session):
-        # Imported/resumed rollouts can append a second ID to the filename.
-        # Only the canonical first record determines which session owns it.
         for path in store.glob("*/*/*/*" + session + "*.jsonl"):
             try:
                 path = _canonical_file(str(path), "Codex native transcript")
@@ -384,26 +385,22 @@ def _discover_codex(workspace, owner, actor):
 
     return _first_proof(_unique(paths(owner), "owner")), _first_proof(_unique(paths(actor), "worker"))
 
-
 def _discover_claude(workspace, owner, actor):
-    del workspace  # The launch may occur after the coordinator changes cwd.
+    del workspace
     base = _home("CLAUDE_CONFIG_DIR", ".claude") / "projects"
     leaf = "agent-" + actor
     candidates = (parent for parent in base.glob("*/" + owner + ".jsonl")
                   if (parent.parent / owner / "subagents" / (leaf + ".meta.json")).is_file())
     parent = _unique(candidates, "owner")
     stem = parent.parent / owner / "subagents" / leaf
-    meta = _metadata(stem.with_suffix(".meta.json"))
-    token = _identifier(meta.get("toolUseId"), "Claude spawn tool ID")
+    token = _identifier(_metadata(stem.with_suffix(".meta.json")).get("toolUseId"), "Claude spawn tool ID")
 
     def launched(record):
-        if record.get("type") != "assistant" or record.get("sessionId") != owner:
-            return False
         content = (record.get("message") or {}).get("content")
-        return isinstance(content, list) and any(isinstance(node, dict) and node.get("id") == token for node in content)
+        return (record.get("type") == "assistant" and record.get("sessionId") == owner and isinstance(content, list)
+                and any(isinstance(node, dict) and node.get("id") == token for node in content))
 
-    return _spawn_proof(parent, token, launched), _first_proof(stem.with_suffix(".jsonl"))
-
+    return _spawn_proof(parent, token, launched), _claude_proof(stem.with_suffix(".jsonl"), owner, actor)
 
 def _discover_grok(workspace, owner, actor):
     base = Path(grok_home())
@@ -425,9 +422,7 @@ def _discover_grok(workspace, owner, actor):
 
     return _spawn_proof(parent, actor, launched), _first_proof(parent.parent.parent / child / "updates.jsonl")
 
-
 _DISCOVER = {"claude": _discover_claude, "codex": _discover_codex, "grok": _discover_grok}
-
 
 def discover_native(*, workspace, owner_session, owner_runtime, agent_id, native_role):
     """Read canonical host records and prepare a verifiable native actor binding."""
@@ -437,11 +432,7 @@ def discover_native(*, workspace, owner_session, owner_runtime, agent_id, native
     actor = _identifier(agent_id, "Native worker identity")
     if owner == actor:
         raise ValueError("Native worker must be distinct from its owner")
-    if not isinstance(workspace, (str, os.PathLike)):
-        raise ValueError("Native worker proof requires an existing absolute workspace")
-    root = Path(workspace)
-    if not root.is_absolute() or not root.is_dir():
-        raise ValueError("Native worker proof requires an existing absolute workspace")
+    root = _root(workspace)
     owner_metadata, worker_metadata = _DISCOVER[owner_runtime](root.resolve(), owner, actor)
     binding = {"kind": "chef-native", "runtime": owner_runtime, "session": owner, "agentId": actor,
                "nativeRole": native_role, "metadata": worker_metadata}

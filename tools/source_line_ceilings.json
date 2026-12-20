@@ -25,6 +25,6 @@
   "plugins/chef/chef/verification/runner.py": 445,
   "plugins/chef/chef/workers/backends.py": 730,
   "plugins/chef/chef/workers/controller.py": 840,
-  "plugins/chef/chef/workers/native_identity.py": 450,
+  "plugins/chef/chef/workers/native_identity.py": 441,
   "plugins/chef/chef/workers/store.py": 505
 }
