@@ -75,10 +75,10 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     source = question_records.source_path(tmp_path, "confirm-legacy.md")
     source.write_text(json.dumps(pending), encoding="utf-8")
     legacy = question_records._render_decision_pending(pending)
-    (tmp_path / "confirm-legacy.md").write_text(legacy, encoding="utf-8")
+    (tmp_path / "confirm-legacy.md").write_bytes(legacy.encode("utf-8"))
     (tmp_path / "details" / "history").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "details" / "history" / "confirm-legacy.md").write_text(
-        question_records.render_history_document(tmp_path, pending), encoding="utf-8")
+    (tmp_path / "details" / "history" / "confirm-legacy.md").write_bytes(
+        question_records.render_history_document(tmp_path, pending).encode("utf-8"))
     assert question_records.matches_current_render(pending, legacy)
     assert "Keep the orchard count rule." in question_records.render_document(pending)
     summary, issue = question_records.inspect_document(str(tmp_path), "confirm-legacy.md", legacy)
