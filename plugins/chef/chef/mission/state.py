@@ -75,40 +75,17 @@ from chef.mission.contracts import (
     StateError,
 )
 from chef.mission.documents import (
-    auto_question_document,
-    auto_question_documents,
-    canonical_document_path,
-    hide_documents,
-    question_inspections,
-    require_question_integrity,
-    share_documents,
-    shared_document_rows,
-    shared_documents,
-    unanswered_questions,
+    apply_mission_set, auto_question_document, auto_question_documents, canonical_document_path,
+    confirm_header_values, context_confirm_lines, hide_documents, question_inspections,
+    require_question_integrity, share_documents, shared_document_rows, shared_documents,
+    spec_update_needed, unanswered_questions,
 )
 from chef.mission.storage import (
-    append_row,
-    clean,
-    elapsed_minutes,
-    find_row,
-    header_fields,
-    header_index,
-    is_overdue,
-    normalize_after,
-    parse_timebox,
-    progress_of,
-    ratio_of,
-    read_table,
-    read_text,
-    require_folder,
-    require_text,
-    require_unit,
-    stage_and_confirms,
-    write_table,
-    write_text,
+    append_row, clean, elapsed_minutes, find_row, header_fields, header_index, is_overdue,
+    normalize_after, parse_timebox, progress_of, ratio_of, read_table, read_text,
+    require_folder, require_text, require_unit, stage_and_confirms, write_table, write_text,
 )
 from chef.mission import evidence as file_evidence
-from chef.mission import gates as mission_gates
 from chef.mission import spec as mission_spec
 from chef.mission import managed_plans
 from chef.mission import unit_contracts
@@ -179,7 +156,7 @@ def cmd_init(ctx, args):
 
 
 def cmd_mission_set(ctx, args):
-    return mission_gates.apply_mission_set(ctx, args)
+    return apply_mission_set(ctx, args)
 
 
 def cmd_unit_add(ctx, args):
@@ -444,7 +421,7 @@ def cmd_status(ctx, args):
     require_folder(ctx)
     rows = read_table(ctx.path(UNITS_FILE), UNIT_HEADER)
     verdicts = read_table(ctx.path(LEDGER_FILE), LEDGER_HEADER)
-    fields = mission_gates.live_header(ctx.folder, header_fields(read_text(ctx.path("mission.md")).split("\n")))
+    fields = {**header_fields(read_text(ctx.path("mission.md")).split("\n")), **confirm_header_values(ctx.folder)}
 
     counts = {name: 0 for name in UNIT_STATUSES}
     for row in rows:
@@ -476,11 +453,8 @@ def cmd_status(ctx, args):
         state = mission_guard.staleness(ctx.state_dir, active, mission_guard.stale_hours_of(ctx.adapter))
         if state.stale:
             stuck.append(f"ACTIVE {mission_guard.stale_text(state)}")
-    return [
-        f"마일스톤 {summary} | {stage_and_confirms(fields)}",
-        f"판정: {judged or '없음'}",
-        f"걸린 것: {', '.join(stuck) or '없음'}",
-    ]
+    lines = [f"마일스톤 {summary} | {stage_and_confirms(fields)}", f"판정: {judged or '없음'}", f"걸린 것: {', '.join(stuck) or '없음'}"]
+    return lines + (["명세 갱신 필요"] if spec_update_needed(ctx.folder) else [])
 
 
 def cmd_context(ctx, args):
@@ -519,7 +493,7 @@ def cmd_context(ctx, args):
             "semanticApproval": "read_original_sources",
         }, ensure_ascii=False)]
     lines.extend(mission_spec.context_lines(ctx.folder, decisions))
-    lines.extend(mission_gates.context_records(ctx.folder))
+    lines.extend(context_confirm_lines(ctx.folder))
     lines.append(f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
     lines.append(f"전체 판정·결정·질문 원본: {ctx.folder} (관련 단위·번호만 조회)")
     return lines

@@ -178,3 +178,8 @@ def test_worker_admission_failure_2(tmp_path, capsys):
                             controller.dispatch({**request, "ownerSession": "foreign"}, store=project.store)
                         with pytest.raises(Exception, match="U2"):
                             controller.dispatch({**request, "unit": "U2"}, store=project.store)
+                        units = project.root / "state/sample-mission/units.tsv"
+                        units.write_text(units.read_text(encoding="utf-8").replace("\tdoing\n", "\tdone\n"), encoding="utf-8")
+                        with pytest.raises(ValueError):
+                            controller.ownership({**request, "role": "implement"})
+                        controller.ownership({**request, "role": "verifier"})

@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from chef.guards import mission as mission_guard
+from chef.guards.contracts import Outcome
 from chef.mission import state as mission_state
 from chef.verification.reviews import validate_review
 
@@ -32,6 +34,16 @@ def _review(root, receipt, status, findings, resolved=()):
     ]) == 0
     latest = json.loads((root / "state/m1/verification/M1.review.latest.json").read_text(encoding="utf-8"))
     return json.loads(Path(latest["review"]).read_text(encoding="utf-8")), latest["review"]
+
+
+def _draft(folder, identity, title, body=""):
+    path = folder / f"{identity}.json"
+    path.write_text(json.dumps({
+        "schema": 1, "id": identity, "revision": 1, "title": title, "intro": "", "body": body, "answers": [],
+        "items": [{"id": "1", "title": title, "body": "", "status": "pending", "answer": ""}],
+        "approval": {"status": "none", "reason": ""},
+    }), encoding="utf-8")
+    return path
 
 
 def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
@@ -65,60 +77,50 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
                                "--expect-revision", "1"]) == 0
     answered = capsys.readouterr().out
     assert "spec.md" in answered
-    assert mission_state.main(["context"]) == 0
-    shown = capsys.readouterr().out
-    assert "doing" in shown
     assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
-    confirm = folder / "confirm-B.json"
-    confirm.write_text(json.dumps({
-        "schema": 1, "id": "confirm-B", "revision": 1, "title": "확인 B",
-        "intro": "", "body": "Approve the orchard count design.", "answers": [],
-        "items": [{"id": "1", "title": "Keep counts?", "body": "", "status": "pending", "answer": ""}],
-        "approval": {"status": "none", "reason": ""},
-    }), encoding="utf-8")
-    assert mission_state.main(["question", "publish", "--input", str(confirm)]) == 0
+    assert mission_state.main(["question", "publish", "--input", str(_draft(folder, "confirm-B", "확인 B", "Approve the orchard count design."))]) == 0
+    assert "확인 B: 대기" in (folder / "mission.md").read_text(encoding="utf-8")
     assert mission_state.main(["mission", "set", "--stage", "impl"]) != 0
-    capsys.readouterr()
     assert mission_state.main([
         "question", "answer", "confirm-B.md", "--text", "yes", "--expect-revision", "1",
         "--decision", "1", "answered", "yes", "--approval", "complete", "",
     ]) == 0
-    header = (folder / "mission.md").read_text(encoding="utf-8")
-    assert "확인 B: 승인" in header
+    assert "확인 B: 승인" in (folder / "mission.md").read_text(encoding="utf-8")
+    spec.write_text("# Spec\n\nConfirmed constraints from user answers. Overwrite a topic when it changes.\n", encoding="utf-8")
+    assert mission_state.main(["mission", "set", "--stage", "impl"]) != 0
     spec.write_text("# Spec\n\nKeep orchard counts in fruit.txt.\n", encoding="utf-8")
+    assert mission_state.main(["mission", "set", "--stage", "impl"]) == 0
+    capsys.readouterr()
     assert mission_state.main(["context"]) == 0
     context = capsys.readouterr().out
     assert "confirm-B.md" in context and "fruit.txt" in context
+    outcome = Outcome()
+    mission_guard.close_mission(str(root / "state"), "m1", "s1", mission_guard.read_active(str(root / "state")), outcome)
+    assert not outcome.deny
+    (root / "state" / "ACTIVE").write_text('{"id":"m1","session":"s1"}', encoding="utf-8")
     code, receipt = verify_mission(root, folder)
     assert code == 0
-    first, _path = _review(root, receipt, "findings", [_finding("R0", "medium")])
-    assert first["status"] == "findings"
-    for _ in range(2):
-        review, _path = _review(root, receipt, "findings", [_finding("R0", "medium", "unresolved")])
+    for origin in ("new", "unresolved", "unresolved"):
+        review, _path = _review(root, receipt, "findings", [_finding("R0", "medium", origin)])
         assert review["status"] == "findings"
-    evidence = root / "evidence.txt"
-    source = root / "findings-again.json"
-    source.write_text(json.dumps({
+    blocked = root / "findings-again.json"
+    blocked.write_text(json.dumps({
         "schema": 1, "findings": [_finding("R0", "medium", "unresolved")], "resolvedIds": [], "suggestions": [],
     }), encoding="utf-8")
+    review_again = ["review", "M1", "--receipt", str(receipt), "--evidence", str(root / "evidence.txt"),
+                    "--reviewer", "reviewer", "--kind", "unit", "--status", "findings", "--findings-input", str(blocked)]
+    assert mission_state.main(review_again) != 0
+    assert mission_state.main(["question", "publish", "--input", str(_draft(folder, "ask-review", "Review stop"))]) == 0
+    assert mission_state.main(review_again) != 0
+    assert mission_state.main(["review-start", "M1", "--plan", str(root / "plan.json")]) == 0
+    passed, _path = _review(root, receipt, "findings", [_finding("L0", "low")], ["R0"])
+    assert passed["status"] == "clean"
     assert mission_state.main([
-        "review", "M1", "--receipt", str(receipt), "--evidence", str(evidence),
-        "--reviewer", "reviewer", "--kind", "unit", "--status", "findings",
-        "--findings-input", str(source),
-    ]) != 0
-    draft = folder / "ask-review.json"
-    draft.write_text(json.dumps({
-        "schema": 1, "id": "ask-review", "revision": 1, "title": "Review stop",
-        "intro": "", "body": "", "answers": [],
-        "items": [{"id": "1", "title": "Continue?", "body": "", "status": "pending", "answer": ""}],
-        "approval": {"status": "none", "reason": ""},
-    }), encoding="utf-8")
-    assert mission_state.main(["question", "publish", "--input", str(draft)]) == 0
-    assert mission_state.main([
-        "review", "M1", "--receipt", str(receipt), "--evidence", str(evidence),
-        "--reviewer", "reviewer", "--kind", "unit", "--status", "findings",
-        "--findings-input", str(source),
+        "question", "answer", "ask-review.md", "--text", "continue", "--expect-revision", "1",
+        "--decision", "1", "answered", "continue",
     ]) == 0
+    resumed, _path = _review(root, receipt, "findings", [_finding("R1", "medium")])
+    assert resumed["status"] == "findings"
 
 
 def test_complete_without_review_is_rejected(tmp_path, monkeypatch):
@@ -147,4 +149,3 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch):
     assert mission_state.main([
         "complete", "M1", "--receipt", str(receipt), "--review", path, "--done-evidence", "checked",
     ]) == 0
-

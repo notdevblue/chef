@@ -1,10 +1,13 @@
 """Structured question records, not surrounding prose, decide what is pending."""
+import hashlib
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from chef.mission import gates as mission_gates
+from chef.cli import question_commands as question_cli
 from chef.mission import state as mission_state
+from chef.questions import check as question_check
 from chef.questions import records as question_records
 from chef.questions.blocks import QuestionRecordError
 
@@ -33,7 +36,6 @@ def publish(folder, name, title, items, approval="none", answer="", intro="", bo
 def test_approved_header_does_not_clear_typed_pending(tmp_path):
     (tmp_path / "mission.md").write_text(
         "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 대기\n\n## 목표\n", encoding="utf-8")
-    (tmp_path / "spec.md").write_text("# Spec\n\nConfirmed constraints from user answers. Overwrite a topic when it changes.\n", encoding="utf-8")
     with pytest.raises(QuestionRecordError):
         question_records.validate_document({
             "schema": 1, "id": "confirm-A2", "revision": 1, "title": "확인 A2", "intro": "", "body": "",
@@ -41,19 +43,16 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
             "approval": {"status": "none", "reason": ""}, "answers": [],
         })
     record = {
-        "schema": 1, "id": "confirm-choice", "revision": 1, "title": "확인 선택", "intro": "",
-        "body": "Keep the orchard count rule.",
+        "schema": 1, "id": "confirm-choice", "revision": 1, "title": "확인 선택", "intro": "", "body": "Keep the orchard count rule.",
         "items": [{"id": "1", "title": "결정", "body": "", "status": "pending", "answer": "",
                    "options": [{"id": "recommended", "label": "Keep counts"}, {"id": "other", "label": "Drop counts"}]}],
-        "approval": {"status": "none", "reason": ""}, "answers": [], "presentation": "decision-pending",
+        "approval": {"status": "none", "reason": ""}, "answers": [],
     }
-    # decision-pending without answers is invalid; publish pending first
-    record.pop("presentation")
     question_records.publish_document(tmp_path, record, "")
     answered = question_records.answer_document(tmp_path, "confirm-choice.md", {
         "schema": 1, "id": "answer-choice", "revision": 1, "at": "2026-10-26T10:00:00+09:00",
         "text": "Use a custom orchard rule.",
-        "updates": [{"id": "1", "status": "answered", "answer": "Use a custom orchard rule.", "selected": "recommended"}],
+        "updates": [{"id": "1", "status": "answered", "answer": "Keep counts for the custom orchard rule.", "selected": "recommended"}],
         "approval": {"status": "complete", "reason": ""},
     })
     assert "selected" not in answered["items"][0]
@@ -65,6 +64,40 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     assert mission_state.unanswered_questions(str(tmp_path), fields) == ["confirm-A2.md"]
     pending_md = (tmp_path / "confirm-A2.md").read_text(encoding="utf-8")
     assert "Current fictional contract." in pending_md
-    mission_gates.sync_confirm_headers(str(tmp_path))
-    header = (tmp_path / "mission.md").read_text(encoding="utf-8")
-    assert "확인 A2: 대기" in header
+    pending = {
+        "schema": 1, "id": "confirm-legacy", "revision": 1, "title": "확인 이전", "intro": "", "body": "Keep the orchard count rule.",
+        "items": [{"id": "1", "title": "결정", "body": "", "status": "answered", "answer": "yes"}],
+        "approval": {"status": "pending", "reason": "최종 승인 필요"},
+        "answers": [{"schema": 1, "id": "legacy-1", "revision": 1, "at": "2026-10-26T10:00:00+09:00",
+                     "text": "yes", "updates": [{"id": "1", "status": "answered", "answer": "yes"}]}],
+        "presentation": "decision-pending",
+    }
+    source = question_records.source_path(tmp_path, "confirm-legacy.md")
+    source.write_text(json.dumps(pending), encoding="utf-8")
+    legacy = question_records._render_decision_pending(pending)
+    (tmp_path / "confirm-legacy.md").write_text(legacy, encoding="utf-8")
+    (tmp_path / "details" / "history").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "details" / "history" / "confirm-legacy.md").write_text(
+        question_records.render_history_document(tmp_path, pending), encoding="utf-8")
+    assert question_records.matches_current_render(pending, legacy)
+    assert "Keep the orchard count rule." in question_records.render_document(pending)
+    summary, issue = question_records.inspect_document(str(tmp_path), "confirm-legacy.md", legacy)
+    assert not issue and summary.pending
+    assert not question_check.check(tmp_path / "confirm-legacy.md", source)["issues"]
+    saved = tmp_path / "saved-A2.md"
+    saved.write_bytes((tmp_path / "confirm-A2.md").read_bytes())
+    restored = json.loads((tmp_path / "questions" / "confirm-A2.json").read_text(encoding="utf-8"))
+    restored["title"] = "확인 A2 복구"
+    reviewed = tmp_path / "reviewed-A2.json"
+    reviewed.write_text(json.dumps(restored), encoding="utf-8")
+    (tmp_path / "mission.md").write_text(
+        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 승인\n\n## 목표\n", encoding="utf-8")
+    digest = hashlib.sha256((tmp_path / "questions" / "confirm-A2.json").read_bytes()).hexdigest()
+    ctx = SimpleNamespace(folder=str(tmp_path))
+    question_cli.cmd_question_restore(ctx, SimpleNamespace(
+        input=str(reviewed), source=str(saved), expect_revision=1, expect_sha256=digest))
+    assert "확인 A2: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")
+    (tmp_path / "mission.md").write_text(
+        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 승인\n\n## 목표\n", encoding="utf-8")
+    question_cli.cmd_question_render(ctx, SimpleNamespace(name="confirm-A2.md"))
+    assert "확인 A2: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")

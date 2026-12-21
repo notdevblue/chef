@@ -392,10 +392,6 @@ def close_mission(state_dir, mission_id, session_id, active, outcome, runtime=""
     if active.session and active.session != session_id:
         outcome.deny = f"다른 세션의 미션 {active.id} — resume 후 close"
         return
-    from chef.mission.gates import close_denial
-    if denial := close_denial(state_dir, mission_id):
-        outcome.deny = denial
-        return
     if commit:
         remove_quietly(active_path_of(state_dir))
         clear_allow_once(state_dir, mission_id)

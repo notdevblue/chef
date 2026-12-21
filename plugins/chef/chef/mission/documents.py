@@ -11,13 +11,25 @@ from chef.infrastructure import paths as infrastructure_paths
 from chef.locations import PLUGIN_ROOT
 from chef.runtimes.hooks import participates_in_mission, read_active
 from chef.mission.contracts import (
+    APPROVED,
+    CONFIRM_FILE,
+    CONFIRM_KEY,
+    LEDGER_FILE,
+    LEDGER_HEADER,
     QUESTION_FILE,
     SHARED_DOCUMENTS_FILE,
     SHARED_DOCUMENTS_HEADER,
+    SKIPPED,
     SYSTEM_DOCUMENTS,
+    UNIT_HEADER,
+    UNITS_FILE,
     StateError,
 )
-from chef.mission.storage import read_table, read_text, write_table
+from chef.mission.storage import (
+    header_fields, poc_relative_path, read_table, read_text, require_folder,
+    require_text, stage_and_confirms, write_mission_header, write_table,
+)
+from chef.mission import spec as mission_spec
 from chef.questions import records as question_records
 from chef.questions.summary import (
     QuestionSummary,
@@ -257,6 +269,113 @@ def stop_issues(payload, runtime):
         )
         return {"systemMessage": "\n".join([*issues, text])}
     return {}
+
+
+def confirm_records(folder):
+    return [question_records.read_document(folder, name) for name in question_records.document_names(folder) if CONFIRM_FILE.fullmatch(name)]
+
+
+def confirm_approved(record):
+    return record["approval"]["status"] == "complete" and not any(item["status"] == "pending" for item in record["items"])
+
+
+def confirm_header_values(folder):
+    values = {}
+    for record in confirm_records(folder):
+        match = CONFIRM_FILE.fullmatch(f"{record['id']}.md")
+        label, pending = f"확인 {match.group(1)}{match.group(2)}", record["approval"]["status"] == "pending" or any(item["status"] == "pending" for item in record["items"])
+        if confirm_approved(record):
+            values[label] = APPROVED
+        elif pending:
+            values[label] = "대기"
+    return values
+
+
+def sync_confirm_headers(folder):
+    path = os.path.join(folder, "mission.md")
+    if not os.path.isfile(path):
+        return
+    fields = header_fields(read_text(path).split("\n"))
+    changes = [(key, value) for key, value in confirm_header_values(folder).items() if fields.get(key) != value]
+    if changes:
+        write_mission_header(path, changes)
+
+
+def spec_update_needed(folder):
+    records = confirm_records(folder)
+    return bool(records and mission_spec.needs_update(folder) and any(record.get("answers") for record in records))
+
+
+def context_confirm_lines(folder):
+    return [f"{record['id']}.md 승인 {'승인' if confirm_approved(record) else record['approval']['status']} · 미답 {sum(item['status'] == 'pending' for item in record['items'])}" for record in confirm_records(folder)]
+
+
+def require_confirm_match(folder, key, value):
+    name = f"confirm-{key}.md"
+    path = question_records.source_path(folder, name)
+    if not path.is_file():
+        if value.startswith(APPROVED):
+            raise StateError(f"{name} 승인 기록이 없음")
+        return
+    approved = confirm_approved(question_records.read_document(folder, name))
+    if value.startswith(APPROVED) and not approved:
+        raise StateError(f"{name} 가 승인되지 않음")
+    if approved and not value.startswith(APPROVED) and not value.startswith(SKIPPED):
+        raise StateError(f"{name} 승인과 --confirm 값이 다름")
+
+
+def require_mission_progress(folder, force=False):
+    pending = [name for name in unanswered_questions(folder, {}) if CONFIRM_FILE.fullmatch(name)]
+    if pending:
+        raise StateError("미답 확인 문서: " + ", ".join(pending))
+    if not force and any(confirm_approved(record) for record in confirm_records(folder)) and mission_spec.needs_update(folder):
+        raise StateError("확인된 답을 반영한 spec.md 가 필요함")
+
+
+def require_complete_state(folder, force=False):
+    if force:
+        return
+    fields = {**header_fields(read_text(os.path.join(folder, "mission.md")).split("\n")), **confirm_header_values(folder)}
+    if fields.get("상태") == "중단":
+        return
+    units = read_table(os.path.join(folder, UNITS_FILE), UNIT_HEADER)
+    issues = (["확인 C"] if not str(fields.get("확인 C", "")).startswith(APPROVED) else [])
+    issues += ["미완료 단위 " + ", ".join(row["id"] for row in units if row["status"] != "done")] if any(row["status"] != "done" for row in units) else []
+    issues += ["빈 원장"] if units and not read_table(os.path.join(folder, LEDGER_FILE), LEDGER_HEADER) else []
+    if issues:
+        raise StateError("닫힘 조건 미충족: " + ", ".join(issues))
+
+
+def apply_mission_set(ctx, args):
+    require_folder(ctx)
+    force = bool(getattr(args, "force", False))
+    if args.stage is not None or args.confirm or args.state in ("진행", "닫힘"):
+        require_question_integrity(ctx.folder)
+    changes = []
+    if args.stage is not None:
+        stage = require_text("--stage", args.stage)
+        known = [s.get("id") for s in ctx.adapter.get("stages") or [] if isinstance(s, dict) and s.get("id")]
+        if known and stage not in known:
+            raise StateError(f"--stage 허용 값: {', '.join(known)} (어댑터 stages)")
+        require_mission_progress(ctx.folder, force)
+        changes.append(("현재 단계", stage))
+    for item in args.confirm:
+        key, separator, value = item.partition("=")
+        if not separator or not CONFIRM_KEY.fullmatch(key.strip()):
+            raise StateError(f"--confirm 형식은 K=V (K 는 A·B·C·A1 처럼): {item}")
+        key, value = key.strip(), require_text(f"--confirm {key.strip()} 값", value)
+        require_confirm_match(ctx.folder, key, value)
+        changes.append((f"확인 {key}", value))
+    if args.state:
+        if args.state == "닫힘":
+            require_complete_state(ctx.folder, force)
+        changes.append(("상태", args.state))
+    if args.poc is not None:
+        changes.append(("PoC", poc_relative_path(ctx.project, args.poc)))
+    if not changes:
+        raise StateError("바꿀 값 없음: --stage, --confirm K=V, --state, --poc 중 하나 이상")
+    fields = write_mission_header(ctx.path("mission.md"), changes)
+    return [f"상태 {fields.get('상태', '?')} | {stage_and_confirms(fields)}"]
 
 
 def require_question_integrity(folder):
