@@ -144,7 +144,7 @@ def protected_hidden_blocks(record, field):
 
 
 def check_hidden_contract(record, source_record, issues):
-    if record.get("presentation") not in ("decision-pending", "superseded"):
+    if record.get("presentation") != "superseded":
         return
     if record.get("body") != source_record.get("body"):
         issues.append("숨김 표시 문서가 source body 원문을 변경했습니다")
@@ -246,7 +246,7 @@ def check(path, source_path="", archive_path=""):
             current_fields = current_field_blocks(record)
             current_contract = bool(current_tables or current_fields)
             hidden_contract = bool(
-                record and record.get("presentation") in ("decision-pending", "superseded")
+                record and record.get("presentation") == "superseded"
             )
             if hidden_contract and not archived:
                 issues.append("숨김 표시 문서는 원본 정본과 일치하는 전체 이력이 필요합니다")

@@ -71,7 +71,7 @@ STAGE_TOKEN = re.compile(r"^[A-Za-z]+")
 MARKED_URL = "https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"
 
 
-QUESTION_NAME = re.compile(r"(?:ask-\d+|confirm-[ABC]\d*)\.md")
+QUESTION_NAME = re.compile(r"(?:ask|confirm)-[A-Za-z0-9][A-Za-z0-9_.-]*\.md")
 
 
 QUESTION_RECORD_HEADER = re.compile(r"^문서: `[^`]+` · 개정: \d+\s*$", re.M)

@@ -6,7 +6,7 @@ from datetime import datetime
 from chef.guards import mission as mission_guard
 from chef.infrastructure import paths as infrastructure_paths
 from chef.infrastructure.storage import atomic_write_text
-from chef.mission.contracts import HEADER_FIELD, NONE_CELL, StateError
+from chef.mission.contracts import HEADER_FIELD, INSERTABLE_KEYS, NONE_CELL, StateError
 
 
 def clean(value):
@@ -143,6 +143,27 @@ def header_index(lines, key):
         if match and match.group(1) == key:
             return index
     return -1
+
+
+def write_mission_header(path, changes):
+    lines = read_text(path).split("\n")
+    for key, value in changes:
+        index = header_index(lines, key)
+        if index >= 0:
+            lines[index] = f"{key}: {value}"
+            continue
+        if not (key.startswith("확인 ") or key in INSERTABLE_KEYS):
+            raise StateError(f"mission.md 헤더에 '{key}:' 줄이 없음: {path}")
+        confirm_lines = [
+            i for i in range(header_end(lines))
+            if HEADER_FIELD.match(lines[i]) and lines[i].startswith("확인 ")
+        ]
+        anchor = max(confirm_lines + [header_index(lines, "현재 단계")])
+        if anchor < 0:
+            raise StateError(f"mission.md 헤더에 '확인 ' 줄도 '현재 단계:' 줄도 없음: {path}")
+        lines.insert(anchor + 1, f"{key}: {value}")
+    write_text(path, "\n".join(lines))
+    return header_fields(lines)
 
 
 def stage_and_confirms(fields):

@@ -194,7 +194,7 @@ def validate_document(record):
     validate_revision(record.get("revision"))
     required_text(record.get("title"), "title", True)
     required_text(record.get("intro"), "intro")
-    required_text(record.get("body"), "body")
+    required_text(record.get("body"), "body", record["schema"] == 1 and str(record.get("id", "")).startswith("confirm-"))
     if record["schema"] == 1:
         validate_blocks(record)
     validate_approval(record.get("approval"))
@@ -305,6 +305,12 @@ def item_heading(item):
     if title.startswith(f"{item['id']}.") or title == item["id"]:
         return title
     return f"{item['id']}. {title}"
+
+
+def selected_matches_answer(item, selected, answer):
+    option = next((option for option in item.get("options", []) if option["id"] == selected), None)
+    text, label = " ".join((answer or "").split()), " ".join((option or {}).get("label", "").split())
+    return bool(option and text and text in {selected, label})
 
 
 def unmatched_options(item):
@@ -418,37 +424,23 @@ def decision_review_notes(record):
 
 
 def _render_decision_pending(record):
-    summary = summarize_document(record)
-    approval = record["approval"]
-    archive_target = f"details/history/{record['id']}.md"
-    sections = [
-        f"# {record['title']}",
-        f"문서: `{record['id']}` · 개정: {record['revision']}",
-        f"상태: {'답변 대기' if summary.pending else '답변 완료'} · 미답 {summary.pending_count}/{len(summary.items)}",
-        f"별도 승인 요청: {APPROVAL_LABELS[approval['status']]}",
-        "명세 갱신 필요: 새 답을 현재 명세에 반영해야 합니다.",
-        f"[질문 정본 JSON](questions/{record['id']}.json) · [이전 명세·답 원문 전체 이력]({archive_target})",
-    ]
-    latest = record["answers"][-1] if record["answers"] else {"updates": []}
+    summary, approval, archive_target = summarize_document(record), record["approval"], f"details/history/{record['id']}.md"
+    sections = [f"# {record['title']}", f"문서: `{record['id']}` · 개정: {record['revision']}",
+                f"상태: {'답변 대기' if summary.pending else '답변 완료'} · 미답 {summary.pending_count}/{len(summary.items)}",
+                f"별도 승인 요청: {APPROVAL_LABELS[approval['status']]}", "명세 갱신 필요: 새 답을 현재 명세에 반영해야 합니다.",
+                f"[질문 정본 JSON](questions/{record['id']}.json) · [이전 명세·답 원문 전체 이력]({archive_target})"]
     items = {item["id"]: item for item in record["items"]}
-    updates = [update for update in latest["updates"] if update["id"] in items]
+    updates = [update for update in (record["answers"][-1]["updates"] if record["answers"] else []) if update["id"] in items]
     if updates:
         sections.append("## 최신 답")
     for update in updates:
         item = items[update["id"]]
         sections.append(f"### {item['title']}")
-        if "selected" in update:
-            option = next(
-                (option for option in item.get("options", []) if option["id"] == update["selected"]), None
-            )
-            if option is None:
-                sections.append(f"[최신 답 원문]({archive_target})")
-            elif record["schema"] == 2:
-                sections.append(render_choice(option, compact=True))
-            else:
-                sections.append(render_legacy_choice(option, compact=True))
-        elif update["status"] == "answered":
+        option = next((option for option in item.get("options", []) if option["id"] == update.get("selected")), None)
+        if option is None and "selected" in update or option is None and update["status"] == "answered":
             sections.append(f"[최신 답 원문]({archive_target})")
+        elif option is not None:
+            sections.append((render_choice if record["schema"] == 2 else render_legacy_choice)(option, compact=True))
         else:
             sections.append(f"- 상태: {STATUS_LABELS[update['status']]}")
     return "\n\n".join(sections) + "\n"
@@ -473,8 +465,6 @@ def _render_document(record, *, legacy_layout=False, tabular_choices=False, lega
     record = validate_document(record)
     if record.get("presentation") == "superseded":
         return _render_superseded(record)
-    if record.get("presentation") == "decision-pending":
-        return _render_decision_pending(record)
     old_choices = legacy_layout or tabular_choices
     presentation = record.get("presentation")
     decision_view = presentation == "decision" and not (old_choices or legacy_prose_choices)
@@ -721,12 +711,8 @@ def matches_current_render(record, text):
     if not isinstance(text, str):
         return False
     text = normalize_markdown(text)
-    return (
-        text == normalize_markdown(render_document(record))
-        or text == normalize_markdown(_render_document(record, legacy_prose_choices=True))
-        or text == normalize_markdown(render_document(record, tabular_choices=True))
-        or text == normalize_markdown(render_document(record, legacy_layout=True))
-    )
+    renders = [render_document(record), _render_document(record, legacy_prose_choices=True), render_document(record, tabular_choices=True), render_document(record, legacy_layout=True)]
+    return text in {normalize_markdown(value) for value in renders} or (record.get("presentation") == "decision-pending" and text == normalize_markdown(_render_decision_pending(record)))
 
 
 def checked_document(folder, name, text_snapshot):
@@ -1283,21 +1269,29 @@ def answer_document(folder, name, payload):
             return render_saved_document(folder, name)
     if payload["revision"] != record["revision"]:
         raise QuestionRecordError("답 기록 revision이 현재 질문 revision과 다름")
-    if record.get("presentation") == "superseded":
+    previous_presentation = record.get("presentation")
+    if previous_presentation == "superseded":
         record.pop("successors", None)
-        record["presentation"] = "decision-pending"
-    elif record.get("presentation") in ("decision", "decision-pending"):
-        record["presentation"] = "decision-pending"
     items = {item["id"]: item for item in record["items"]}
     for update in payload["updates"]:
         if update["id"] not in items:
             raise QuestionRecordError(f"답 대상 문항이 없음: {update['id']}")
         items[update["id"]].update(status=update["status"], answer=update["answer"])
         items[update["id"]].pop("selected", None)
-        if "selected" in update:
+        if "selected" in update and selected_matches_answer(items[update["id"]], update["selected"], update["answer"]):
             items[update["id"]]["selected"] = update["selected"]
+        elif "selected" in update:
+            update.pop("selected")
     if "approval" in payload:
         record["approval"] = copy.deepcopy(payload["approval"])
+    approved = record["approval"]["status"] == "complete" and not any(item["status"] == "pending" for item in record["items"])
+    if previous_presentation in ("decision", "decision-pending", "superseded"):
+        if approved and record.get("blocks"):
+            record["presentation"] = "decision"
+        elif approved:
+            record.pop("presentation", None)
+        else:
+            record["presentation"] = "decision-pending"
     record["answers"].append(payload)
     record = validate_document(record)
     commit_outputs(folder, prepare_outputs(folder, record, current))

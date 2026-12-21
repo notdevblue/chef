@@ -30,7 +30,6 @@ from chef.verification.scope import (
     write_scope_diff,
 )
 
-
 def review_history(folder, unit):
     latest = Path(folder) / "verification" / f"{unit}.review.latest.json"
     if not latest.exists():
@@ -257,10 +256,11 @@ def record_review(
                                           require_structured=require_structured))
         if not review["findings"] and review["status"] != "clean":
             review["status"] = status = "clean"
+    fails, stamp = next((i for i, (_, item) in enumerate(history) if item.get("status") in PASSING_REVIEW_STATUSES), len(history)), history[0][1].get("recordedAt", "") if history else ""
+    if review["status"] not in PASSING_REVIEW_STATUSES and fails >= 3 and not any(answer.get("at", "") > stamp and any(update.get("status") == "answered" for update in answer.get("updates") or []) for path in (Path(folder) / "questions").glob("*.json") for answer in read_json(path).get("answers") or []):
+        raise VerificationError("리뷰 3회 실패 뒤에는 사용자 답변이 있어야 다시 검토할 수 있음")
     if review["round"] >= 3 and status not in PASSING_REVIEW_STATUSES:
-        review["diagnostics"].append(
-            "리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것"
-        )
+        review["diagnostics"].append("리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것")
     if any(finding["origin"] in ("unresolved", "regression") for finding in review.get("findings", [])):
         review["diagnostics"].append("반복 지적: 원인과 이전 해소 근거를 다시 확인할 것")
     name = f"{unit}-review-{uuid.uuid4().hex}"

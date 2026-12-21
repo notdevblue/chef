@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 from chef.infrastructure.paths import inside_real_root
-from chef.mission.contracts import DECISIONS_FILE, SPEC_FILE
+from chef.mission.contracts import DECISIONS_FILE, SPEC_FILE, TEMPLATES_DIR
 from chef.mission.storage import read_text
 
 
@@ -16,6 +16,14 @@ def load(folder):
     if not text.strip():
         return None
     return path, text
+
+
+def needs_update(folder):
+    found = load(folder)
+    if not found:
+        return True
+    template = read_text(os.path.join(TEMPLATES_DIR, SPEC_FILE)).strip()
+    return found[1].strip() == template
 
 
 def sources(folder, values):

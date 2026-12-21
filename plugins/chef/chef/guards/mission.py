@@ -131,7 +131,6 @@ from chef.runtimes.hooks import (
 )
 from chef.verification import execution
 
-
 def write_active(state_dir, active):
     os.makedirs(state_dir, exist_ok=True)
     final = active_path_of(state_dir)
@@ -147,13 +146,11 @@ def write_active(state_dir, active):
         remove_quietly(temp)
         raise
 
-
 def remove_quietly(path):
     try:
         os.remove(path)
     except FileNotFoundError:
         pass
-
 
 def stale_hours_of(adapter):
     # 우선순위: HAN_STALE_HOURS 환경변수 > adapter(local.json 병합) mission.staleHours > 24. 0 이면 끊김 판정 끔
@@ -1113,7 +1110,6 @@ def continue_hook(payload, runtime=""):
         sys.stdout.write(json.dumps(output, ensure_ascii=True))
         sys.stdout.flush()
     return 0
-
 
 def main(runtime=""):
     return complete(read_hook(runtime))

@@ -13,7 +13,7 @@ from chef.cli.input_json import stdin_object
 from chef.infrastructure import paths as infrastructure_paths
 from chef.locations import PLUGIN_ROOT
 from chef.mission import document_checks, schema_tables
-from chef.mission.contracts import FAILED, QUESTION_FILE, SHARED_DOCUMENTS_FILE, StateError
+from chef.mission.contracts import CONFIRM_FILE, FAILED, QUESTION_FILE, SHARED_DOCUMENTS_FILE, StateError
 from chef.mission.documents import (
     auto_question_document,
     auto_question_documents,
@@ -22,6 +22,7 @@ from chef.mission.documents import (
     question_inspections,
     share_documents,
     shared_documents,
+    sync_confirm_headers,
 )
 from chef.mission.storage import require_folder
 from chef.questions import records as question_records
@@ -101,6 +102,8 @@ def cmd_question_publish(ctx, args):
         getattr(args, "expect_revision", ""),
         editorial=args.editorial,
     )
+    if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
+        sync_confirm_headers(ctx.folder)
     return [
         f"질문 저장: {record['id']}.md (revision {record['revision']})",
         *schema_messages(checks),
@@ -165,6 +168,8 @@ def cmd_question_answer(ctx, args):
             status, reason = args.approval
             payload["approval"] = {"status": status, "reason": reason}
     record = question_records.answer_document(ctx.folder, args.name, payload)
+    if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
+        sync_confirm_headers(ctx.folder)
     return [f"답변 저장: {record['id']}.md (revision {record['revision']})",
             "규칙·스펙이 바뀌었으면 spec.md 해당 항목을 덮어쓸 것"]
 
@@ -185,6 +190,8 @@ def cmd_question_restore(ctx, args):
     record = question_records.restore_document(
         ctx.folder, args.input, args.source, args.expect_revision, args.expect_sha256
     )
+    if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
+        sync_confirm_headers(ctx.folder)
     return [f"질문 기록 복구: {record['id']}.md (revision {record['revision']})"]
 
 
@@ -196,6 +203,8 @@ def cmd_question_show(ctx, args):
 def cmd_question_render(ctx, args):
     require_folder(ctx)
     record = question_records.render_saved_document(ctx.folder, args.name)
+    if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
+        sync_confirm_headers(ctx.folder)
     return [f"질문 문서 생성: {record['id']}.md (revision {record['revision']})"]
 
 
