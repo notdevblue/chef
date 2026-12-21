@@ -134,10 +134,10 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch
     prior = {"runtime": "claude", "profile": "claude", "accountKey": "then",
              "binding": {"profileDir": alias}}
     assert profiles.continue_candidate([current], prior)["accountKey"] == "now"
-    owner = cli._dispatch_options(SimpleNamespace(worker_runtime=None, mode=None, profile=None,
-                                                  allowed_profile=None, stage=None), {"ownerRuntime": "grok"})
-    pinned = cli._dispatch_options(SimpleNamespace(worker_runtime="grok", mode=None, profile=None,
-                                                   allowed_profile=None, stage=None), {"ownerRuntime": "claude"})
+    owner = cli._dispatch_options(SimpleNamespace(mode=None, profile=None, allowed_profile=None, stage=None),
+                                  {"ownerRuntime": "grok"})
+    pinned = cli._dispatch_options(SimpleNamespace(mode="grok", profile=None, allowed_profile=None, stage=None),
+                                   {"ownerRuntime": "claude"})
     assert "mode" not in owner and pinned["mode"] == "grok"
 
 def test_local_layer_overrides_one_key_and_a_lower_stage(tmp_path, monkeypatch):

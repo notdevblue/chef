@@ -124,8 +124,9 @@ def test_cross_runtime_compare_uses_the_host_inventory(tmp_path, monkeypatch):
     assert "GROK_HOME" in env and "CLAUDE_CONFIG_DIR" not in env and env["CHEF_PLUGIN_ROOT"]
     missing = tmp_path / "empty-install"
     missing.mkdir()
+    monkeypatch.setattr(releases, "PLUGIN_ROOT", missing)
     with pytest.raises(ValueError):
-        releases.require_identity(missing, "grok")
+        releases.require_compatible("grok", "grok", str(tmp_path), {})
     bulky = {"before": {f"file-{index}.txt": "a" * 64 for index in range(40)},
              "after": {}, "files": {}, "ok": False, "error": "worker stopped", "errorCode": "worker_failed"}
     result_path = tmp_path / "result.json"

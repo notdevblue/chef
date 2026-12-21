@@ -125,42 +125,26 @@ def install_of(runtime, cwd, env):
     return {"root": str(root), "version": manifest_version(root)}
 
 
-def _homes(env):
+def _bind_failure(runtime, env, detail):
     from chef.infrastructure.native_inventory import HOME_VARIABLES
 
-    detected = []
-    for runtime, variable in HOME_VARIABLES.items():
-        value = env.get(variable) if isinstance(env, dict) else None
-        detected.append(f"{variable}={value}" if value else f"{variable}=unset")
-    return ", ".join(detected)
-
-
-def _bind_failure(runtime, env, detail):
-    return f"Chef install bind failed for {runtime}: {detail}; homes: {_homes(env)}"
-
-
-def require_identity(root, runtime):
-    """Split a missing worker identity module from a bind or digest failure."""
-    module = Path(root) / "chef" / "workers" / "identity.py"
-    if not module.is_file():
-        raise ValueError(f"Chef install at {root} is missing chef.workers.identity")
-    if Path(root).resolve() != PLUGIN_ROOT.resolve() and execution_digest(Path(root) / "chef") != execution_digest(PLUGIN_ROOT / "chef"):
-        raise ValueError(f"Chef install digest mismatch for {runtime}: {root}")
+    homes = ", ".join(f"{variable}={env.get(variable) or 'unset'}" for variable in HOME_VARIABLES.values())
+    return f"Chef install bind failed for {runtime}: {detail}; homes: {homes}"
 
 
 def require_compatible(owner_runtime, worker_runtime, cwd, env):
     """Refuse a cross-runtime worker when that runtime's Chef is a different release."""
-    if not isinstance(owner_runtime, str) or not owner_runtime or owner_runtime == worker_runtime:
-        require_identity(PLUGIN_ROOT, worker_runtime)
-        return
-    target = install_of(worker_runtime, cwd, env)
-    source_version = manifest_version() or "unknown"
-    target_version = target.get("version") or "unknown"
-    source_digest = execution_digest(PLUGIN_ROOT / "chef")
-    target_digest = execution_digest(Path(target["root"]) / "chef")
-    if source_digest != target_digest or source_version != target_version:
-        raise InstallMismatch(owner_runtime, source_version, worker_runtime, target_version)
-    require_identity(target["root"], worker_runtime)
+    root = PLUGIN_ROOT
+    if isinstance(owner_runtime, str) and owner_runtime and owner_runtime != worker_runtime:
+        target = install_of(worker_runtime, cwd, env)
+        source_version = manifest_version() or "unknown"
+        target_version = target.get("version") or "unknown"
+        if (execution_digest(PLUGIN_ROOT / "chef") != execution_digest(Path(target["root"]) / "chef")
+                or source_version != target_version):
+            raise InstallMismatch(owner_runtime, source_version, worker_runtime, target_version)
+        root = Path(target["root"])
+    if not (Path(root) / "chef" / "workers" / "identity.py").is_file():
+        raise ValueError(f"Chef install at {root} is missing chef.workers.identity")
 
 
 def note_install_skew(report, cwd=None, env=None):

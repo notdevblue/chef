@@ -115,8 +115,6 @@ def unit_options(parser):
         "--mode", choices=controller.MODES,
         help="worker runtime: auto (config priority), native (this host), claude, codex, or grok",
     )
-    parser.add_argument("--worker-runtime", choices=controller.RUNTIMES,
-                        help="pin the worker to this runtime; omit to keep auto priority routing")
     parser.add_argument("--profile", help="pin a registered account profile, or auto")
     parser.add_argument("--allowed-profile", action="append", help="restrict eligible registered accounts")
     parser.add_argument("--stage", choices=("initial", "followup", "escalated"), default=None)
@@ -181,16 +179,10 @@ def request_for_run(argv):
 
 
 def _dispatch_options(args, request):
-    worker = getattr(args, "worker_runtime", None)
-    mode = getattr(args, "mode", None)
-    if worker and mode and mode not in ("auto", worker):
-        raise ValueError("--worker-runtime conflicts with --mode")
-    if worker:
-        request["mode"] = worker
     for field, name in (("mode", "mode"), ("profile", "profile"),
                         ("allowed_profile", "allowedProfiles"), ("stage", "stage")):
         value = getattr(args, field)
-        if value is not None and not (field == "mode" and worker):
+        if value is not None:
             request[name] = value
     return request
 

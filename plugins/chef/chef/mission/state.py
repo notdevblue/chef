@@ -85,7 +85,7 @@ from chef.mission.storage import (
     normalize_after, parse_timebox, progress_of, ratio_of, read_table, read_text,
     require_folder, require_text, require_unit, stage_and_confirms, write_table, write_text,
 )
-from chef.mission import briefing, spec as mission_spec
+from chef.mission import spec as mission_spec
 from chef.mission import evidence as file_evidence
 from chef.mission import managed_plans
 from chef.mission import unit_contracts
@@ -264,11 +264,8 @@ def cmd_unit_set(ctx, args):
 def cmd_unit_list(ctx, args):
     require_folder(ctx)
     rows = read_table(ctx.path(UNITS_FILE), UNIT_HEADER)
-    lines = [
-        f"{row['id']} {row['status']} {progress_of(row)} {row['unit']} {row['goal']}"
-        for row in rows
-        if not args.status or row["status"] == args.status
-    ]
+    lines = [f"{row['id']} {row['status']} {progress_of(row)} {row['unit']} {row['goal']}"
+             for row in rows if not args.status or row["status"] == args.status]
     return lines or ["마일스톤 없음"]
 
 
@@ -408,10 +405,8 @@ def _close_stale(ctx, args):
         note = clean(args.reason or "") or NONE_CELL
         last = datetime.fromtimestamp(state.last).isoformat(timespec="seconds") if state.last else NONE_CELL
         with open(ctx.path("force-close.log"), "a", encoding="utf-8", newline="\n") as f:
-            f.write(
-                f"{mission_guard.now_iso()}\tsession={active.session or NONE_CELL}\topenedAt={active.opened_at or NONE_CELL}"
-                f"\tlast={last}\tlimit={limit:g}h\treason={note}\n"
-            )
+            f.write(f"{mission_guard.now_iso()}\tsession={active.session or NONE_CELL}\topenedAt={active.opened_at or NONE_CELL}"
+                    f"\tlast={last}\tlimit={limit:g}h\treason={note}\n")
         done.append(f"기록: {ctx.path('force-close.log')}")
     done.append(f"되살리기: `mission_control.py open {active.id} ...` 후 `mission set --state 진행`")
     return done
@@ -433,12 +428,12 @@ def cmd_status(ctx, args):
         latest.pop(verdict["unit"], None)
         latest[verdict["unit"]] = verdict
     recent = list(latest.values())[-VERDICT_LIMIT:]
-    rest = len(latest) - len(recent)
     judged = ", ".join(f"{v['unit']} {v['status']} {v['grade']}" for v in recent) + (
-        f" 외 {rest}개" if rest > 0 else ""
-    )
+        f" 외 {len(latest) - len(recent)}개" if len(latest) > len(recent) else "")
 
     stuck = [f"{row['id']} timebox 넘김({ratio_of(row)})" for row in rows if is_overdue(row)]
+    brief = mission_brief(ctx, rows, verdicts, latest)
+    stuck.extend(brief["lines"])
     for name, question, issue in question_inspections(ctx.folder):
         if issue:
             stuck.append(f"{name} 기록 확인 필요")
@@ -457,22 +452,43 @@ def cmd_status(ctx, args):
     return lines + (["명세 갱신 필요"] if spec_update_needed(ctx.folder) else [])
 
 
+def mission_brief(ctx, rows=None, verdicts=None, latest=None):
+    try:
+        rows = read_table(ctx.path(UNITS_FILE), UNIT_HEADER) if rows is None else rows
+        if verdicts is None:
+            try:
+                verdicts = read_table(ctx.path(LEDGER_FILE), LEDGER_HEADER)
+            except (OSError, StateError):
+                verdicts = []
+        latest = {row["unit"]: row for row in verdicts} if latest is None else latest
+    except (OSError, StateError):
+        return {"doing": [], "held": [], "failure": "", "staleReceipts": [], "lines": []}
+    doing = [row["id"] for row in rows if row["status"] == "doing"]
+    held = [{"id": row["id"], "reason": str((latest.get(row["id"]) or {}).get("evidence") or row["goal"])[:120]}
+            for row in rows if row["status"] == "held"]
+    failure = next((f"{row['unit']} {row['status']} {row['evidence']}"[:160]
+                    for row in reversed(verdicts) if row["status"] in ("fail", "blocked", "retry")), "")
+    stale = []
+    for row in rows:
+        path, receipt = verification.latest_receipt(ctx.folder, row["id"])
+        try:
+            if path:
+                verification.validate_receipt(ctx.project, ctx.folder, row["id"], receipt,
+                                              settings=ctx.adapter.get("verify") or {})
+        except verification.VerificationError:
+            stale.append(row["id"])
+    lines = [item for item in (doing and "doing: " + ", ".join(doing), failure and "last failure: " + failure,
+                               stale and "stale receipts: " + ", ".join(stale),
+                               held and "held: " + "; ".join(f"{h['id']} {h['reason']}" for h in held)) if item]
+    return {"doing": doing, "held": held, "failure": failure, "staleReceipts": stale, "lines": lines}
+
+
 def cmd_context(ctx, args):
     lines = cmd_status(ctx, args)
     rows = read_table(ctx.path(UNITS_FILE), UNIT_HEADER)
     active = [row for row in rows if row["status"] == "doing"]
-    ready = [
-        row
-        for row in rows
-        if row["status"] == "todo"
-        and all(
-            require_unit(rows, dependency)["status"] == "done"
-            for dependency in row["after"].split(",")
-            if dependency != NONE_CELL
-        )
-    ]
-    extra, brief = briefing.snapshot(ctx, rows)
-    lines.extend(extra)
+    ready = [row for row in rows if row["status"] == "todo" and all(
+        require_unit(rows, dep)["status"] == "done" for dep in row["after"].split(",") if dep != NONE_CELL)]
     for row in (active + ready)[:6]:
         lines.append(f"{row['id']} {row['status']} {row['goal'][:160]} | 브리프: {ctx.path(UNITS_FILE)} #{row['id']}")
     if len(active + ready) > 6:
@@ -480,11 +496,12 @@ def cmd_context(ctx, args):
     decisions = read_table(ctx.path(DECISIONS_FILE), DECISIONS_HEADER)
     if getattr(args, "json", False):
         overdue = [row["id"] for row in active if is_overdue(row)]
+        brief = mission_brief(ctx, rows)
         return [json.dumps({
-            "schema": 1, "mission": ctx.mission_id,
-            "status": "needs-replan" if overdue else "current",
+            "schema": 1, "mission": ctx.mission_id, "status": "needs-replan" if overdue else "current",
             "active": [row["id"] for row in active], "ready": [row["id"] for row in ready],
-            "overdue": overdue, "summary": lines[:3], **brief,
+            "overdue": overdue, "summary": lines[:3], "doing": brief["doing"], "held": brief["held"],
+            "failure": brief["failure"], "staleReceipts": brief["staleReceipts"],
             "approvalSources": mission_spec.sources(ctx.folder, [ctx.path("mission.md"), *[
                 str(question_records.source_path(ctx.folder, name))
                 for name in question_records.document_names(ctx.folder)]]),
@@ -1083,14 +1100,8 @@ def main(argv=None, runtime="claude", *, unified=False):
         except (infrastructure_errors.UsageError, mission_guard.GuardOff) as e:
             raise StateError(str(e))
         mission_id = args.mission or ""
-        standalone = args.handler in (
-            cmd_active,
-            cmd_schema,
-            cmd_plan_presets,
-            cmd_reference_snapshot,
-            cmd_reference_show,
-            cmd_reference_check,
-        )
+        standalone = args.handler in (cmd_active, cmd_schema, cmd_plan_presets, cmd_reference_snapshot,
+                                     cmd_reference_show, cmd_reference_check)
         if standalone:
             mission_id = "-"
         elif not mission_id:
@@ -1120,29 +1131,17 @@ def main(argv=None, runtime="claude", *, unified=False):
             if not UNIT_ID.fullmatch(args.id):
                 raise StateError("검증 단위 id 형식 오류")
             lock_name = f"{mission_id}-verify-{args.id}"
-        lock = (
-            contextlib.nullcontext()
-            if readonly or args.handler in (cmd_verify, cmd_review_run)
-            else infrastructure_locking.FileLock(
-                os.path.join(state_dir, ".locks", f"{lock_name}.lock"),
-                "미션 상태",
-                timeout=2,
-            )
-        )
+        lock = (contextlib.nullcontext() if readonly or args.handler in (cmd_verify, cmd_review_run)
+                else infrastructure_locking.FileLock(os.path.join(state_dir, ".locks", f"{lock_name}.lock"),
+                                                     "미션 상태", timeout=2))
         with lock:
             lines = args.handler(Context(adapter, state_dir, mission_id, runtime, located.project), args)
     except execution.ExecutionBusy as error:
         print(json.dumps({"schema": 1, "status": "running", "category": error.category,
                           "execution": error.record}, ensure_ascii=False))
         return FAILED
-    except (
-        StateError,
-        OSError,
-        verification.VerificationError,
-        question_records.QuestionRecordError,
-        reference_bundle.ReferenceError,
-        infrastructure_locking.LockBusy,
-    ) as e:
+    except (StateError, OSError, verification.VerificationError, question_records.QuestionRecordError,
+            reference_bundle.ReferenceError, infrastructure_locking.LockBusy) as e:
         print(f"오류: {e}", file=sys.stderr)
         return FAILED
     for line in lines:
@@ -1152,3 +1151,4 @@ def main(argv=None, runtime="claude", *, unified=False):
 
 if __name__ == "__main__":
     sys.exit(main())
+

@@ -23,15 +23,12 @@ def directory(value):
 
 def same_profile_dir(left, right):
     """True when two profile directories name the same login location."""
-    if left == right or (not left and not right):
+    if not left and not right:
         return True
-    if not isinstance(left, str) or not isinstance(right, str) or not left or not right:
-        return False
     try:
         return directory(left) == directory(right)
-    except (OSError, ValueError):
-        from chef.infrastructure.paths import same_path
-        return same_path(left, right)
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 def binding(runtime, value=None):

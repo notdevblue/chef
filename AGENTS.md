@@ -2,6 +2,10 @@
 
 Use `https://github.com/notdevblue/chef` for development and releases. Do not import history from another repository.
 
+## Changing Chef
+
+When modifying Chef, reuse and generalize existing code, delete what becomes redundant, and keep net line growth flat or minimal. Prefer extending a current helper over adding a module, flag, or special-case branch.
+
 ## Public repository
 
 Use fictional examples built from scratch. Never publish company, customer, or private project material, even renamed or summarized. This includes instructions and feedback, tools and paths, requirements, schemas, logs, transcripts, credentials, and derived examples. The boundary also applies to commit messages, PRs, issues, and attachments.
