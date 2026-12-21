@@ -12,8 +12,21 @@ from chef.infrastructure import user_config
 from chef.workers import backends, policy, role_settings
 
 
-def definition(runtime, role, settings):
-    path, _ = backends.definition_path(runtime, role, settings)
+def custom_definition(runtime, role, settings):
+    actual = backends.project_role(role, settings).removeprefix("chef:")
+    selected = settings.get("roleDefinitions", {})
+    roles = selected.get(runtime, {}) if isinstance(selected, dict) else {}
+    return roles.get(actual) if isinstance(roles, dict) else None
+
+
+def definition(runtime, role, settings, adapter=None, project=None):
+    try:
+        path, _ = backends.definition_path(runtime, role, settings)
+    except ValueError:
+        custom = custom_definition(runtime, role, settings)
+        if adapter is not None and backends.bindings.deferred_template(custom, adapter, project):
+            return custom
+        raise
     body = backends.read_definition(runtime, path)["instructions"]
     if not isinstance(body, str) or not body.strip() or "\x00" in body:
         raise ValueError("worker role instructions must be nonempty text")
@@ -55,7 +68,7 @@ def inspect(adapter, owner_runtime, *, project=None, global_workers=None, roles=
             checked.add((runtime, actual.removeprefix("chef:")))
             try:
                 selected = backends.bindings.settings(adapter, project, runtimes=(runtime,))
-                successes.append(runtime + ": " + definition(runtime, role, selected))
+                successes.append(runtime + ": " + definition(runtime, role, selected, adapter, project))
             except (OSError, ValueError, KeyError, TypeError) as error:
                 failures.append(runtime + ": " + str(error))
         native_unknown = (not successes and owner_runtime in targets and "profiles" not in resolved
@@ -78,7 +91,9 @@ def inspect(adapter, owner_runtime, *, project=None, global_workers=None, roles=
             try:
                 if isinstance(alias, str) and alias.startswith("chef:"):
                     raise ValueError("definition keys use the name without the chef: prefix")
-                path = definition(runtime, "researcher", {**settings, "projectRoles": {"research": alias}})
+                selected = backends.bindings.settings(adapter, project, runtimes=(runtime,))
+                path = definition(runtime, "researcher", {**selected, "projectRoles": {"research": alias}},
+                                  adapter, project)
                 rows.append({"level": "OK", "text": runtime + "/" + str(alias) + ": unused definition: " + path})
             except (OSError, ValueError, KeyError, TypeError) as error:
                 rows.append({"level": "WARN", "text": runtime + "/" + str(alias) + ": unused definition: " + str(error)})
