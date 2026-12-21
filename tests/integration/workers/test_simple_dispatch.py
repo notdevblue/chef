@@ -31,9 +31,10 @@ def project(tmp_path, monkeypatch):
     rows = []
     for unit in ("R1", "R2", "R3"):
         row = dict.fromkeys(UNIT_HEADER, "sample")
-        row.update(id=unit, files='["fruit.txt"]', goal="Read the fruit count", timebox="10")
+        row.update(id=unit, files='["fruit.txt"]', goal="Read the fruit count", timebox="10", status="doing")
         rows.append("\t".join(row[key] for key in UNIT_HEADER))
     (folder / "units.tsv").write_text("\t".join(UNIT_HEADER) + "\n" + "\n".join(rows) + "\n")
+    (folder / "spec.md").write_text("# Spec\n\nCount ripe apples.\n", encoding="utf-8")
     (root / "fruit.txt").write_text("three apples\n")
     monkeypatch.chdir(root)
     monkeypatch.setattr(controller.backends, "candidates", lambda adapter, cwd, role, **kwargs: [

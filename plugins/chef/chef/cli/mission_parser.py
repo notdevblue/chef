@@ -213,6 +213,7 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     mission_set.add_argument("--confirm", action="append", default=[], metavar="K=V")
     mission_set.add_argument("--state", choices=MISSION_STATES)
     mission_set.add_argument("--poc", metavar="PATH")
+    mission_set.add_argument("--force", action="store_true", help="단계·닫힘 게이트를 건너뜀. 사용자 지시가 있을 때만")
 
     unit = sub.add_parser("unit").add_subparsers(dest="action", required=True)
     template = leaf(unit, "template", handlers.cmd_unit_template)

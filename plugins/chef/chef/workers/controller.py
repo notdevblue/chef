@@ -17,6 +17,7 @@ from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
 from chef.mission import spec as mission_spec, unit_contracts
+from chef.mission.gates import require_implementation
 from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
@@ -34,11 +35,9 @@ ROLE_KEYS = {"researcher": "research", "dev-small": "implementSmall", "dev-mediu
 ACTIVE_STATUSES = {"reserved", "running", "needs-inspection"}
 MAX_REQUEST = 1024 * 1024
 
-
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
                                       separators=(",", ":")).encode("utf-8")).hexdigest()
-
 
 def read_json(path):
     with Path(path).open("rb") as stream:
@@ -49,7 +48,6 @@ def read_json(path):
     if not isinstance(value, dict):
         raise ValueError("worker JSON must be an object")
     return value
-
 
 def text(value, label):
     if not isinstance(value, str) or not value.strip() or any(c in value for c in "\x00\r\n"):
@@ -185,6 +183,8 @@ def ownership(request, *, brief=False):
         raise ValueError("initialize the owned mission before dispatch")
     try:
         row = require_unit(read_table(Path(state) / active.id / UNITS_FILE, UNIT_HEADER), request["unit"])
+        if role_name(request.get("role", "")) not in READ_ONLY:
+            require_implementation(Path(state) / active.id, row)
     except StateError as error:
         raise ValueError(str(error)) from error
     binding = unit_contracts.identity(row)

@@ -39,20 +39,15 @@ from chef.mission import document_checks
 from chef.mission.contracts import (
     ANSWER_DATE,
     APPROVED,
-    ASK_FILE,
     BRIEF_FIELDS,
-    CONFIRM_FILE,
-    CONFIRM_KEY,
     DECISION_ID,
     DECISIONS_FILE,
     DECISIONS_HEADER,
     EDITABLE_FIELDS,
     FAILED,
-    HEADER_FIELD,
     HTML_COMMENT,
     ID_PLACEHOLDER,
     ID_TEMPLATES,
-    INSERTABLE_KEYS,
     LEDGER_FILE,
     LEDGER_HEADER,
     LEDGER_STATUSES,
@@ -96,13 +91,11 @@ from chef.mission.storage import (
     clean,
     elapsed_minutes,
     find_row,
-    header_end,
     header_fields,
     header_index,
     is_overdue,
     normalize_after,
     parse_timebox,
-    poc_relative_path,
     progress_of,
     ratio_of,
     read_table,
@@ -115,6 +108,7 @@ from chef.mission.storage import (
     write_text,
 )
 from chef.mission import evidence as file_evidence
+from chef.mission import gates as mission_gates
 from chef.mission import spec as mission_spec
 from chef.mission import managed_plans
 from chef.mission import unit_contracts
@@ -185,49 +179,7 @@ def cmd_init(ctx, args):
 
 
 def cmd_mission_set(ctx, args):
-    require_folder(ctx)
-    if args.stage is not None or args.confirm or args.state in ("진행", "닫힘"):
-        require_question_integrity(ctx.folder)
-    path = ctx.path("mission.md")
-    lines = read_text(path).split("\n")
-    changes = []
-    if args.stage is not None:
-        stage = require_text("--stage", args.stage)
-        known = [s.get("id") for s in ctx.adapter.get("stages") or [] if isinstance(s, dict) and s.get("id")]
-        if known and stage not in known:
-            raise StateError(f"--stage 허용 값: {', '.join(known)} (어댑터 stages)")
-        changes.append(("현재 단계", stage))
-    for item in args.confirm:
-        key, separator, value = item.partition("=")
-        if not separator or not CONFIRM_KEY.fullmatch(key.strip()):
-            raise StateError(f"--confirm 형식은 K=V (K 는 A·B·C·A1 처럼): {item}")
-        changes.append((f"확인 {key.strip()}", require_text(f"--confirm {key.strip()} 값", value)))
-    if args.state:
-        changes.append(("상태", args.state))
-    if args.poc is not None:
-        changes.append(("PoC", poc_relative_path(ctx.project, args.poc)))
-    if not changes:
-        raise StateError("바꿀 값 없음: --stage, --confirm K=V, --state, --poc 중 하나 이상")
-    for key, value in changes:
-        index = header_index(lines, key)
-        if index >= 0:
-            lines[index] = f"{key}: {value}"
-            continue
-        if not (key.startswith("확인 ") or key in INSERTABLE_KEYS):
-            raise StateError(f"mission.md 헤더에 '{key}:' 줄이 없음: {path}")
-        # 확인 줄이 있으면 그 마지막 뒤, 없으면 현재 단계 줄 뒤
-        confirm_lines = [
-            i
-            for i in range(header_end(lines))
-            if HEADER_FIELD.match(lines[i]) and lines[i].startswith("확인 ")
-        ]
-        anchor = max(confirm_lines + [header_index(lines, "현재 단계")])
-        if anchor < 0:
-            raise StateError(f"mission.md 헤더에 '확인 ' 줄도 '현재 단계:' 줄도 없음: {path}")
-        lines.insert(anchor + 1, f"{key}: {value}")
-    write_text(path, "\n".join(lines))
-    fields = header_fields(lines)
-    return [f"상태 {fields.get('상태', '?')} | {stage_and_confirms(fields)}"]
+    return mission_gates.apply_mission_set(ctx, args)
 
 
 def cmd_unit_add(ctx, args):
@@ -492,7 +444,7 @@ def cmd_status(ctx, args):
     require_folder(ctx)
     rows = read_table(ctx.path(UNITS_FILE), UNIT_HEADER)
     verdicts = read_table(ctx.path(LEDGER_FILE), LEDGER_HEADER)
-    fields = header_fields(read_text(ctx.path("mission.md")).split("\n"))
+    fields = mission_gates.live_header(ctx.folder, header_fields(read_text(ctx.path("mission.md")).split("\n")))
 
     counts = {name: 0 for name in UNIT_STATUSES}
     for row in rows:
@@ -567,6 +519,7 @@ def cmd_context(ctx, args):
             "semanticApproval": "read_original_sources",
         }, ensure_ascii=False)]
     lines.extend(mission_spec.context_lines(ctx.folder, decisions))
+    lines.extend(mission_gates.context_records(ctx.folder))
     lines.append(f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
     lines.append(f"전체 판정·결정·질문 원본: {ctx.folder} (관련 단위·번호만 조회)")
     return lines

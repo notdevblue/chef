@@ -236,7 +236,8 @@ def check(path, source_path="", archive_path=""):
                 else:
                     check_migration(record, text, source_path, issues)
             elif source_path.suffix.lower() == ".json":
-                if question_records.matches_current_render(source_record, text):
+                folder = str(source_path.parent.parent if source_path.parent.name == "questions" else Path(path).resolve().parent)
+                if question_records.matches_current_render(source_record, text, folder):
                     record = source_record
                 else:
                     issues.append("생성 Markdown이 원본 질문 JSON의 렌더 결과와 다릅니다")

@@ -22,7 +22,9 @@ def make_project(tmp_path, monkeypatch):
     (folder / "mission.md").write_text("# Fictional mission", encoding="utf-8")
     row = dict.fromkeys(UNIT_HEADER, "sample")
     row["id"] = "U1"
+    row["status"] = "doing"
     (folder / "units.tsv").write_text("\t".join(UNIT_HEADER) + "\n" + "\t".join(row[name] for name in UNIT_HEADER) + "\n", encoding="utf-8")
+    (folder / "spec.md").write_text("# Spec\n\nKeep the fictional source file.\n", encoding="utf-8")
     adapter = {"schema": 1, "paths": {"stateDir": "state"}}
     monkeypatch.setattr(controller.configuration, "locate", lambda path, runtime: SimpleNamespace(
         project=str(root), adapter_path=str(root / "adapter.json")))

@@ -20,6 +20,7 @@ from chef.verification.contracts import (
 from chef.verification.inputs import rooted_path
 from chef.verification.plan import snapshot
 from chef.verification.receipts import validate_latest, validate_receipt
+from chef.verification.review_gate import require_followup_question
 from chef.verification.scope import (
     changed_files,
     prior_review,
@@ -29,7 +30,6 @@ from chef.verification.scope import (
     text_of,
     write_scope_diff,
 )
-
 
 def review_history(folder, unit):
     latest = Path(folder) / "verification" / f"{unit}.review.latest.json"
@@ -215,6 +215,7 @@ def record_review(
     if not report.is_file() or not reviewer.strip():
         raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
     history = review_history(folder, unit)
+    require_followup_question(folder, history)
     if not findings_input and (
         status in PASSING_REVIEW_STATUSES
         and findings_count > 0
@@ -258,9 +259,7 @@ def record_review(
         if not review["findings"] and review["status"] != "clean":
             review["status"] = status = "clean"
     if review["round"] >= 3 and status not in PASSING_REVIEW_STATUSES:
-        review["diagnostics"].append(
-            "리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것"
-        )
+        review["diagnostics"].append("리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것")
     if any(finding["origin"] in ("unresolved", "regression") for finding in review.get("findings", [])):
         review["diagnostics"].append("반복 지적: 원인과 이전 해소 근거를 다시 확인할 것")
     name = f"{unit}-review-{uuid.uuid4().hex}"
@@ -352,6 +351,7 @@ def copy_snapshot_files(project, files, directory, budget=COPY_BUDGET):
 def record_review_start(project, folder, unit, plan):
     files = snapshot(project, plan["inputs"])
     history = review_history(folder, unit)
+    require_followup_question(folder, history)
     directory = Path(folder) / "verification"
     directory.mkdir(exist_ok=True)
     name = f"{unit}-reviewstart-{uuid.uuid4().hex}"

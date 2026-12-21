@@ -35,7 +35,7 @@ def _review(root, receipt, status, findings, resolved=()):
 
 
 def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
-    _root, folder, _plan = open_mission(tmp_path, monkeypatch)
+    root, folder, _plan = open_mission(tmp_path, monkeypatch)
     text = (folder / "units.tsv").read_text(encoding="utf-8")
     assert "M1" in text and "doing" in text
     spec = folder / "spec.md"
@@ -65,6 +65,60 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
                                "--expect-revision", "1"]) == 0
     answered = capsys.readouterr().out
     assert "spec.md" in answered
+    assert mission_state.main(["context"]) == 0
+    shown = capsys.readouterr().out
+    assert "doing" in shown
+    assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
+    confirm = folder / "confirm-B.json"
+    confirm.write_text(json.dumps({
+        "schema": 1, "id": "confirm-B", "revision": 1, "title": "확인 B",
+        "intro": "", "body": "Approve the orchard count design.", "answers": [],
+        "items": [{"id": "1", "title": "Keep counts?", "body": "", "status": "pending", "answer": ""}],
+        "approval": {"status": "none", "reason": ""},
+    }), encoding="utf-8")
+    assert mission_state.main(["question", "publish", "--input", str(confirm)]) == 0
+    assert mission_state.main(["mission", "set", "--stage", "impl"]) != 0
+    capsys.readouterr()
+    assert mission_state.main([
+        "question", "answer", "confirm-B.md", "--text", "yes", "--expect-revision", "1",
+        "--decision", "1", "answered", "yes", "--approval", "complete", "",
+    ]) == 0
+    header = (folder / "mission.md").read_text(encoding="utf-8")
+    assert "확인 B: 승인" in header
+    spec.write_text("# Spec\n\nKeep orchard counts in fruit.txt.\n", encoding="utf-8")
+    assert mission_state.main(["context"]) == 0
+    context = capsys.readouterr().out
+    assert "confirm-B.md" in context and "fruit.txt" in context
+    code, receipt = verify_mission(root, folder)
+    assert code == 0
+    first, _path = _review(root, receipt, "findings", [_finding("R0", "medium")])
+    assert first["status"] == "findings"
+    for _ in range(2):
+        review, _path = _review(root, receipt, "findings", [_finding("R0", "medium", "unresolved")])
+        assert review["status"] == "findings"
+    evidence = root / "evidence.txt"
+    source = root / "findings-again.json"
+    source.write_text(json.dumps({
+        "schema": 1, "findings": [_finding("R0", "medium", "unresolved")], "resolvedIds": [], "suggestions": [],
+    }), encoding="utf-8")
+    assert mission_state.main([
+        "review", "M1", "--receipt", str(receipt), "--evidence", str(evidence),
+        "--reviewer", "reviewer", "--kind", "unit", "--status", "findings",
+        "--findings-input", str(source),
+    ]) != 0
+    draft = folder / "ask-review.json"
+    draft.write_text(json.dumps({
+        "schema": 1, "id": "ask-review", "revision": 1, "title": "Review stop",
+        "intro": "", "body": "", "answers": [],
+        "items": [{"id": "1", "title": "Continue?", "body": "", "status": "pending", "answer": ""}],
+        "approval": {"status": "none", "reason": ""},
+    }), encoding="utf-8")
+    assert mission_state.main(["question", "publish", "--input", str(draft)]) == 0
+    assert mission_state.main([
+        "review", "M1", "--receipt", str(receipt), "--evidence", str(evidence),
+        "--reviewer", "reviewer", "--kind", "unit", "--status", "findings",
+        "--findings-input", str(source),
+    ]) == 0
 
 
 def test_complete_without_review_is_rejected(tmp_path, monkeypatch):
@@ -93,3 +147,4 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch):
     assert mission_state.main([
         "complete", "M1", "--receipt", str(receipt), "--review", path, "--done-evidence", "checked",
     ]) == 0
+

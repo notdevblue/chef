@@ -4,9 +4,12 @@
 
 Follow the adapter stages, normally research, PoC, implementation, review.
 
+Gate approvals are `confirm-*` records. `ask-*` is only for questions between gates.
+
 | Gate | Approval |
 | --- | --- |
-| A | Each design stage. Skip A when no PoC is needed. |
+| A | After each design stage. |
+| A skip | Only when the adapter needs no PoC. A bug fix with an approved spec can skip A. |
 | B | The plan. This is not submit approval. |
 | C | The reviewed result. Submit only when this gate asks for it. |
 

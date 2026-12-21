@@ -4,7 +4,7 @@
   "author": {
     "name": "han"
   },
-  "version": "0.14.57",
+  "version": "0.14.58",
   "userConfig": {
     "adapters_dir": {
       "type": "string",

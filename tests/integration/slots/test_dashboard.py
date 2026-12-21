@@ -96,5 +96,7 @@ def test_private_alias_is_not_served(world):
     status, _ = world.get("/view?path=" + quote(str(folder / "ask-escape.md" / "secret.md"), safe=""))
     assert status == 403
     publish(folder, "ask-1.md", "질문", [("결정", "pending")])
-    assert "ask-1.md" in world.get("/")[1]
+    publish(folder, "ask-scope.md", "범위", [("결정", "pending")])
+    page = world.get("/")[1]
+    assert "ask-1.md" in page and "ask-scope.md" in page
 
