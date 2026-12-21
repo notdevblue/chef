@@ -85,8 +85,8 @@ from chef.mission.storage import (
     normalize_after, parse_timebox, progress_of, ratio_of, read_table, read_text,
     require_folder, require_text, require_unit, stage_and_confirms, write_table, write_text,
 )
+from chef.mission import briefing, spec as mission_spec
 from chef.mission import evidence as file_evidence
-from chef.mission import spec as mission_spec
 from chef.mission import managed_plans
 from chef.mission import unit_contracts
 from chef.mission import unit_input
@@ -471,10 +471,10 @@ def cmd_context(ctx, args):
             if dependency != NONE_CELL
         )
     ]
+    extra, brief = briefing.snapshot(ctx, rows)
+    lines.extend(extra)
     for row in (active + ready)[:6]:
-        lines.append(
-            f"{row['id']} {row['status']} {row['goal'][:160]} | 브리프: {ctx.path(UNITS_FILE)} #{row['id']}"
-        )
+        lines.append(f"{row['id']} {row['status']} {row['goal'][:160]} | 브리프: {ctx.path(UNITS_FILE)} #{row['id']}")
     if len(active + ready) > 6:
         lines.append(f"다음 단위 외 {len(active + ready) - 6}개: unit list")
     decisions = read_table(ctx.path(DECISIONS_FILE), DECISIONS_HEADER)
@@ -484,7 +484,7 @@ def cmd_context(ctx, args):
             "schema": 1, "mission": ctx.mission_id,
             "status": "needs-replan" if overdue else "current",
             "active": [row["id"] for row in active], "ready": [row["id"] for row in ready],
-            "overdue": overdue, "summary": lines[:3],
+            "overdue": overdue, "summary": lines[:3], **brief,
             "approvalSources": mission_spec.sources(ctx.folder, [ctx.path("mission.md"), *[
                 str(question_records.source_path(ctx.folder, name))
                 for name in question_records.document_names(ctx.folder)]]),

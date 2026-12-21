@@ -175,6 +175,20 @@ def execute(data):
             raise ValueError("transition did not establish the requested ownership")
         if data["action"] == "close" and after.id:
             raise ValueError("transition did not close the mission")
+        if data["action"] == "resume":
+            from chef.infrastructure import configuration
+            from chef.mission.briefing import snapshot as mission_brief
+            from chef.mission.contracts import UNIT_HEADER, UNITS_FILE, Context
+            from chef.mission.storage import read_table
+
+            folder = Path(state) / data["mission"]
+            units = folder / UNITS_FILE
+            if units.is_file():
+                located = configuration.locate(data["project"], data["runtime"])
+                adapter = configuration.read_adapter(located.adapter_path, data["runtime"], project=located.project)
+                extra, _brief = mission_brief(Context(adapter, state, data["mission"], data["runtime"], data["project"]),
+                                              read_table(str(units), UNIT_HEADER))
+                outcome.messages.extend(extra)
         return outcome
 
 

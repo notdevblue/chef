@@ -48,6 +48,7 @@ def test_compaction_restores_rules_for_an_active_mission(project):
     text = start(project)
     assert "`20261216-sample` is ACTIVE" in text and "This session owns it" in text
     assert "run `mission context` first" in text and mission_reminder.rules() in text
+    assert "skip enter/resume" in text and "skip `enter`/`resume`" in (PLUGIN / "shared/skills/mission.md").read_text(encoding="utf-8")
 
 
 def test_another_owner_is_named_and_startup_skips_the_restore_line(project):

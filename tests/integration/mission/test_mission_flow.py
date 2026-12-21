@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from chef.guards import mission as mission_guard
-from chef.guards.contracts import Outcome
+from chef.guards.contracts import MARKER, Outcome
 from chef.mission import state as mission_state
 from chef.verification.reviews import validate_review
 
@@ -60,6 +60,14 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     assert mission_state.main(["context", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["specSource"] == str(spec) and "fruit.txt" in payload["spec"]
+    assert payload["doing"] == ["M1"] and "failure" in payload and "staleReceipts" in payload and "held" in payload
+    (root / "state" / "ACTIVE").write_text('{"id":"m1","session":"s1","runtime":"claude"}', encoding="utf-8")
+    sessions = folder / "sessions.tsv"
+    before = sessions.read_text(encoding="utf-8") if sessions.exists() else ""
+    outcome = Outcome()
+    mission_guard.handle_marker(MARKER.fullmatch("echo han-mission resume m1"), str(root / "state"),
+                                "s1", outcome, runtime="claude")
+    assert outcome.code == "noop" and (sessions.read_text(encoding="utf-8") if sessions.exists() else "") == before
     spec.unlink()
     assert mission_state.main(["context"]) == 0
     legacy = capsys.readouterr().out

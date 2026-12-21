@@ -21,6 +21,19 @@ def directory(value):
     return str(path.resolve())
 
 
+def same_profile_dir(left, right):
+    """True when two profile directories name the same login location."""
+    if left == right or (not left and not right):
+        return True
+    if not isinstance(left, str) or not isinstance(right, str) or not left or not right:
+        return False
+    try:
+        return directory(left) == directory(right)
+    except (OSError, ValueError):
+        from chef.infrastructure.paths import same_path
+        return same_path(left, right)
+
+
 def binding(runtime, value=None):
     variable = HOME_VARIABLES[runtime]
     selected = directory(value) if value is not None else os.environ.get(variable) or None
@@ -31,8 +44,17 @@ def binding(runtime, value=None):
     return {"runtime": runtime, "profileDir": selected}
 
 
-def apply(env, profile):
+def isolate_home(env, runtime):
+    """Keep only the target runtime's home variable in a worker child environment."""
     result = dict(env)
+    for name, variable in HOME_VARIABLES.items():
+        if name != runtime:
+            result.pop(variable, None)
+    return result
+
+
+def apply(env, profile):
+    result = isolate_home(env, profile["runtime"])
     variable = HOME_VARIABLES[profile["runtime"]]
     if profile["profileDir"] is None:
         result.pop(variable, None)
@@ -44,7 +66,7 @@ def apply(env, profile):
 
 
 def native(profile):
-    return (profile["profileDir"] == binding(profile["runtime"])["profileDir"]
+    return (same_profile_dir(profile["profileDir"], binding(profile["runtime"])["profileDir"])
             and not any(os.environ.get(key) for key in AUTH_OVERRIDES))
 
 

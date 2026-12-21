@@ -362,15 +362,14 @@ def resume_mission(state_dir, mission_id, session_id, active, outcome, runtime="
         outcome.deny = corrupt_active_notice(state_dir)
         return
     if active.id != mission_id:
-        outcome.deny = (
-            f"다른 미션 {active.id} 진행 중" if active.id else f"미션 {mission_id} 가 열려 있지 않음"
-        )
+        outcome.deny = f"다른 미션 {active.id} 진행 중" if active.id else f"미션 {mission_id} 가 열려 있지 않음"
+        return
+    if active.session == session_id and (not runtime or active.runtime == runtime):
+        outcome.code = "noop"
+        outcome.messages.append(f"미션 {mission_id} already owned by this session")
         return
     if commit:
-        write_active(
-            state_dir,
-            Active(mission_id, session_id, active.opened_at or now_iso(), runtime=runtime or active.runtime),
-        )
+        write_active(state_dir, Active(mission_id, session_id, active.opened_at or now_iso(), runtime=runtime or active.runtime))
     outcome.messages.append(f"미션 {mission_id} 가드 세션 갱신 (이전 session: {active.session or '없음'})")
 
 
@@ -423,7 +422,7 @@ def handle_marker(
             state = NOT_STALE
         if state.stale:
             outcome.deny += f" — {active.id} {stale_text(state)}. {FORCE_CLOSE_HINT}"
-    if commit and action in SESSION_ACTIONS and not outcome.deny:
+    if commit and action in SESSION_ACTIONS and not outcome.deny and outcome.code != "noop":
         try:
             folder = os.path.join(state_dir, mission_id)
             os.makedirs(folder, exist_ok=True)

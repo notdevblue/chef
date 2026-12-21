@@ -45,3 +45,23 @@ def is_native(route, request, owner):
     if request.get("managedExecution"):
         return False
     return route.get("native", route["runtime"] == owner["runtime"])
+
+
+def continue_candidate(candidates, prior_route):
+    """Keep a retry on the original profile, recovering when only the directory form changed."""
+    runtime, profile = prior_route.get("runtime"), prior_route.get("profile")
+    matched = [item for item in candidates if item.get("runtime") == runtime and item.get("available")
+               and (not profile or item.get("profile") == profile)]
+    if prior_route.get("accountKey"):
+        exact = [item for item in matched if item.get("accountKey") == prior_route.get("accountKey")]
+        if exact:
+            matched = exact
+    if profile:
+        prior_dir = (prior_route.get("binding") or {}).get("profileDir")
+        same_dir = [item for item in matched
+                    if accounts.same_profile_dir((item.get("binding") or {}).get("profileDir"), prior_dir)]
+        chosen = (same_dir or matched)
+        if not chosen:
+            raise ValueError("original worker profile is unavailable or changed; start explicit independent work")
+        return chosen[0]
+    return matched[0] if matched else None
