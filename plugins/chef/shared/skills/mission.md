@@ -23,7 +23,7 @@ SessionStart repeats this section while a mission is ACTIVE.
 - A, B, and C are the user's approvals. Do not skip, infer, or self-approve them. Only the user waives one, for one mission, recorded with `decision add`.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
 - Three review rounds or a passed timebox means stop, diagnose, and ask; it never permits publishing without review.
-- After compaction or resume, run `mission context` and re-read this procedure before the next action.
+- After compaction, if this session still owns ACTIVE, skip `enter`/`resume` and guideline re-reads; run `mission context`.
 - When a user answer confirms or changes a rule, overwrite that topic in `spec.md`. Check `spec.md` before asking or writing a design. Leave one-off operational notes out of it.
 
 ## Entry

@@ -175,6 +175,13 @@ def execute(data):
             raise ValueError("transition did not establish the requested ownership")
         if data["action"] == "close" and after.id:
             raise ValueError("transition did not close the mission")
+        if data["action"] == "resume":
+            from chef.mission.contracts import Context
+            from chef.mission.state import mission_brief
+
+            located, adapter, _ = location(payload)
+            outcome.messages.extend(mission_brief(
+                Context(adapter, state, data["mission"], data["runtime"], located.project))["lines"])
         return outcome
 
 

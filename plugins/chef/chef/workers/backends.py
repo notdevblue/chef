@@ -27,7 +27,6 @@ REGISTERED_VERIFICATION = "verify.registered"
 ALIASES = bindings.ALIASES
 ROLES = bindings.ROLES
 
-
 class BeforeWorkFailure(RuntimeError):
     """A confirmed failure before the assigned work, safe to consider rerouting."""
 
@@ -55,18 +54,18 @@ def role_name(role):
 
 
 def environment(runtime, cwd, settings=None):
-    env = child_env(cwd)
-    for key in ("CHEF_HERMES_WORKER", context.ENV, "GROK_SESSION_ID", "GROK_HOOK_EVENT",
-                "GROK_WORKSPACE_ROOT", "CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT",
+    env = accounts.isolate_home(child_env(cwd), runtime)
+    for key in ("CHEF_HERMES_WORKER", context.ENV, "GROK_SESSION_ID", "GROK_HOOK_EVENT", "GROK_WORKSPACE_ROOT",
+                "CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT", "PLUGIN_ROOT", "GROK_PLUGIN_ROOT",
                 "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_BASE", "XAI_API_KEY", "XAI_BASE_URL",
                 "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
                 "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"):
         env.pop(key, None)
     if settings and settings.get("activeProfile") is not None:
         env = accounts.apply(env, settings["activeProfile"])
+    plugin = {"claude": "CLAUDE_PLUGIN_ROOT", "codex": "PLUGIN_ROOT", "grok": "GROK_PLUGIN_ROOT"}.get(runtime)
+    env.update({"CHEF_PLUGIN_ROOT": str(PLUGIN_ROOT), **({plugin: str(PLUGIN_ROOT)} if plugin else {})})
     return env
-
-
 def project_role(role, settings):
     return bindings.project_role(role, settings)
 
@@ -608,6 +607,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
             "release": releases.manifest_version(),
             "phase": "work", "expectedSession": config["session"] if runtime != "codex" or resumed else None,
             "guard": settings.get("guardCommand"), "contextPath": str(context_path),
+            "pluginRoot": str(PLUGIN_ROOT), "activeProfile": settings.get("activeProfile"),
             "cancelPath": str(owner.get("cancelPath") or durable_directory / "cancel.json")}
     data["readOperations"] = read_operations.bind(settings, cwd)
     if role == "verifier" and owner.get("verification") and not supervised:

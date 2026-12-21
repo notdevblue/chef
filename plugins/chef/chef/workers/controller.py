@@ -140,9 +140,9 @@ def collect_snapshots(request, result):
             after.update(input_snapshot(request["project"], [name]))
         except (ValueError, OSError) as error:
             after[name] = {"kind": "invalid-path", "error": str(error)}
-    output = {**result, "before": request["before"],
-              "after": after,
-              "files": observed_snapshot(request["project"], request["files"])}
+    output = {key: result[key] for key in ("ok", "errorCode", "error", "result", "runtime") if key in result}
+    output.update({key: value for key, value in result.items() if key not in output})
+    output.update(before=request["before"], after=after, files=observed_snapshot(request["project"], request["files"]))
     for name in request["inputPaths"]:
         path = Path(request["project"], name)
         if path.is_dir() and request.get("inputKinds", {}).get(name) != "directory":
@@ -457,12 +457,8 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
             if prior["request"].get(name) != request[name]:
                 raise ValueError("previous worker does not belong to this unit and role")
         runtime = prior["route"]["runtime"]
-        candidate = next((item for item in candidates if candidate_key(item) == candidate_key(prior["route"])
-                          and item.get("available") and item.get("accountKey") == prior["route"].get("accountKey")), None)
+        candidate = profiles.continue_candidate(candidates, prior["route"])
         if prior["route"].get("profile"):
-            if (candidate is None or (candidate.get("binding") or {}).get("profileDir")
-                    != (prior["route"].get("binding") or {}).get("profileDir")):
-                raise ValueError("original worker profile is unavailable or changed; start explicit independent work")
             candidates = [candidate]
         session = prior.get("result", {}).get("session_id")
         prior_is_native = (attempt_directory(store, prior) / "native.json").is_file()

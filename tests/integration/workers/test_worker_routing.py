@@ -6,8 +6,10 @@ import pytest
 from chef.cli import doctor
 from chef.guards import subagents
 from chef.infrastructure import user_config
-from chef.workers import config_cli, dispatch, policy, role_settings, routing
+from chef.runtimes import accounts
+from chef.workers import cli, config_cli, dispatch, policy, profiles, role_settings, routing
 from chef.workers.store import Store
+from types import SimpleNamespace
 
 @pytest.fixture
 def preferences(tmp_path, monkeypatch):
@@ -123,6 +125,20 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch
     reported = json.loads(capsys.readouterr().out)
     assert reported["errorCode"] == "rate_limited" and reported["retryAfter"] == min(expiries)
     assert reported["unavailable"][0]["runtime"] == "codex"
+    home = tmp_path / "claude-home"
+    home.mkdir()
+    alias = str(home / ".." / home.name)
+    assert accounts.same_profile_dir(alias, str(home))
+    current = {"runtime": "claude", "profile": "claude", "available": True, "accountKey": "now",
+               "binding": {"profileDir": str(home.resolve())}}
+    prior = {"runtime": "claude", "profile": "claude", "accountKey": "then",
+             "binding": {"profileDir": alias}}
+    assert profiles.continue_candidate([current], prior)["accountKey"] == "now"
+    owner = cli._dispatch_options(SimpleNamespace(mode=None, profile=None, allowed_profile=None, stage=None),
+                                  {"ownerRuntime": "grok"})
+    pinned = cli._dispatch_options(SimpleNamespace(mode="grok", profile=None, allowed_profile=None, stage=None),
+                                   {"ownerRuntime": "claude"})
+    assert "mode" not in owner and pinned["mode"] == "grok"
 
 def test_local_layer_overrides_one_key_and_a_lower_stage(tmp_path, monkeypatch):
     monkeypatch.setattr(user_config, "path", lambda: tmp_path / "config.json")

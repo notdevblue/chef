@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from chef.workers import backends, context, releases
+from chef.workers import backends, cli, context, releases
 
 
 def test_same_runtime_skips_the_install_comparison(monkeypatch):
@@ -118,3 +118,17 @@ def test_cross_runtime_compare_uses_the_host_inventory(tmp_path, monkeypatch):
     monkeypatch.setattr(onboard, "read_host_json", lambda *_args: [
         {"name": "chef", "marketplace": "chef", "path": str(PLUGIN_ROOT), "enabled": True}])
     releases.require_compatible("claude", "grok", str(tmp_path), {})
+    monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
+    env = backends.environment("grok", str(tmp_path))
+    assert "GROK_HOME" in env and "CLAUDE_CONFIG_DIR" not in env and env["CHEF_PLUGIN_ROOT"]
+    missing = tmp_path / "empty-install"
+    missing.mkdir()
+    monkeypatch.setattr(releases, "PLUGIN_ROOT", missing)
+    with pytest.raises(ValueError):
+        releases.require_compatible("grok", "grok", str(tmp_path), {})
+    bulky = {"before": {f"file-{index}.txt": "a" * 64 for index in range(40)},
+             "after": {}, "files": {}, "ok": False, "error": "worker stopped", "errorCode": "worker_failed"}
+    result_path = tmp_path / "result.json"
+    saved = cli.public_result(bulky, result_path)
+    assert next(iter(saved)) in ("ok", "errorCode", "error") and "before" not in saved and Path(saved["snapshotFile"]).is_file()

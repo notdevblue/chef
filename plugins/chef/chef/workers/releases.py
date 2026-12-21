@@ -99,13 +99,13 @@ def _enabled_root(runtime, cwd, env):
         listed = onboard.read_host_json(executable, ["plugin", "list", "--json"], cwd, env)
         found = resolve_grok_install(listed if isinstance(listed, list) else [], inspection)
         if found["problem"] or not found["root"]:
-            raise ValueError(f"Cannot compare Chef on {runtime} because its enabled install was not found")
+            raise ValueError(_bind_failure(runtime, env, "enabled install was not found"))
         return found["root"]
     if runtime == "claude":
         inventory = native_inventory.native_json("claude", cwd, env=env)
         package = onboard.installed(inventory, "id", "chef@chef")
         if not package.get("enabled"):
-            raise ValueError(f"Enable the {runtime} Chef plugin before dispatching a {runtime} worker")
+            raise ValueError(_bind_failure(runtime, env, "Chef plugin is not enabled"))
         return package["installPath"]
     if runtime == "codex":
         inventory = onboard.read_host_json(
@@ -113,7 +113,7 @@ def _enabled_root(runtime, cwd, env):
         installed = inventory.get("installed") if isinstance(inventory, dict) else None
         package = onboard.installed(installed or [], "pluginId", "chef@chef-codex")
         if not package.get("enabled") or not isinstance(package.get("version"), str) or not package["version"]:
-            raise ValueError(f"Enable the {runtime} Chef plugin before dispatching a {runtime} worker")
+            raise ValueError(_bind_failure(runtime, env, "Chef plugin is not enabled"))
         home = env.get("CODEX_HOME") or Path(env.get("HOME") or Path.home()) / ".codex"
         return Path(home) / "plugins/cache/chef-codex/chef" / package["version"]
     raise ValueError("unsupported worker runtime")
@@ -125,18 +125,26 @@ def install_of(runtime, cwd, env):
     return {"root": str(root), "version": manifest_version(root)}
 
 
+def _bind_failure(runtime, env, detail):
+    from chef.infrastructure.native_inventory import HOME_VARIABLES
+
+    homes = ", ".join(f"{variable}={env.get(variable) or 'unset'}" for variable in HOME_VARIABLES.values())
+    return f"Chef install bind failed for {runtime}: {detail}; homes: {homes}"
+
+
 def require_compatible(owner_runtime, worker_runtime, cwd, env):
     """Refuse a cross-runtime worker when that runtime's Chef is a different release."""
-    if not isinstance(owner_runtime, str) or not owner_runtime or owner_runtime == worker_runtime:
-        return
-    target = install_of(worker_runtime, cwd, env)
-    source_version = manifest_version() or "unknown"
-    target_version = target.get("version") or "unknown"
-    source_digest = execution_digest(PLUGIN_ROOT / "chef")
-    target_digest = execution_digest(Path(target["root"]) / "chef")
-    if source_digest == target_digest and source_version == target_version:
-        return
-    raise InstallMismatch(owner_runtime, source_version, worker_runtime, target_version)
+    root = PLUGIN_ROOT
+    if isinstance(owner_runtime, str) and owner_runtime and owner_runtime != worker_runtime:
+        target = install_of(worker_runtime, cwd, env)
+        source_version = manifest_version() or "unknown"
+        target_version = target.get("version") or "unknown"
+        if (execution_digest(PLUGIN_ROOT / "chef") != execution_digest(Path(target["root"]) / "chef")
+                or source_version != target_version):
+            raise InstallMismatch(owner_runtime, source_version, worker_runtime, target_version)
+        root = Path(target["root"])
+    if not (Path(root) / "chef" / "workers" / "identity.py").is_file():
+        raise ValueError(f"Chef install at {root} is missing chef.workers.identity")
 
 
 def note_install_skew(report, cwd=None, env=None):

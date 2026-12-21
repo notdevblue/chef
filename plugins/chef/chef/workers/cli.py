@@ -77,14 +77,30 @@ def summary(value, store, *, coordinator=False):
     if isinstance(result, dict):
         result_path = store.root / "details" / ("result-" + controller.digest(result) + ".json")
         if not result_path.exists():
-            atomic_write_json(result_path, result, create_parents=True)
+            atomic_write_json(result_path, public_result(result, result_path), create_parents=True)
         output["details"] = str(result_path)
     return output
 
 
+def public_result(result, result_path):
+    """Lead with the outcome and park bulky snapshot hashes in a sidecar."""
+    snapshots = {name: result[name] for name in ("before", "after", "files") if name in result}
+    compact = {key: item for key, item in result.items() if key not in snapshots}
+    ordered = {key: compact.pop(key) for key in ("ok", "errorCode", "error", "result", "runtime") if key in compact}
+    if snapshots:
+        sidecar = Path(result_path).with_name(Path(result_path).stem + "-snapshots.json")
+        if not sidecar.exists():
+            atomic_write_json(sidecar, snapshots, create_parents=True)
+        ordered["snapshotFile"] = str(sidecar)
+        ordered["snapshotDigest"] = controller.digest(snapshots)
+    ordered.update(compact)
+    return ordered
+
+
 def unit_options(parser):
     parser.add_argument("--role")
-    parser.add_argument("--runtime", choices=controller.RUNTIMES)
+    parser.add_argument("--runtime", choices=controller.RUNTIMES,
+                        help="owning coordinator runtime; this does not select the worker runtime")
     parser.add_argument("--session", help="current coordinator session ID")
     parser.add_argument("--request-id", help="stable ID for retrying this same dispatch")
     parser.add_argument("--project")
@@ -97,7 +113,7 @@ def unit_options(parser):
     parser.add_argument("--receipt", help="review receipt, defaults to the latest successful verification")
     parser.add_argument(
         "--mode", choices=controller.MODES,
-        help="managed worker service: auto, native (this host runtime and login), claude, codex, or grok",
+        help="worker runtime: auto (config priority), native (this host), claude, codex, or grok",
     )
     parser.add_argument("--profile", help="pin a registered account profile, or auto")
     parser.add_argument("--allowed-profile", action="append", help="restrict eligible registered accounts")
@@ -151,12 +167,7 @@ def run_request(args):
     request["managedExecution"] = True
     if args.record_review:
         request["recordReview"] = True
-    for field, name in (("mode", "mode"), ("profile", "profile"),
-                        ("allowed_profile", "allowedProfiles"), ("stage", "stage")):
-        value = getattr(args, field)
-        if value is not None:
-            request[name] = value
-    return request
+    return _dispatch_options(args, request)
 
 
 def request_for_run(argv):

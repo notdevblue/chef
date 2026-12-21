@@ -45,3 +45,19 @@ def is_native(route, request, owner):
     if request.get("managedExecution"):
         return False
     return route.get("native", route["runtime"] == owner["runtime"])
+
+
+def continue_candidate(candidates, prior_route):
+    """Keep a retry on the original profile, recovering when only the directory form changed."""
+    from chef.workers.routing import candidate_key
+
+    matched = [item for item in candidates if candidate_key(item) == candidate_key(prior_route) and item.get("available")]
+    if prior_route.get("accountKey"):
+        matched = [item for item in matched if item.get("accountKey") == prior_route["accountKey"]] or matched
+    if prior_route.get("profile"):
+        prior_dir = (prior_route.get("binding") or {}).get("profileDir")
+        matched = [item for item in matched
+                   if accounts.same_profile_dir((item.get("binding") or {}).get("profileDir"), prior_dir)] or matched
+        if not matched:
+            raise ValueError("original worker profile is unavailable or changed; start explicit independent work")
+    return matched[0] if matched else None

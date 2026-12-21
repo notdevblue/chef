@@ -158,7 +158,18 @@ def project_denial(payload, data, *, supervisor=False):
                            chef_worker_session=None if supervisor else identity.observed_session(data))
         except (OSError, ValueError) as error:
             return str(error)
-    env = {**os.environ, ENV: str(data["contextPath"])} if data.get("contextPath") else None
+    env = None
+    if data.get("contextPath"):
+        from chef.workers.backends import environment
+
+        profile = data.get("activeProfile")
+        env = environment(data["backend"], data["cwd"], {"activeProfile": profile} if profile is not None else None)
+        env[ENV] = str(data["contextPath"])
+    if data.get("pluginRoot"):
+        request.setdefault("pluginRoot", data["pluginRoot"])
+    transcript = request.get("transcript_path") or request.get("transcriptPath") or data.get("transcriptPath")
+    if isinstance(transcript, str) and transcript:
+        request["transcript_path"] = transcript
     timeout = PROJECT_LIFECYCLE_TIMEOUT if supervisor and request.get("tool_name") in (
         "ChefWorkerPrepare", "ChefWorkerFinalize") else 45
     return command_denial(argv, request, request.get("cwd") or data["cwd"], env=env, timeout=timeout,

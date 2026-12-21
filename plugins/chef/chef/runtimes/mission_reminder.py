@@ -33,5 +33,5 @@ def reminder(payload, runtime):
     session = str(payload.get("session_id") or "")
     owner = "This session owns it." if active.session and active.session == session else \
         "Another session holds it; take it over only through `mission enter --mode resume`."
-    restored = " Context was restored: run `mission context` first." if payload.get("source") in ("compact", "resume") else ""
+    restored = " Context was restored: run `mission context` first. If this session still owns it, skip enter/resume." if payload.get("source") in ("compact", "resume") else ""
     return f"Chef mission `{active.id}` is ACTIVE here. {owner}{restored}\n\n{rules()}"
