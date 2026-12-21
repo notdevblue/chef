@@ -202,10 +202,8 @@ def close_denial(state_dir, mission_id):
         return ""
     fields = header_fields(read_text(mission_md).split("\n"))
     state = fields.get("상태", "")
-    if state == "중단":
+    if state in ("", "중단"):
         return ""
-    if state != "닫힘":
-        return "mission.md 상태가 닫힘 또는 중단이 아님"
     try:
         require_complete_close(folder)
     except StateError as error:
