@@ -1,6 +1,6 @@
 {
   "name": "chef",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Grok missions, workspace slots, and feedback tools.",
   "skills": [
     "./grok/skills/chef-status",

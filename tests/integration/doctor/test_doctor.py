@@ -50,6 +50,26 @@ def write_role_policy(adapters, adapter_extra=None, local=None):
 def levels(report, area):
     return [row["level"] for row in report.rows if row["area"] == area]
 
+def bind_slot_role(tmp_path, runtime, problem):
+    slot = tmp_path / "slots" / "north"
+    folder = slot / (".codex/agents" if runtime == "codex" else f".{runtime}/agents")
+    folder.mkdir(parents=True)
+    path = folder / ("reader.toml" if runtime == "codex" else "reader.md")
+    path.write_text('developer_instructions = "Read assigned inputs and report evidence."\n' if runtime == "codex"
+                    else '---\nmodel: inherit\neffort: high\n---\nRead assigned inputs and report evidence.\n',
+                    encoding="utf-8")
+    (slot / ".chef").mkdir()
+    (slot / ".chef" / "binding.json").write_text(json.dumps({
+        "schema": 1, "registry": str(tmp_path / "adapters"), "slot": "north",
+        "project": str(tmp_path / "main"), "adapter": "t",
+        "adapterPath": str(tmp_path / "adapters/t/adapter.json"),
+    }), encoding="utf-8")
+    relative = path.relative_to(slot).as_posix()
+    template = "{unknown}/" + path.name if problem == "malformed" else "{slot}/" + relative
+    if problem == "missing":
+        path.unlink()
+    return template
+
 def synthetic_role(tmp_path, runtime, text=None):
     path = tmp_path / ("analysis.toml" if runtime == "codex" else "analysis.md")
     if text is None:
@@ -143,6 +163,9 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
         ('test_doctor_creates_and_completes_only_the_shared_config', [{}]),
         ('test_doctor_reports_invalid_config_without_resetting_it', [{}]),
         ('test_in_tree_project_does_not_require_an_external_registry', [{'runtime': runtime} for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+        ('test_doctor_accepts_shared_slot_role_templates',
+         [{'runtime': runtime, 'problem': problem} for runtime in ['claude', 'codex', 'grok']
+          for problem in ['ok', 'missing', 'malformed', 'unbound']]),
     ]
     table_root = tmp_path
     for case_index, (case_id, variants) in enumerate(rows):
@@ -208,3 +231,17 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
                         assert not report.failed
                         assert any(row["area"] == "adapter" and row["level"] == "OK" for row in report.rows)
                         assert levels(report, "registry") == ["OK"]
+                    if case_id == 'test_doctor_accepts_shared_slot_role_templates':
+                        runtime = values['runtime']
+                        problem = values['problem']
+                        registered_workers(runtime)
+                        adapters, _ = make_registry(tmp_path)
+                        template = bind_slot_role(tmp_path, runtime, problem)
+                        write_role_policy(adapters, {"workers": {"roleDefinitions": {
+                            runtime: {"researcher": template}}}})
+                        roots = [] if problem == "unbound" else [str(tmp_path / "slots" / "*")]
+                        report = doctor.Report()
+                        doctor.check_adapter(report, "t", str(adapters / "t/adapter.json"), roots, runtime)
+                        failed = report.failed or any(row["level"] == "WARN" and row["area"] == "worker-roles"
+                                                      for row in report.rows)
+                        assert failed == (problem in ("missing", "malformed"))

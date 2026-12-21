@@ -7,9 +7,11 @@ from pathlib import Path
 
 from chef.guards.slot_binding import read_slot_binding
 from chef.infrastructure.paths import same_path
-from chef.infrastructure.tokens import MissingToken, expand_tokens
+from chef.infrastructure.tokens import VARIABLE, MissingToken, expand_tokens
 from chef.locations import PLUGIN_ROOT
 from chef.roles import contracts
+
+SLOT_CONTEXT = frozenset({"slot", "name", "main", "client", "python", "plugin"})
 
 
 ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall": "dev-small",
@@ -72,6 +74,53 @@ def expand_path(value, variables):
     return os.path.normpath(path)
 
 
+def slot_bound(project):
+    from chef.guards.adapter_view import slot_identity
+
+    return slot_identity(project) is not None
+
+
+def definition_context(adapter, project, supplied=None):
+    """Slot tokens resolve only for a bound slot; adapter vars always apply."""
+    return values(adapter, project if slot_bound(project) else None, supplied)
+
+
+def expand_definitions(definitions, context):
+    for roles in definitions.values():
+        if not isinstance(roles, dict):
+            continue
+        for role, path in list(roles.items()):
+            if not isinstance(path, str) or not VARIABLE.search(path):
+                continue
+            try:
+                roles[role] = expand_path(path, context)
+            except ValueError as error:
+                missing = error.__cause__.names if isinstance(error.__cause__, MissingToken) else ()
+                if missing and set(missing) <= SLOT_CONTEXT:
+                    continue
+                raise
+    return definitions
+
+
+def deferred_template(path, adapter, project=None, variables=None):
+    """True when a shared adapter still has a well-formed unbound slot path."""
+    if not isinstance(path, str) or not VARIABLE.search(path) or slot_bound(project):
+        return False
+    context = definition_context(adapter or {}, project, variables)
+    missing = set(VARIABLE.findall(path)) - set(context)
+    if not missing or not missing <= SLOT_CONTEXT:
+        return False
+    probe = dict(context)
+    for name in missing:
+        probe[name] = (os.path.abspath(os.sep) if name in {"slot", "main", "plugin"}
+                       else sys.executable if name == "python" else "slot")
+    try:
+        expand_path(path, probe)
+    except ValueError:
+        return False
+    return True
+
+
 def settings(adapter, project=None, *, variables=None, runtimes=RUNTIMES, all_native=False):
     """One source map for native launch, backend dispatch and static inspection."""
     workers = adapter.get("workers", {})
@@ -86,6 +135,7 @@ def settings(adapter, project=None, *, variables=None, runtimes=RUNTIMES, all_na
     if not isinstance(entries, dict):
         raise ValueError("slots.codexAgentConfigs must be an object")
     context = values(adapter, project, variables)
+    expand_definitions(definitions, definition_context(adapter, project, variables))
     task_roles = {role for contract in contracts.task_contracts(adapter).values()
                   for role in contract.get("roles", {}).values()}
     selected_aliases = set(result["projectRoles"].values()) | task_roles | {"chef:" + role for role in ROLES}
@@ -99,7 +149,13 @@ def settings(adapter, project=None, *, variables=None, runtimes=RUNTIMES, all_na
         if not isinstance(target, dict):
             raise ValueError("Codex role definitions must be an object")
         key = alias.removeprefix("chef:")
-        if key in target and not same_path(target[key], path):
+        declared = target.get(key)
+        if isinstance(declared, str) and VARIABLE.search(declared):
+            try:
+                declared = expand_path(declared, context)
+            except ValueError:
+                declared = target[key]
+        if key in target and not same_path(declared, path):
             raise ValueError("native and worker role definitions conflict: " + alias)
         target[key] = path
     result["roleDefinitions"] = definitions
