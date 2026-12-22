@@ -651,7 +651,7 @@ def stage_track(config, mission):
 
 def slot_card(config, location):
     running = [mission for mission in location.missions if mission.state == RUNNING]
-    head = f'<div class="card-top"><span class="slot" title="{esc(location.root)}">{esc(label_text(location.label))}</span>'
+    head = f'<div class="card-top"><span class="slot" title="{esc(location.root)}">{esc(location.label == MAIN_LABEL and os.path.basename(location.root) or label_text(location.label))}</span>'
     head += f'<span class="workspace-path" title="{esc(location.root)}">{esc(location.root)}</span>'
     if not running:
         state = "ACTIVE 손상" if location.active.corrupt else "비어 있음"
@@ -659,9 +659,7 @@ def slot_card(config, location):
     mission = next((item for item in running if item.active), running[0])
     kind = "turn" if any(item.unanswered or item.question_issues for item in running) else ""
     head += f'<a class="mission-name" title="{esc(mission.title or mission.id)}" href="{mission_url(mission)}">미션 상세 →</a>'
-    state = tag(mission.state) + (
-        tag("ACTIVE") + stale_tag(mission.stale) if mission.active else tag("세션 없음", "warn")
-    )
+    state = stale_tag(mission.stale) if mission.active else tag("세션 없음", "warn")
     if location.active.corrupt:
         state += tag("ACTIVE 손상", "warn")
     if mission.errors:
@@ -703,12 +701,12 @@ def slot_card(config, location):
     return (
         f'<article class="card {kind}" data-slot="{esc(location.key or location.label)}">{head}<span class="state">{state}</span></div>'
         + stage_track(location, mission)
-        + '<div class="mission-grid"><section><h3>목표</h3><div>'
-        + goal
-        + "</div></section><section><h3>내 결정</h3><div>"
-        + (questions or '<span class="muted">공유된 미답 질문 없음</span>')
-        + "</div></section>"
+        + '<div class="mission-grid">'
+        + (f'<section class="ask"><h3>내 결정</h3><div>{questions}</div></section>' if questions else "")
         + issue_section
+        + "<section><h3>목표</h3><div>"
+        + goal
+        + "</div></section>"
         + "<section><h3>지금</h3><div>"
         + current_html(mission, compact=True)
         + "</div></section><section><h3>다음</h3><div>"
@@ -717,6 +715,8 @@ def slot_card(config, location):
         + f'<div class="summary-meta"><span>{progress}</span><span>자료 갱신 {esc(ago(mission.state_updated))}</span><span>세션: {esc(session_text(mission))}</span></div>'
         + '<details class="card-meta"><summary>승인·활동 상세</summary>'
         + '<div class="boxes">'
+        + tag(mission.state)
+        + (tag("ACTIVE") if mission.active else "")
         + "".join(confirm_box(mission, letter) for letter in CONFIRM_LETTERS)
         + "</div>"
         + freshness_html(mission)
@@ -789,7 +789,6 @@ def overview_page(config):
         body += (
             '<div class="idle-board">' + "".join(slot_card(config, location) for location in idle) + "</div>"
         )
-    body += section_head(2, "답 기다리는 질문")
     if waiting:
         rows = "".join(
             f'<a class="row link" href="{view_url(os.path.join(mission.folder, name))}"><span class="no">{number:02d}</span>'
@@ -797,9 +796,7 @@ def overview_page(config):
             f'<span class="arrow">→</span></a>'
             for number, (mission, name) in enumerate(waiting, start=1)
         )
-        body += f'<div class="invert"><div class="list">{rows}</div></div>'
-    else:
-        body += '<p class="muted">공유된 미답 질문 없음</p>'
+        body += f'<details data-key="waiting"><summary>답 기다리는 질문 {len(waiting)}건 모아 보기</summary><div class="list">{rows}</div></details>'
     issues = [
         (mission, name)
         for location in found
@@ -808,7 +805,7 @@ def overview_page(config):
         for name in mission.question_issues
     ]
     if issues:
-        body += section_head(3, "기록 확인 필요") + f'<p class="counts">{len(issues)}건</p>'
+        body += '<h2 class="sec">기록 확인 필요</h2>' + f'<p class="counts">{len(issues)}건</p>'
         body += (
             '<div class="list">'
             + "".join(
@@ -898,6 +895,18 @@ def mission_page(config, slot, mission_id):
     if mission.errors:
         badges += tag(f"읽기 실패: {', '.join(mission.errors)}", "warn")
     body = f"<p>{badges}</p>" + freshness_html(mission)
+    ask = " ask" if mission.unanswered else ""
+    body += (
+        f'<section class="work-section{ask}"><h2>내 결정</h2>'
+        + f'<p class="counts">{esc(waiting_text(mission))}</p>'
+    )
+    body += "".join(question_html(mission, name) for name in mission.unanswered) + "</section>"
+    if mission.question_issues:
+        body += (
+            '<section class="work-section" id="question-issues"><h2>기록 확인 필요</h2>'
+            + f'<p class="counts">{len(mission.question_issues)}건</p>'
+        )
+        body += "".join(question_issue_html(mission, name) for name in mission.question_issues) + "</section>"
     body += (
         '<section class="work-section"><h2>목표</h2>'
         + (
@@ -917,17 +926,6 @@ def mission_page(config, slot, mission_id):
         + remaining_html(mission, summarize_conditions=True)
         + "</section>"
     )
-    body += (
-        '<section class="work-section"><h2>내 결정</h2>'
-        + f'<p class="counts">{esc(waiting_text(mission))}</p>'
-    )
-    body += "".join(question_html(mission, name) for name in mission.unanswered) + "</section>"
-    if mission.question_issues:
-        body += (
-            '<section class="work-section" id="question-issues"><h2>기록 확인 필요</h2>'
-            + f'<p class="counts">{len(mission.question_issues)}건</p>'
-        )
-        body += "".join(question_issue_html(mission, name) for name in mission.question_issues) + "</section>"
     completed = [row for row in mission.units if row["status"] == "done"]
     if mission_state.UNITS_FILE in mission.errors:
         body += '<details data-key="completed"><summary>완료 작업 미확인</summary><p class="warn">작업 계획 읽기 실패 · 완료 작업 미확인</p></details>'

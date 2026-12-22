@@ -1,7 +1,7 @@
 {
   "plugins/chef/chef/cli/mission_entry.py": 652,
   "plugins/chef/chef/dashboard/data.py": 457,
-  "plugins/chef/chef/dashboard/render.py": 1005,
+  "plugins/chef/chef/dashboard/render.py": 1003,
   "plugins/chef/chef/dashboard/server.py": 542,
   "plugins/chef/chef/guards/mission.py": 1116,
   "plugins/chef/chef/guards/questions.py": 652,

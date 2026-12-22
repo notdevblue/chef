@@ -99,4 +99,9 @@ def test_private_alias_is_not_served(world):
     publish(folder, "ask-scope.md", "범위", [("결정", "pending")])
     page = world.get("/")[1]
     assert "ask-1.md" in page and "ask-scope.md" in page
-
+    publish(world.mission("main", "run-1"), "ask-1.md", "질문", [("결정", "pending")])
+    card = world.get("/")[1].split('data-slot="main"')[1].split("</article>")[0]
+    assert card.index('<section class="ask"><h3>내 결정') < card.index("<h3>목표")
+    assert ">main</span>" in card and ">메인</span>" not in card
+    detail = world.get("/mission?slot=main&id=run-1")[1]
+    assert detail.index('class="work-section ask"><h2>내 결정') < detail.index("<h2>목표")
