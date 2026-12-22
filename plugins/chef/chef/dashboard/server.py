@@ -470,7 +470,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     # Windows 는 SO_REUSEADDR 로 쓰는 중인 포트에도 바인드돼 버림
-    allow_reuse_address = False
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, config, port):
         self.config = config

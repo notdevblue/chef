@@ -81,14 +81,19 @@ def test_loopback_serves_reads_and_rejects_answer_posts(world):
         with pytest.raises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/view?path=x", timeout=5)
         assert caught.value.code == 403
+        caught.value.close()
         request = urllib.request.Request(f"http://127.0.0.1:{port}/answer", data=b"{}", method="POST")
         with pytest.raises(urllib.error.HTTPError) as posted:
             urllib.request.urlopen(request, timeout=5)
         assert posted.value.code == 501
+        posted.value.close()
+        with pytest.raises(OSError):
+            dashboard.Server(world.config, port)
     finally:
         server.shutdown()
         server.server_close()
         worker.join(timeout=3)
+    dashboard.Server(world.config, port).server_close()
 
 def test_private_alias_is_not_served(world):
     folder = world.mission("slot1", "aliases")
