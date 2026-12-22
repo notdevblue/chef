@@ -12,7 +12,7 @@ from pathlib import Path
 
 from chef.guards import mission
 from chef.infrastructure.errors import UsageError
-from chef.infrastructure.paths import same_path
+from chef.infrastructure.paths import protected_read, same_path
 from chef.runtimes.hermes.workers import project_denial
 
 TOOL = "chef_research_read"
@@ -85,13 +85,8 @@ class ResearchJob:
         return folded[:len(state)] == state
 
     def external_blocked(self, path):
-        real = Path(os.path.realpath(path))
-        roots = [self.state.resolve()]
         slot_state = getattr(self.slot, "state", None) if self.slot is not None else None
-        if slot_state:
-            roots.append(Path(slot_state).resolve())
-        return (any(real == root or real.is_relative_to(root) for root in roots)
-                or ".git" in tuple(part.casefold() for part in real.parts))
+        return protected_read(path, [self.state, slot_state])
 
     def inspect(self, args, task_id):
         if not isinstance(args, dict) or set(args) - {"operation", "path"}:

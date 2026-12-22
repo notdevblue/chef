@@ -5,6 +5,8 @@ import fnmatch
 import os
 import re
 
+from chef.infrastructure.paths import read_only_paths
+
 
 ROLE_KEYS = {"research", "implement", "implementSmall", "verify", "review", "reviewSmall", "audit"}
 ROLE_PURPOSES = {"researcher": "research", "dev-medium": "implement", "dev-small": "implementSmall",
@@ -12,16 +14,6 @@ ROLE_PURPOSES = {"researcher": "research", "dev-medium": "implement", "dev-small
 CONTRACT_FIELDS = {"roles", "allowedPaths", "excludedPaths", "readOnlySources", "requiredTools", "requiredCapabilities", "verifyGrades"}
 REQUIREMENT_FIELDS = {"verifyGrades", "workerCapabilities"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z")
-
-
-def source_paths(value, label="readOnlySources"):
-    if value in (None, {}, []):
-        return []
-    items = list(value) if isinstance(value, dict) else value
-    if not isinstance(items, list) or any(not isinstance(path, str) or not os.path.isabs(path) or "\x00" in path
-                                          for path in items):
-        raise ValueError(label + " must be an array of absolute paths")
-    return list(dict.fromkeys(items))
 
 
 def strings(value, label):
@@ -105,7 +97,7 @@ def task_contracts(adapter):
                 raise ValueError("taskContracts." + name + ".excludedPaths must be an array")
             contract["excludedPaths"] = [relative(path, "task contract excludedPaths") for path in excluded]
         if "readOnlySources" in contract:
-            contract["readOnlySources"] = source_paths(
+            contract["readOnlySources"] = read_only_paths(
                 contract.get("readOnlySources"), "taskContracts." + name + ".readOnlySources")
         for key in ("requiredTools", "requiredCapabilities", "verifyGrades"):
             if key in contract:
@@ -184,7 +176,7 @@ def request_adapter(adapter, request):
     result = {**adapter, "roles": task_roles(adapter, request)}
     if contract.get("readOnlySources"):
         workers = dict(adapter.get("workers", {}))
-        sources = source_paths(workers.get("readOnlySources"), "workers.readOnlySources")
+        sources = read_only_paths(workers.get("readOnlySources"), "workers.readOnlySources")
         sources.extend(path for path in contract["readOnlySources"] if path not in sources)
         result["workers"] = {**workers, "readOnlySources": sources}
     return result

@@ -77,15 +77,46 @@ def granted_read(path, grants):
     return False
 
 
-def read_only_paths(value):
+def protected_read(path, roots):
+    """True when a real path is mission/slot state or repository metadata."""
+    real = os.path.realpath(path)
+    parts = tuple(part.casefold() for part in real.replace("\\", "/").split("/") if part)
+    if ".git" in parts:
+        return True
+    for root in roots:
+        if not root:
+            continue
+        resolved = os.path.realpath(root)
+        if same_path(real, resolved) or inside_real_root(resolved, real):
+            return True
+    return False
+
+
+def protected_scope(path, roots):
+    """True when a grant-only search root is protected or contains protected descendants."""
+    if protected_read(path, roots):
+        return True
+    real = os.path.realpath(path)
+    if not os.path.isdir(real):
+        return False
+    for root in roots:
+        if root and inside_real_root(real, os.path.realpath(root)):
+            return True
+    for _, dirnames, _ in os.walk(real):
+        if any(name.casefold() == ".git" for name in dirnames):
+            return True
+    return False
+
+
+def read_only_paths(value, label="workers.readOnlySources"):
     """Return resolved readOnlySources paths. A legacy {path: hash} map keeps paths only."""
     if value in (None, {}, []):
         return []
     items = list(value) if isinstance(value, dict) else value
     if not isinstance(items, list):
-        raise ValueError("workers.readOnlySources must be an array of absolute paths")
+        raise ValueError(label + " must be an array of absolute paths")
     if len(items) > 512:
-        raise ValueError("workers.readOnlySources is too large")
+        raise ValueError(label + " is too large")
     result = []
     for name in items:
         if not isinstance(name, str) or not os.path.isabs(name) or "\x00" in name:

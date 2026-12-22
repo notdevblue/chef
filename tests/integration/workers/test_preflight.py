@@ -171,14 +171,15 @@ def test_backend_preflight_3(tmp_path, capsys):
                     capsys.readouterr()
                     environment = make_environment(tmp_path, monkeypatch)
                     if case_id == 'test_hermes_native_source_only_contract_requires_workspace':
-                        adapter = {"workers": {"readOnlySources": ["/nonexistent"]}}
+                        missing = str(tmp_path / "nonexistent")
+                        adapter = {"workers": {"readOnlySources": [missing]}}
                         assert inspect(adapter, "hermes").failed
                         report = doctor.Report()
                         doctor.check_worker_roles(report, "plain", adapter, [str(tmp_path)], "hermes")
                         assert not report.failed
                         assert any(row["level"] == "WARN" and "missing" in row["text"] for row in report.rows)
                         legacy = doctor.Report()
-                        doctor.check_worker_roles(legacy, "plain", {"workers": {"readOnlySources": {"/nonexistent": "0" * 64}}},
+                        doctor.check_worker_roles(legacy, "plain", {"workers": {"readOnlySources": {missing: "0" * 64}}},
                                                   [str(tmp_path)], "hermes")
                         assert any(row["level"] == "WARN" and "legacy" in row["text"] for row in legacy.rows)
                     if case_id == 'test_empty_malformed_hermes_native_contract_is_not_ignored':

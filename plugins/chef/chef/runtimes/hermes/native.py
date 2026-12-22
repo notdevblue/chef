@@ -166,7 +166,7 @@ class NativeJob(research.ResearchJob):
         for path in paths:
             target = Path(os.path.abspath(os.path.join(self.cwd, path)))
             if tool == READ and self.sources.allows(target) and not self.external_blocked(target):
-                self.sources.contains(target) and self.sources.bytes(target)
+                if self.sources.contains(target): self.sources.bytes(target)
                 continue
             if not target.is_relative_to(self.cwd):
                 raise ValueError("worker target escaped the assigned workspace")

@@ -82,7 +82,7 @@ def test_task_scope_1(tmp_path, capsys):
                         extra = str(tmp_path / "extra.md")
                         adapter["workers"] = {"readOnlySources": {source: "b" * 64, extra: "c" * 64}}
                         selected = bindings.request_adapter(adapter, {"taskKind": "package"})
-                        assert selected["workers"]["readOnlySources"] == [source, extra]
+                        assert selected["workers"]["readOnlySources"] == [os.path.realpath(source), os.path.realpath(extra)]
                     if case_id == 'test_task_native_roles_are_included_before_a_request_is_selected':
                         adapter = declaration(tmp_path)
                         config = tmp_path / "package-builder.toml"

@@ -72,6 +72,30 @@ def test_scoped_query_1(tmp_path, capsys):
                             pytest.skip("symlink creation is unavailable")
                         with pytest.raises(ValueError, match="outside"):
                             queries.execute(worker, queries.parse(["read", "--path", str(link)]))
+                        state = tmp_path / "mission-state"
+                        state.mkdir()
+                        active = state / "ACTIVE"
+                        active.write_text("owned", encoding="utf-8")
+                        git_file = granted / ".git" / "config"
+                        git_file.parent.mkdir()
+                        git_file.write_text("git", encoding="utf-8")
+                        worker["owner"] = {"state": str(state)}
+                        worker["readOperations"] = queries.bind({"readOnlySources": [str(tmp_path)]}, worker["cwd"])
+                        for blocked in (str(active), str(git_file), str(tmp_path), str(granted)):
+                            if blocked in (str(active), str(git_file)):
+                                with pytest.raises(ValueError, match="unavailable"):
+                                    queries.execute(worker, queries.parse(["read", "--path", blocked]))
+                            for tool, inputs in (("Read", {"file_path": blocked}),
+                                                 ("Grep", {"pattern": "owned", "path": blocked}),
+                                                 ("Glob", {"pattern": "*", "path": blocked})):
+                                if tool == "Read" and blocked in (str(tmp_path), str(granted)):
+                                    continue
+                                payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": tool,
+                                           "tool_input": inputs}
+                                assert queries.native_read_denial(payload)
+                        payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Grep",
+                                   "tool_input": {"pattern": "inside", "path": str(nested)}}
+                        assert queries.native_read_denial(payload) == ""
                     if case_id == 'test_legacy_read_only_source_map_uses_paths_only':
                         reference = tmp_path / "legacy.txt"
                         reference.write_text("legacy", encoding="utf-8")

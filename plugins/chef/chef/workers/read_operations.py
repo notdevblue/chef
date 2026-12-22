@@ -14,7 +14,9 @@ import sys
 from pathlib import Path
 
 from chef.guards.commands import python_script_index
-from chef.infrastructure.paths import granted_read as granted, inside_real_root, read_only_paths, same_path, same_literal_path
+from chef.infrastructure.paths import (
+    granted_read as granted, inside_real_root, protected_read, protected_scope, read_only_paths, same_path,
+    same_literal_path)
 from chef.infrastructure.python import current_app_alias, digest_file as fingerprint, executable_path, same_alias_identity
 from chef.locations import PLUGIN_ROOT
 from chef.roles.tool_policy import read_capabilities as capabilities
@@ -162,10 +164,20 @@ def target(data, name, *, base=None):
     if not isinstance(name, str) or not name or "\x00" in name:
         raise ValueError("query path must be nonempty text")
     path = Path(os.path.realpath(os.path.join(base or data["cwd"], name)))
+    if inside_real_root(data["cwd"], path) or same_path(data["cwd"], path):
+        return path
     grants = read_only_paths(data.get("readOperations", {}).get("sources", []))
-    if inside_real_root(data["cwd"], path) or same_path(data["cwd"], path) or granted(path, grants):
+    if granted(path, grants):
+        if protected_read(path, state_roots(data)):
+            raise ValueError("query path is unavailable")
         return path
     raise ValueError("query path is outside the workspace and registered references")
+
+
+def state_roots(data):
+    owner = data.get("owner") or {}
+    external = data.get("external") if isinstance(data.get("external"), dict) else {}
+    return [owner.get("state"), data.get("state"), external.get("state")]
 
 
 def provider(data, name):
@@ -260,7 +272,10 @@ def native_read_denial(payload):
             raise ValueError("native file reads require an exact path")
         for name in names or [data["cwd"]]:
             if not persisted_output(payload, name):
-                target(data, name, base=read_base(payload, data))
+                path = target(data, name, base=read_base(payload, data))
+                if (tool in ("Grep", "Glob") and not inside_real_root(data["cwd"], path)
+                        and not same_path(data["cwd"], path) and protected_scope(path, state_roots(data))):
+                    raise ValueError("query path is unavailable")
         if tool == "Glob":
             pattern = inputs.get("pattern", "")
             if (not isinstance(pattern, str) or os.path.isabs(pattern)

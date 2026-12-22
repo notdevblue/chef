@@ -6,7 +6,7 @@ Managed Codex `dev-small` and `dev-medium` workers inherit the selected Codex co
 
 ## Scoped reads
 
-Read workers can access the workspace and absolute files or directories listed in `workers.readOnlySources`. A file grant covers that file. A directory grant covers its descendants for Read, Grep, and Glob. Paths are compared after `realpath`, so `..`, symlink escape, and prefix-similar sibling folders stay outside the grant. Native tools follow the same scope. Use the Chef query commands below. Shell read utilities are not a worker read path.
+Read workers can access the workspace and absolute files or directories listed in `workers.readOnlySources`. A file grant covers that file. A directory grant covers its descendants for Read, Grep, and Glob. Paths are compared after `realpath`, so `..`, symlink escape, and prefix-similar sibling folders stay outside the grant. A granted directory that contains mission or slot state, or `.git`, still cannot read those paths. Native tools follow the same scope. Use the Chef query commands below. Shell read utilities are not a worker read path.
 
 ```sh
 python "<plugin-root>/chef_cli.py" query read --path chapter.txt --start 1 --limit 200

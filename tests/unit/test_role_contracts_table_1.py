@@ -180,7 +180,7 @@ def test_task_contract_2(tmp_path, capsys):
                         assert contracts.task_roles(adapter, request)["implement"] == "package-builder"
                         selected = bindings.request_adapter(adapter, request)
                         assert selected["roles"]["review"] == "package-reviewer"
-                        assert selected["workers"]["readOnlySources"] == adapter["taskContracts"]["package"]["readOnlySources"]
+                        assert selected["workers"]["readOnlySources"] == [os.path.realpath(path) for path in adapter["taskContracts"]["package"]["readOnlySources"]]
                         assert adapter == original
                     if case_id == 'test_controller_worker_settings_preserves_the_selected_task_references':
                         from chef.workers import controller
@@ -190,7 +190,7 @@ def test_task_contract_2(tmp_path, capsys):
                                    "actualRole": "package-builder", "allowedRuntimes": ["codex"]}
                         settings = controller.worker_settings(adapter, request)
                         assert settings["projectRoles"]["implement"] == "package-builder"
-                        assert settings["readOnlySources"] == adapter["taskContracts"]["package"]["readOnlySources"]
+                        assert settings["readOnlySources"] == [os.path.realpath(path) for path in adapter["taskContracts"]["package"]["readOnlySources"]]
                     if case_id == 'test_read_only_role_selects_task_from_trusted_unit_scope_without_write_grant':
                         request = {"role": "code-reviewer", "files": [], "inputPaths": ["reference.md"]}
                         contracts.prepare_request(declaration(tmp_path), request, scope=["packages/a.py"])
