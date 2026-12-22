@@ -92,20 +92,17 @@ def protected_read(path, roots):
     return False
 
 
-def protected_scope(path, roots):
-    """True when a grant-only search root is protected or contains protected descendants."""
+def protected_scope(path, roots, pattern=None):
+    """True when a grant-only search root overlaps mission state or .git."""
     if protected_read(path, roots):
         return True
+    if isinstance(pattern, str) and ".git" in tuple(
+            part.casefold() for part in pattern.replace("\\", "/").split("/") if part):
+        return True
     real = os.path.realpath(path)
-    if not os.path.isdir(real):
-        return False
-    for root in roots:
-        if root and inside_real_root(real, os.path.realpath(root)):
-            return True
-    for _, dirnames, _ in os.walk(real):
-        if any(name.casefold() == ".git" for name in dirnames):
-            return True
-    return False
+    if os.path.lexists(os.path.join(real, ".git")):
+        return True
+    return any(root and inside_real_root(real, os.path.realpath(root)) for root in roots)
 
 
 def read_only_paths(value, label="workers.readOnlySources"):

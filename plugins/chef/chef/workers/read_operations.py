@@ -273,8 +273,10 @@ def native_read_denial(payload):
         for name in names or [data["cwd"]]:
             if not persisted_output(payload, name):
                 path = target(data, name, base=read_base(payload, data))
+                extra = inputs.get("glob" if tool == "Grep" else "pattern")
                 if (tool in ("Grep", "Glob") and not inside_real_root(data["cwd"], path)
-                        and not same_path(data["cwd"], path) and protected_scope(path, state_roots(data))):
+                        and not same_path(data["cwd"], path)
+                        and protected_scope(path, state_roots(data), extra)):
                     raise ValueError("query path is unavailable")
         if tool == "Glob":
             pattern = inputs.get("pattern", "")

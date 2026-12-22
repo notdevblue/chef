@@ -96,6 +96,9 @@ def test_scoped_query_1(tmp_path, capsys):
                         payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Grep",
                                    "tool_input": {"pattern": "inside", "path": str(nested)}}
                         assert queries.native_read_denial(payload) == ""
+                        payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Glob",
+                                   "tool_input": {"pattern": "**/.git/**", "path": str(nested)}}
+                        assert queries.native_read_denial(payload)
                     if case_id == 'test_legacy_read_only_source_map_uses_paths_only':
                         reference = tmp_path / "legacy.txt"
                         reference.write_text("legacy", encoding="utf-8")
