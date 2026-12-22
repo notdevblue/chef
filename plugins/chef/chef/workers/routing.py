@@ -59,7 +59,7 @@ def select(candidates, *, role, required_tools=(), quality=(), previous=None,
                 and covers(row.get("tools", []), required_tools)):
             eligible.append(row)
     if not eligible:
-        raise ValueError("no available worker satisfies the role and required tools")
+        raise unavailable_error(candidates)
     if isinstance(previous, dict) and not independent:
         original = next((row for row in eligible if candidate_key(row) == candidate_key(previous)
                          and row.get("accountKey") == previous.get("accountKey")), None)
@@ -118,7 +118,7 @@ def _select_runtime(candidates, *, role, required_tools=(), quality=(), previous
                 and covers(tools, required_tools)):
             eligible[runtime] = candidate
     if not eligible:
-        raise ValueError("no available worker satisfies the role and required tools")
+        raise unavailable_error(candidates)
     if previous is not None and not independent:
         previous_runtime = previous.get("runtime") if isinstance(previous, dict) else previous
         if previous_runtime in eligible:
@@ -161,6 +161,17 @@ def _role_priority(row):
 def _narrow_role_tier(rows):
     best = min(_role_priority(row) for row in rows)
     return [row for row in rows if _role_priority(row) == best]
+
+
+def unavailable_error(candidates, message="no available worker satisfies the role and required tools"):
+    """Keep the routing failure text and attach each unavailable candidate's reason."""
+    error = ValueError(message)
+    rows = [_unavailable_row(row) for row in candidates
+            if isinstance(row, dict) and row.get("available") is not True]
+    if rows:
+        error.code = "worker_unavailable"
+        error.unavailable = rows
+    return error
 
 
 def unavailable_failure(candidates):

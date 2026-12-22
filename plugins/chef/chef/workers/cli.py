@@ -21,7 +21,7 @@ REQUEST_PREFLIGHT_API_VERSION = 1
 
 
 def error_payload(error):
-    """Admission and worker failures keep their code and backoff expiry."""
+    """Admission and worker failures keep their code, candidate reasons and backoff expiry."""
     payload = {"error": str(error)}
     code = getattr(error, "code", None)
     if isinstance(code, str):

@@ -59,5 +59,10 @@ def continue_candidate(candidates, prior_route):
         matched = [item for item in matched
                    if accounts.same_profile_dir((item.get("binding") or {}).get("profileDir"), prior_dir)] or matched
         if not matched:
-            raise ValueError("original worker profile is unavailable or changed; start explicit independent work")
+            from chef.workers.routing import unavailable_error
+
+            original = next((item for item in candidates if candidate_key(item) == candidate_key(prior_route)), None)
+            raise unavailable_error(
+                [original] if original is not None else [],
+                "original worker profile is unavailable or changed; start explicit independent work")
     return matched[0] if matched else None

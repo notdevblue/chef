@@ -128,8 +128,11 @@ def test_worker_admission_failure_1(tmp_path, capsys):
                              "error": "custom role has no foreign definition"} for runtime in controller.RUNTIMES])
                         request = {**project.request(), "hostRoles": ["example-native-builder"]}
                         if observed is None:
-                            with pytest.raises(ValueError, match="no available worker"):
+                            with pytest.raises(ValueError, match="no available worker") as caught:
                                 controller.dispatch(request, store=project.store)
+                            assert caught.value.code == "worker_unavailable"
+                            assert {row["reason"] for row in caught.value.unavailable} == {
+                                "custom role has no foreign definition"}
                             continue
                         request["hostRoleSettings"] = {"example-native-builder": observed}
                         job = controller.dispatch(request, store=project.store, launch=lambda *args: pytest.fail("native work is not launched"))

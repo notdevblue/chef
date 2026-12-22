@@ -116,6 +116,19 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch
     with pytest.raises(role_settings.RoutingError) as profiled:
         store.reserve({**request, "unit": "profiled"}, [_service("grok", profile="grove")])
     assert profiled.value.code == "rate_limited" and profiled.value.retry_after == profile_at
+    source_error = "read-only source changed: /fictional/notes.txt"
+    blocked = [{"runtime": runtime, "available": False, "roles": ["dev-small"], "tools": [],
+                "error": source_error, "rolePriority": 100} for runtime in role_settings.RUNTIMES]
+    with pytest.raises(ValueError, match="no available worker") as hidden:
+        store.reserve({**request, "unit": "sources"}, blocked)
+    reported = cli.error_payload(hidden.value)
+    assert reported["errorCode"] == "worker_unavailable"
+    assert {row["reason"] for row in reported["unavailable"]} == {source_error}
+    with pytest.raises(ValueError, match="original worker profile is unavailable") as retry:
+        profiles.continue_candidate([{**blocked[0], "runtime": "grok", "profile": "grove"}],
+                                    {"runtime": "grok", "profile": "grove"})
+    assert cli.error_payload(retry.value)["unavailable"] == [
+        {"runtime": "grok", "profile": "grove", "reason": source_error}]
 
     def deny(_argv):
         raise role_settings.RoutingError("rate_limited", min(expiries), mixed.value.unavailable)

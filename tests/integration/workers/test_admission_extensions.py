@@ -43,8 +43,21 @@ def test_missing_logical_capability_rejects_candidate_before_launch(project, mon
     candidate = controller.available_candidates(adapter, prepared, owner)[0]
     assert not candidate["available"]
     assert candidate["error"] == "required capabilities unavailable: query:catalog"
-    with pytest.raises(ValueError, match="no available worker"):
+    with pytest.raises(ValueError, match="no available worker") as caught:
         controller.dispatch(request, store=project.store, launch=lambda *args: pytest.fail("unsupported worker launched"))
+    reported = cli.error_payload(caught.value)
+    assert reported["errorCode"] == "worker_unavailable"
+    assert reported["unavailable"][0]["reason"] == "required capabilities unavailable: query:catalog"
+    source_error = "read-only source changed: /fictional/notes.txt"
+    monkeypatch.setattr(controller.backends, "candidates", lambda adapter, cwd, role, **options: [
+        {"runtime": "grok", "available": False, "roles": [role], "tools": ["Read"], "capabilities": ["read.file"],
+         "error": source_error}])
+    kept = controller.available_candidates(adapter, {**prepared, "requiredCapabilities": ["verify.registered"]}, owner)[0]
+    assert kept["available"] is False and kept["error"] == source_error
+    with pytest.raises(ValueError, match="no available worker") as hidden:
+        controller.dispatch({**request, "requestId": "operation-source", "requiredCapabilities": ["verify.registered"]},
+                            store=project.store, launch=lambda *args: pytest.fail("changed source launched"))
+    assert cli.error_payload(hidden.value)["unavailable"][0]["reason"] == source_error
     assert project.store.list() == []
 
 def test_unit_dispatch_preflight_uses_the_execution_request_without_side_effects(project, monkeypatch, capsys):
