@@ -16,6 +16,7 @@ from chef.mission.contracts import (
     CONFIRM_KEY,
     LEDGER_FILE,
     LEDGER_HEADER,
+    NONE_CELL,
     QUESTION_FILE,
     SHARED_DOCUMENTS_FILE,
     SHARED_DOCUMENTS_HEADER,
@@ -26,7 +27,7 @@ from chef.mission.contracts import (
     StateError,
 )
 from chef.mission.storage import (
-    header_fields, poc_relative_path, read_table, read_text, require_folder,
+    header_fields, held_summary, poc_relative_path, read_table, read_text, require_folder,
     require_text, stage_and_confirms, write_mission_header, write_table,
 )
 from chef.mission import spec as mission_spec
@@ -307,7 +308,8 @@ def spec_update_needed(folder):
 
 
 def context_confirm_lines(folder):
-    return [f"{record['id']}.md 승인 {'승인' if confirm_approved(record) else record['approval']['status']} · 미답 {sum(item['status'] == 'pending' for item in record['items'])}" for record in confirm_records(folder)]
+    lines = [f"{record['id']}.md 승인 {'승인' if confirm_approved(record) else record['approval']['status']} · 미답 {sum(item['status'] == 'pending' for item in record['items'])}" for record in confirm_records(folder)]
+    return lines + (held_summary(folder) if any(record["id"].startswith("confirm-C") for record in confirm_records(folder)) else [])
 
 
 def require_confirm_match(folder, key, value):
@@ -339,9 +341,13 @@ def require_complete_state(folder, force=False):
     if fields.get("상태") == "중단":
         return
     units = read_table(os.path.join(folder, UNITS_FILE), UNIT_HEADER)
+    ledger = read_table(os.path.join(folder, LEDGER_FILE), LEDGER_HEADER)
+    latest = {row["unit"]: row for row in ledger}
+    blocked = [row["id"] for row in units if row["status"] not in ("done", "held") or (
+        row["status"] == "held" and str((latest.get(row["id"]) or {}).get("evidence") or "").strip() in ("", NONE_CELL))]
     issues = (["확인 C"] if not str(fields.get("확인 C", "")).startswith(APPROVED) else [])
-    issues += ["미완료 단위 " + ", ".join(row["id"] for row in units if row["status"] != "done")] if any(row["status"] != "done" for row in units) else []
-    issues += ["빈 원장"] if units and not read_table(os.path.join(folder, LEDGER_FILE), LEDGER_HEADER) else []
+    issues += ["미완료 단위 " + ", ".join(blocked)] if blocked else []
+    issues += ["빈 원장"] if units and not ledger else []
     if issues:
         raise StateError("닫힘 조건 미충족: " + ", ".join(issues))
 

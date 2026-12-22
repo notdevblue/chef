@@ -64,13 +64,15 @@ Do not edit a TSV or question JSON to force a result. Other flags are in `chef <
 
 The unit brief is the prompt. Config chooses the runtime, model, and effort. Use the host role when both match this session (`inherit`, or the same values). Otherwise dispatch that same role. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
+Verification always runs with `dispatch <unit> --role verifier`. Only that path writes the receipt `complete` needs; a native verifier report is not a receipt.
+
 ## Work
 
 Research is read-only. New screens, rules, or data need a PoC; a bug fix with an approved spec can skip A. Publish A only after every design stage, and record it with `mission set --poc <path>`.
 
 B is a plan of units that can finish within an hour, added with `unit add`. Parallel units have disjoint files. Implementation starts from `reference snapshot` and `brief <id> --references <bundle>`. Use implementSmall for a fully specified small change. Verification, review, and `complete` are in [verification-workflow.md](../../skills/mission/references/verification-workflow.md). Tests alone are not completion.
 
-After the units, one integration review and one read-only audit. C is the human report. A submit request covers the named changelists only. Then `mission set --state 닫힘` and close. Plan approval is not submit approval.
+After the units, one integration review and one read-only audit. C is the human report and lists held units with ledger reasons. Close needs confirmation C, no `todo` or `doing` units, and a non-empty ledger. Before submit or sync, finish each unit: implement, verifier, review, then `complete`. A submit request covers the named changelists only. Then `mission set --state 닫힘` and close. Plan approval is not submit approval.
 
 ## Decisions and stops
 
