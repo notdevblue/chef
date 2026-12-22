@@ -154,7 +154,7 @@ class NativeJob(research.ResearchJob):
         payload = self.payload(tool, inputs, task_id)
         data = {"guard": self.checker, "cwd": str(self.cwd), "state": str(self.state),
                 "session": self.active.session, "mission": self.active.id, "role": self.role, "backend": "hermes",
-                "readOnlySources": dict(self.sources.files)}
+                "readOnlySources": list(self.sources.paths)}
         worker_payload = {**payload, "han_hermes_worker": data}
         denied = workers.worker_denial(worker_payload)
         if denied:
@@ -165,8 +165,8 @@ class NativeJob(research.ResearchJob):
             paths.extend(literal + trees)
         for path in paths:
             target = Path(os.path.abspath(os.path.join(self.cwd, path)))
-            if tool == READ and self.sources.contains(target):
-                self.sources.bytes(target)
+            if tool == READ and self.sources.allows(target) and not self.external_blocked(target):
+                if self.sources.contains(target): self.sources.bytes(target)
                 continue
             if not target.is_relative_to(self.cwd):
                 raise ValueError("worker target escaped the assigned workspace")
@@ -224,9 +224,9 @@ class NativeJob(research.ResearchJob):
         if type(offset) is not int or offset < 0 or offset > (1 << 63) - 1 or ("offset" in args and operation != "read"):
             raise ValueError("offset must be a nonnegative byte offset for read")
         path = args.get("path", ".")
-        if operation == "read" and self.sources.contains(path):
+        if operation in ("read", "list") and os.path.isabs(path) and self.sources.allows(path) and not self.external_blocked(path):
             self.guard(READ, {"operation": operation, "path": path, "offset": offset}, task_id)
-            return self.sources.read(path, offset)
+            return self.sources.read(path, offset) if operation == "read" else self.sources.listing(path)
         parts = self.parts(path)
         if operation == "head" and "path" in args:
             raise ValueError("head takes no path")
@@ -524,16 +524,16 @@ class NativeWorkers(research.ResearchWorkers):
                 arguments = ["mission", "context", "--project", str(job.cwd), "--runtime", active.runtime,
                              "--mission", active.id]
                 scope = {"cwd": str(job.cwd), "owner": {"runtime": active.runtime, "mission": active.id,
-                         "state": str(job.state)}, "readOperations": {"sources": dict(job.sources.files)}}
+                         "state": str(job.state)}, "readOperations": {"sources": list(job.sources.paths)}}
                 if not control_read(str(UNIFIED), arguments, scope, cwd=str(job.cwd)):
                     raise ValueError("the owned mission query example does not satisfy its worker scope")
                 context += "\nOwned mission query: " + shlex.join([sys.executable, str(UNIFIED), *arguments])
                 context += "\nUse this as one literal chef_worker_shell command; retain all three owner selectors."
-            if job.sources.files:
-                context += ("\nRegistered external read-only references (path/SHA-256): "
-                            + json.dumps(job.sources.files, ensure_ascii=False)
-                            + "\nRead these with chef_worker_read operation=read and their exact absolute path. "
-                              "The source hash is checked on every read; do not copy or modify these references.")
+            if job.sources.paths:
+                context += ("\nRegistered external read-only references: "
+                            + json.dumps(job.sources.paths, ensure_ascii=False)
+                            + "\nRead granted files with chef_worker_read and their absolute path. "
+                              "Do not copy or modify these references.")
             with self.lock:
                 self.pending[goal] = job
             handle = None

@@ -119,10 +119,10 @@ def worker_denial(payload):
             operations = data.get("readOperations", {})
             if not isinstance(operations, dict):
                 raise ValueError("Hermes worker read operations must be a bound object")
-            references = data.get("readOnlySources", operations.get("sources", {}))
-            if not isinstance(references, dict):
-                raise ValueError("Hermes worker read-only sources must be a bound path/hash object")
-            if "sources" in operations and operations["sources"] != references:
+            from chef.infrastructure.paths import read_only_paths
+
+            references = read_only_paths(data.get("readOnlySources", operations.get("sources", [])))
+            if "sources" in operations and read_only_paths(operations["sources"]) != references:
                 raise ValueError("Hermes worker read-only source bindings conflict")
             scoped = {"cwd": data["cwd"], "owner": {"runtime": "hermes", "session": data["session"],
                       "mission": data["mission"], "state": data["state"]},
@@ -255,9 +255,9 @@ def status(adapter, research=None, native=None, cwd=None):
                 from chef.runtimes.hermes.contracts import preflight
 
                 if adapter.get("taskContracts"):
-                    from chef.runtimes.hermes.contracts import ReadSources
+                    from chef.runtimes.hermes.contracts import PathGrants
 
-                    ReadSources(adapter.get("workers", {}).get("readOnlySources")).validate()
+                    PathGrants(adapter.get("workers", {}).get("readOnlySources"))
                     result.update(taskScoped=True, taskKinds=sorted(adapter["taskContracts"]))
                 else:
                     preflight(adapter.get("workers", {}), cwd, permitted_roles(adapter, backend))
@@ -483,9 +483,9 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
 
 
 def _delegate_codex(adapter, role, prompt, timeout, cwd, state, active, checker, external, gateway_home, home):
-    from chef.workers.read_operations import sources
+    from chef.infrastructure.paths import read_only_paths
 
-    references = sources(adapter.get("workers", {}).get("readOnlySources", {}))
+    references = read_only_paths(adapter.get("workers", {}).get("readOnlySources", []))
     extra = extra_arguments(adapter)
     executable = codex_executable()
     with tempfile.TemporaryDirectory(prefix="call-", dir=home) as directory:

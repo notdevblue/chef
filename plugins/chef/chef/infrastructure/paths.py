@@ -69,6 +69,61 @@ def inside_root(root, path):
         return False
 
 
+def granted_read(path, grants):
+    """True when the real path is a granted file or lies inside a granted directory."""
+    for grant in grants:
+        if same_path(path, grant) or (os.path.isdir(grant) and inside_real_root(grant, path)):
+            return True
+    return False
+
+
+def protected_read(path, roots):
+    """True when a real path is mission/slot state or repository metadata."""
+    real = os.path.realpath(path)
+    parts = tuple(part.casefold() for part in real.replace("\\", "/").split("/") if part)
+    if ".git" in parts:
+        return True
+    for root in roots:
+        if not root:
+            continue
+        resolved = os.path.realpath(root)
+        if same_path(real, resolved) or inside_real_root(resolved, real):
+            return True
+    return False
+
+
+def protected_scope(path, roots, pattern=None):
+    """True when a grant-only search root overlaps mission state or .git."""
+    if protected_read(path, roots):
+        return True
+    if isinstance(pattern, str) and ".git" in tuple(
+            part.casefold() for part in pattern.replace("\\", "/").split("/") if part):
+        return True
+    real = os.path.realpath(path)
+    if os.path.lexists(os.path.join(real, ".git")):
+        return True
+    return any(root and inside_real_root(real, os.path.realpath(root)) for root in roots)
+
+
+def read_only_paths(value, label="workers.readOnlySources"):
+    """Return resolved readOnlySources paths. A legacy {path: hash} map keeps paths only."""
+    if value in (None, {}, []):
+        return []
+    items = list(value) if isinstance(value, dict) else value
+    if not isinstance(items, list):
+        raise ValueError(label + " must be an array of absolute paths")
+    if len(items) > 512:
+        raise ValueError(label + " is too large")
+    result = []
+    for name in items:
+        if not isinstance(name, str) or not os.path.isabs(name) or "\x00" in name:
+            raise ValueError("read-only sources need absolute file or directory paths")
+        resolved = os.path.realpath(name)
+        if resolved not in result:
+            result.append(resolved)
+    return result
+
+
 def inside_real_root(root, path):
     """Containment after resolving existing aliases, including parent aliases."""
     root_key, path_key = canonical_path(root), canonical_path(path)

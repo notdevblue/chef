@@ -1,7 +1,6 @@
 """Fake native assignments are visible to common maintenance without model calls."""
 
 import json
-import hashlib
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -55,23 +54,22 @@ def test_native_stop_without_owned_invocation_cannot_claim_cleanup():
 def test_native_guard_passes_only_its_frozen_external_sources(assignment, tmp_path, monkeypatch):
     approved = (tmp_path / "approved-guide.md").resolve()
     approved.write_text("Approved example reference.\n", encoding="utf-8")
-    fingerprint = hashlib.sha256(approved.read_bytes()).hexdigest()
-    source_map = {str(approved): fingerprint}
+    source_map = [str(approved)]
     job = native.NativeJob(str(assignment.root), str(assignment.state), assignment.active,
                            None, None, "researcher", settings={"readOnlySources": source_map})
     unregistered = (tmp_path / "unregistered-guide.md").resolve()
     unregistered.write_text("Unregistered example reference.\n", encoding="utf-8")
-    source_map[str(unregistered)] = hashlib.sha256(unregistered.read_bytes()).hexdigest()
+    source_map.append(str(unregistered))
     captured = []
     monkeypatch.setattr(native.workers, "worker_denial", lambda payload: captured.append(payload["han_hermes_worker"]) or "")
     monkeypatch.setattr(native.mission, "decide", lambda payload: SimpleNamespace(deny="", messages=[]))
     monkeypatch.setattr(native.workers, "project_denial", lambda *args, **kwargs: "")
     monkeypatch.setattr(native, "child_env", lambda *args: {})
     job.guard(native.READ, {"operation": "read", "path": str(approved)}, "example-task")
-    assert captured[0]["readOnlySources"] == {str(approved): fingerprint}
+    assert captured[0]["readOnlySources"] == [str(approved)]
     assert str(unregistered) not in captured[0]["readOnlySources"]
-    captured[0]["readOnlySources"][str(approved)] = "0" * 64
-    assert job.sources.files[str(approved)] == fingerprint
+    captured[0]["readOnlySources"].append(str(unregistered))
+    assert job.sources.paths == [str(approved)]
 
 def native_lifecycle(assignment, monkeypatch):
     class Lifecycle:

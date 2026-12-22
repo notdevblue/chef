@@ -14,8 +14,10 @@ def test_scoped_query_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
         ('test_read_exists_and_literal_search_preserve_unicode', [{}]),
-        ('test_external_exact_reference_hash_is_frozen', [{}]),
+        ('test_external_reference_content_change_still_reads', [{}]),
         ('test_unregistered_parent_and_neighbor_reference_are_rejected', [{}]),
+        ('test_directory_grant_allows_descendants_and_blocks_escape', [{}]),
+        ('test_legacy_read_only_source_map_uses_paths_only', [{}]),
         ('test_ambiguous_or_unbounded_operations_are_rejected', [{'arguments': arguments} for arguments in [['read', '--path', 'chapter.txt', '--path', 'chapter.txt'], ['read', '--path', 'chapter.txt', '--limit', '0'], ['read', '--path', 'chapter.txt', '--limit', '1001'], ['read', '--path', 'chapter.txt', '--start', '0'], ['search', '--path', 'chapter.txt', '--text', ''], ['extension', '--provider', 'sample', '--request', '[]']]]),
         ('test_oversized_file_is_rejected', [{}]),
     ]
@@ -34,14 +36,75 @@ def test_scoped_query_1(tmp_path, capsys):
                         assert not queries.execute(worker, queries.parse(["exists", "--path", "optional.txt"]))["exists"]
                         result = queries.execute(worker, queries.parse(["search", "--path", "chapter.txt", "--text", "줄", "--limit", "2"]))
                         assert [row["line"] for row in result["matches"]] == [1, 2] and result["truncated"]
-                    if case_id == 'test_external_exact_reference_hash_is_frozen':
+                    if case_id == 'test_external_reference_content_change_still_reads':
                         reference = tmp_path / "reference.txt"
                         reference.write_text("reference", encoding="utf-8")
-                        worker["readOperations"] = queries.bind({"readOnlySources": {str(reference): digest(reference)}}, worker["cwd"])
+                        worker["readOperations"] = queries.bind({"readOnlySources": [str(reference)]}, worker["cwd"])
                         assert queries.execute(worker, queries.parse(["read", "--path", str(reference)]))["lines"] == ["reference"]
                         reference.write_text("changed", encoding="utf-8")
-                        with pytest.raises(ValueError, match="changed"):
-                            queries.execute(worker, queries.parse(["read", "--path", str(reference)]))
+                        worker["readOperations"] = queries.bind({"readOnlySources": [str(reference)]}, worker["cwd"])
+                        assert queries.execute(worker, queries.parse(["read", "--path", str(reference)]))["lines"] == ["changed"]
+                    if case_id == 'test_directory_grant_allows_descendants_and_blocks_escape':
+                        granted = tmp_path / "server"
+                        nested = granted / "docs"
+                        nested.mkdir(parents=True)
+                        (nested / "note.txt").write_text("inside", encoding="utf-8")
+                        sibling = tmp_path / "server2"
+                        sibling.mkdir()
+                        (sibling / "note.txt").write_text("sibling", encoding="utf-8")
+                        outside = tmp_path / "outside.txt"
+                        outside.write_text("outside", encoding="utf-8")
+                        worker["readOperations"] = queries.bind({"readOnlySources": [str(granted)]}, worker["cwd"])
+                        assert queries.execute(worker, queries.parse(["read", "--path", str(nested / "note.txt")]))["lines"] == ["inside"]
+                        payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Grep",
+                                   "tool_input": {"pattern": "inside", "path": str(nested)}}
+                        assert queries.native_read_denial(payload) == ""
+                        payload["tool_name"] = "Glob"
+                        payload["tool_input"] = {"pattern": "*.txt", "path": str(nested)}
+                        assert queries.native_read_denial(payload) == ""
+                        for path in (str(sibling / "note.txt"), str(granted / ".." / "outside.txt")):
+                            with pytest.raises(ValueError, match="outside"):
+                                queries.execute(worker, queries.parse(["read", "--path", path]))
+                        link = granted / "escape.txt"
+                        try:
+                            link.symlink_to(outside)
+                        except OSError:
+                            pytest.skip("symlink creation is unavailable")
+                        with pytest.raises(ValueError, match="outside"):
+                            queries.execute(worker, queries.parse(["read", "--path", str(link)]))
+                        state = tmp_path / "mission-state"
+                        state.mkdir()
+                        active = state / "ACTIVE"
+                        active.write_text("owned", encoding="utf-8")
+                        git_file = granted / ".git" / "config"
+                        git_file.parent.mkdir()
+                        git_file.write_text("git", encoding="utf-8")
+                        worker["owner"] = {"state": str(state)}
+                        worker["readOperations"] = queries.bind({"readOnlySources": [str(tmp_path)]}, worker["cwd"])
+                        for blocked in (str(active), str(git_file), str(tmp_path), str(granted)):
+                            if blocked in (str(active), str(git_file)):
+                                with pytest.raises(ValueError, match="unavailable"):
+                                    queries.execute(worker, queries.parse(["read", "--path", blocked]))
+                            for tool, inputs in (("Read", {"file_path": blocked}),
+                                                 ("Grep", {"pattern": "owned", "path": blocked}),
+                                                 ("Glob", {"pattern": "*", "path": blocked})):
+                                if tool == "Read" and blocked in (str(tmp_path), str(granted)):
+                                    continue
+                                payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": tool,
+                                           "tool_input": inputs}
+                                assert queries.native_read_denial(payload)
+                        payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Grep",
+                                   "tool_input": {"pattern": "inside", "path": str(nested)}}
+                        assert queries.native_read_denial(payload) == ""
+                        payload = {"han_worker": worker, "cwd": worker["cwd"], "tool_name": "Glob",
+                                   "tool_input": {"pattern": "**/.git/**", "path": str(nested)}}
+                        assert queries.native_read_denial(payload)
+                    if case_id == 'test_legacy_read_only_source_map_uses_paths_only':
+                        reference = tmp_path / "legacy.txt"
+                        reference.write_text("legacy", encoding="utf-8")
+                        worker["readOperations"] = queries.bind(
+                            {"readOnlySources": {str(reference): "0" * 64}}, worker["cwd"])
+                        assert queries.execute(worker, queries.parse(["read", "--path", str(reference)]))["lines"] == ["legacy"]
                     if case_id == 'test_unregistered_parent_and_neighbor_reference_are_rejected':
                         outside = tmp_path / "outside.txt"
                         outside.write_text("outside")

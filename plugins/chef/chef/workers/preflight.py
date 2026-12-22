@@ -108,6 +108,25 @@ def expand_roots(roots):
             yield root
 
 
+def read_only_source_rows(settings):
+    from chef.infrastructure.paths import read_only_paths
+
+    value = (settings or {}).get("readOnlySources")
+    if value in (None, {}, []):
+        return []
+    rows = []
+    if isinstance(value, dict):
+        rows.append(("WARN", "workers.readOnlySources uses a legacy path/hash map; hashes are ignored"))
+    try:
+        read_only_paths(value)
+    except (OSError, ValueError, TypeError) as error:
+        return [("FAIL", str(error))]
+    for path in (value if isinstance(value, list) else value):
+        if isinstance(path, str) and not os.path.exists(path):
+            rows.append(("WARN", "workers.readOnlySources path is missing: " + path))
+    return rows
+
+
 def check_worker_roles(report, name, adapter, roots, runtime):
     """Inspect static definitions for effective routes; no authentication or dispatch."""
     try:
@@ -125,10 +144,12 @@ def check_worker_roles(report, name, adapter, roots, runtime):
 
             backend = workers.backend_for(adapter)
             settings = adapter.get("workers", {})
+            for level, text in read_only_source_rows(settings):
+                report.add(level, "worker-roles", f"{name}: {text}")
             if backend == "hermes":
                 if "roleContracts" in settings and not isinstance(settings["roleContracts"], dict):
                     raise ValueError("workers.roleContracts must be an object")
-                contracts.ReadSources(settings.get("readOnlySources"))
+                contracts.PathGrants(settings.get("readOnlySources"))
             if backend == "hermes" and (settings.get("roleContracts") or settings.get("readOnlySources")):
                 existing = [root for root in expand_roots(roots) if os.path.isdir(root)]
                 if not existing:

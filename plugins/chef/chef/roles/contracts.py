@@ -5,6 +5,8 @@ import fnmatch
 import os
 import re
 
+from chef.infrastructure.paths import read_only_paths
+
 
 ROLE_KEYS = {"research", "implement", "implementSmall", "verify", "review", "reviewSmall", "audit"}
 ROLE_PURPOSES = {"researcher": "research", "dev-medium": "implement", "dev-small": "implementSmall",
@@ -12,7 +14,6 @@ ROLE_PURPOSES = {"researcher": "research", "dev-medium": "implement", "dev-small
 CONTRACT_FIELDS = {"roles", "allowedPaths", "excludedPaths", "readOnlySources", "requiredTools", "requiredCapabilities", "verifyGrades"}
 REQUIREMENT_FIELDS = {"verifyGrades", "workerCapabilities"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z")
-HASH = re.compile(r"[a-f0-9]{64}\Z")
 
 
 def strings(value, label):
@@ -95,12 +96,9 @@ def task_contracts(adapter):
             if not isinstance(excluded, list):
                 raise ValueError("taskContracts." + name + ".excludedPaths must be an array")
             contract["excludedPaths"] = [relative(path, "task contract excludedPaths") for path in excluded]
-        sources = contract.get("readOnlySources", {})
-        if (not isinstance(sources, dict)
-                or any(not isinstance(path, str) or not os.path.isabs(path) or "\x00" in path
-                       or not isinstance(digest, str) or not HASH.fullmatch(digest)
-                       for path, digest in sources.items())):
-            raise ValueError("task contract readOnlySources must map absolute files to SHA-256")
+        if "readOnlySources" in contract:
+            contract["readOnlySources"] = read_only_paths(
+                contract.get("readOnlySources"), "taskContracts." + name + ".readOnlySources")
         for key in ("requiredTools", "requiredCapabilities", "verifyGrades"):
             if key in contract:
                 strings(contract[key], "taskContracts." + name + "." + key)
@@ -178,11 +176,8 @@ def request_adapter(adapter, request):
     result = {**adapter, "roles": task_roles(adapter, request)}
     if contract.get("readOnlySources"):
         workers = dict(adapter.get("workers", {}))
-        sources = dict(workers.get("readOnlySources", {}))
-        for path, digest in contract["readOnlySources"].items():
-            if path in sources and sources[path] != digest:
-                raise ValueError("task contract readOnlySources conflicts with workers.readOnlySources")
-            sources[path] = digest
+        sources = read_only_paths(workers.get("readOnlySources"), "workers.readOnlySources")
+        sources.extend(path for path in contract["readOnlySources"] if path not in sources)
         result["workers"] = {**workers, "readOnlySources": sources}
     return result
 

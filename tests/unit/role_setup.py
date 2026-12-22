@@ -28,7 +28,7 @@ def declaration(tmp_path):
             "package": {
                 "roles": {"implement": "package-builder", "review": "package-reviewer"},
                 "allowedPaths": ["packages/**"],
-                "readOnlySources": {str(reference): "a" * 64},
+                "readOnlySources": [str(reference)],
                 "requiredTools": ["Read"],
                 "requiredCapabilities": ["read.file"],
                 "verifyGrades": ["package-pass"],
