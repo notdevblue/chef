@@ -27,10 +27,10 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 | `rolePolicy.noDelegation` | A brief line only. It does not disable tools or choose native versus dispatch. |
 | `workers.roles` | Project files may set `enabled` and `priority` only. Model and effort stay in `~/.chef/config.json`. |
 | `workers.roleDefinitions` | Absolute regular file per runtime and role. Paths must agree with `roles` and `slots.codexAgentConfigs`. |
-| `workers.readOnlySources` | Exact files and SHA-256. No directory grant. |
+| `workers.readOnlySources` | Absolute files or directories. A directory grant covers descendants. A legacy `{path: sha256}` map is read as paths only; hashes are ignored and `health`/`doctor` warn. |
 | `mission.staleHours` | Warning only. Default 24. |
 
-`taskContracts.<kind>` may set roles, path globs, tools, and grades. An unmatched scope is split, not widened. Read-only units do not gain writes.
+`taskContracts.<kind>` may set roles, path globs, tools, grades, and `readOnlySources` path lists. Those paths merge with `workers.readOnlySources`. An unmatched scope is split, not widened. Read-only units do not gain writes.
 
 `verify.backend` is `mcp`, `cli`, or `dotnet`. `verify.coordinatorChecks` pins narrow read-only commands; anything else stays with the verifier. See [verification](verification-workflow.md). `chef schema` prints the effective contract.
 

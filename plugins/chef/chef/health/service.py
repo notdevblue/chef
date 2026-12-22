@@ -350,13 +350,14 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             result["_adapter"] = adapter
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
                                  request=request, prepared=prepared, stage=stage) if runtime in bindings.RUNTIMES else []
+        rows.extend({"level": level, "text": text} for level, text in preflight.read_only_source_rows(adapter.get("workers", {})))
         if runtime == "hermes":
             from chef.runtimes.hermes import contracts, workers
 
             settings = adapter.get("workers", {})
             backend = workers.backend_for(adapter)
             if backend == "hermes":
-                contracts.ReadSources(settings.get("readOnlySources"))
+                contracts.PathGrants(settings.get("readOnlySources"))
             elif backend == "codex":
                 workers.extra_arguments(adapter)
             if backend == "hermes" and (settings.get("roleContracts") or settings.get("readOnlySources")):
@@ -372,6 +373,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
         expected[user_config.path()] = global_bytes
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
                                  request=request, prepared=prepared, stage=stage)
+        rows.extend({"level": level, "text": text} for level, text in preflight.read_only_source_rows(adapter.get("workers", {})))
         result["checks"] = rows
         failures = [row for row in rows if row["level"] == "FAIL"]
         scope = managed.digest(managed.json_bytes([runtime, sorted(roles or bindings.ROLES), stage]))[:16]

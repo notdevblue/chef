@@ -62,11 +62,11 @@ class ResearchJob:
         self.revoked = threading.Event()
         self.child_session = None
         self.child_id = None
-        from chef.runtimes.hermes.contracts import ReadSources, settings_for
+        from chef.runtimes.hermes.contracts import PathGrants, settings_for
 
         settings = settings_for(self.cwd) if settings is None else settings
-        self.sources = ReadSources(settings.get("readOnlySources"))
-        for path in self.sources.files:
+        self.sources = PathGrants(settings.get("readOnlySources"))
+        for path in self.sources.paths:
             source = Path(path)
             if source.is_relative_to(self.cwd) or source.is_relative_to(self.state.resolve()):
                 raise ValueError("readOnlySources must name external references, never workspace or mission state files")
@@ -84,6 +84,15 @@ class ResearchJob:
         state = tuple(part.casefold() for part in self.state.relative_to(self.cwd).parts)
         return folded[:len(state)] == state
 
+    def external_blocked(self, path):
+        real = Path(os.path.realpath(path))
+        roots = [self.state.resolve()]
+        slot_state = getattr(self.slot, "state", None) if self.slot is not None else None
+        if slot_state:
+            roots.append(Path(slot_state).resolve())
+        return (any(real == root or real.is_relative_to(root) for root in roots)
+                or ".git" in tuple(part.casefold() for part in real.parts))
+
     def inspect(self, args, task_id):
         if not isinstance(args, dict) or set(args) - {"operation", "path"}:
             raise ValueError("provide an operation and an optional relative path")
@@ -93,7 +102,9 @@ class ResearchJob:
             raise ValueError("choose list, read or head")
         if operation == "head" and "path" in args:
             raise ValueError("head takes no path")
-        if operation == "read" and self.sources.contains(path):
+        if operation in ("read", "list") and os.path.isabs(path) and self.sources.allows(path):
+            if self.external_blocked(path):
+                raise ValueError("this path is unavailable to the research worker")
             with self.lock:
                 self.check()
                 if self.slot is not None:
@@ -105,7 +116,7 @@ class ResearchJob:
                 })
                 if denied:
                     raise ValueError(denied)
-                result = self.sources.read(path)
+                result = self.sources.read(path) if operation == "read" else self.sources.listing(path)
                 self.check()
                 return result
         parts = tuple(path.split("/")) if path != "." else ()

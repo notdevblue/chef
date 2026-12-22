@@ -157,7 +157,7 @@ def test_backend_preflight_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
         ('test_hermes_native_source_only_contract_requires_workspace', [{}]),
-        ('test_empty_malformed_hermes_native_contract_is_not_ignored', [{'settings': settings} for settings in [{'roleContracts': []}, {'roleContracts': None}, {'readOnlySources': []}]]),
+        ('test_empty_malformed_hermes_native_contract_is_not_ignored', [{'settings': settings} for settings in [{'roleContracts': []}, {'roleContracts': None}, {'readOnlySources': "bad"}]]),
         ('test_unused_prefixed_definition_does_not_report_the_bundled_fallback_as_valid', [{}]),
         ('test_invalid_selected_mapping_is_a_structured_resolver_error', [{'definitions': definitions} for definitions in [[], {'codex': []}, {'codex': {'researcher': None}}]]),
     ]
@@ -171,8 +171,16 @@ def test_backend_preflight_3(tmp_path, capsys):
                     capsys.readouterr()
                     environment = make_environment(tmp_path, monkeypatch)
                     if case_id == 'test_hermes_native_source_only_contract_requires_workspace':
-                        adapter = {"workers": {"readOnlySources": {"/nonexistent": "0" * 64}}}
+                        adapter = {"workers": {"readOnlySources": ["/nonexistent"]}}
                         assert inspect(adapter, "hermes").failed
+                        report = doctor.Report()
+                        doctor.check_worker_roles(report, "plain", adapter, [str(tmp_path)], "hermes")
+                        assert not report.failed
+                        assert any(row["level"] == "WARN" and "missing" in row["text"] for row in report.rows)
+                        legacy = doctor.Report()
+                        doctor.check_worker_roles(legacy, "plain", {"workers": {"readOnlySources": {"/nonexistent": "0" * 64}}},
+                                                  [str(tmp_path)], "hermes")
+                        assert any(row["level"] == "WARN" and "legacy" in row["text"] for row in legacy.rows)
                     if case_id == 'test_empty_malformed_hermes_native_contract_is_not_ignored':
                         settings = values['settings']
                         assert inspect({"workers": settings}, "hermes").failed

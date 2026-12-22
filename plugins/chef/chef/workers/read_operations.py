@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from chef.guards.commands import python_script_index
-from chef.infrastructure.paths import inside_real_root, same_path, same_literal_path
+from chef.infrastructure.paths import granted_read as granted, inside_real_root, read_only_paths, same_path, same_literal_path
 from chef.infrastructure.python import current_app_alias, digest_file as fingerprint, executable_path, same_alias_identity
 from chef.locations import PLUGIN_ROOT
 from chef.roles.tool_policy import read_capabilities as capabilities
@@ -29,14 +29,14 @@ GENERATED_AUTHORITY = "generated"
 
 
 def sources(value, *, generated_root=None):
-    """Map exact files to SHA-256 digests.
+    """Map authority files to SHA-256 digests.
 
     A stored digest pins a static file. ``generated`` means the slot creates
     the file, so one adapter cannot store its digest. Binding then hashes the
     file inside the slot and pins that snapshot for the run.
     """
     if not isinstance(value, dict):
-        raise ValueError("workers.readOnlySources must map exact files to SHA-256 hashes")
+        raise ValueError("authorityFiles must map exact files to SHA-256 hashes")
     result = {}
     for name, expected in value.items():
         if expected == GENERATED_AUTHORITY:
@@ -47,10 +47,10 @@ def sources(value, *, generated_root=None):
             continue
         if (not isinstance(name, str) or not isinstance(expected, str)
                 or not re.fullmatch(r"[0-9a-f]{64}", expected)):
-            raise ValueError("read-only source requires an absolute file and SHA-256 hash")
+            raise ValueError("authority file requires an absolute file and SHA-256 hash")
         path = Path(name)
         if fingerprint(path) != expected:
-            raise ValueError("read-only source changed: " + name)
+            raise ValueError("authority file changed: " + name)
         result[str(path.resolve())] = expected
     return result
 
@@ -61,7 +61,7 @@ def bind(settings, cwd):
 
     python = executable_path(sys.executable)
     script = SCRIPT.resolve(strict=True)
-    result = {"schema": 1, "sources": sources(settings.get("readOnlySources", {})), "queries": {},
+    result = {"schema": 1, "sources": read_only_paths(settings.get("readOnlySources", [])), "queries": {},
               "entrypoint": {"path": str(script), "sha256": fingerprint(script),
                              "python": str(python), "pythonSha256": fingerprint(python)}}
     alias = current_app_alias(python)
@@ -162,15 +162,10 @@ def target(data, name, *, base=None):
     if not isinstance(name, str) or not name or "\x00" in name:
         raise ValueError("query path must be nonempty text")
     path = Path(os.path.realpath(os.path.join(base or data["cwd"], name)))
-    source_map = data.get("readOperations", {}).get("sources", {})
-    if inside_real_root(data["cwd"], path) or same_path(data["cwd"], path):
+    grants = read_only_paths(data.get("readOperations", {}).get("sources", []))
+    if inside_real_root(data["cwd"], path) or same_path(data["cwd"], path) or granted(path, grants):
         return path
-    expected = source_map.get(str(path))
-    if expected is None:
-        raise ValueError("query path is outside the workspace and registered exact references")
-    if fingerprint(path) != expected:
-        raise ValueError("registered read-only reference changed")
-    return path
+    raise ValueError("query path is outside the workspace and registered references")
 
 
 def provider(data, name):
@@ -309,7 +304,8 @@ def execute(data, value):
 
         selected = provider(data, value.provider)
         request = {"schema": 1, "project": data["cwd"], "role": data["role"],
-                   "request": value.request, "readOnlySources": data.get("readOperations", {}).get("sources", {})}
+                   "request": value.request, "readOnlySources": read_only_paths(
+                       data.get("readOperations", {}).get("sources", []))}
         active_path = Path(data["owner"]["state"]) / "ACTIVE" if data.get("owner", {}).get("state") else None
         active_before = active_path.read_bytes() if active_path else None
         cancel_path = Path(data["cancelPath"]) if data.get("cancelPath") else None
@@ -335,7 +331,6 @@ def execute(data, value):
     if not path.is_file():
         raise ValueError("read/search query requires one regular file")
     content = text(path)
-    target(data, value.path)  # Detect a changed external reference after reading.
     lines = content.splitlines()
     if value.operation == "read":
         selected = lines[value.start - 1:value.start - 1 + value.limit]
@@ -353,7 +348,7 @@ def instructions(query_names=()):
     return ("\nBounded UTF-8 queries are available through one literal shell invocation: "
             + executable + " " + script + " query read --path <file> [--start 1 --limit 200]. "
             "Use query exists --path <file> for optional files and query search --path <file> --text <literal> "
-            "for search. Each query reads only this workspace or an exact registered reference. "
+            "for search. Each query reads only this workspace or a registered file or directory. "
             "Do not add shell conditions, substitutions, pipes, redirects or Python -c wrappers. "
             "A configured project provider is invoked with query extension --provider <id> --request <JSON-object>. "
             "Query output is JSON with escaped Unicode so shell code pages cannot corrupt its text. "

@@ -1,4 +1,4 @@
-"""Explicit, hash-bound read sources and project role definitions for native jobs."""
+"""Hash-bound role definitions and path-granted read sources for native jobs."""
 
 import hashlib
 import copy
@@ -114,30 +114,29 @@ def native_requirements(request):
 
 
 class ReadSources:
+    """Pinned file reads used by role_contract(); hashes stay required here."""
+
     def __init__(self, values=None):
         values = {} if values is None else values
         if not isinstance(values, dict) or len(values) > 512:
-            raise ValueError("workers.readOnlySources must be a bounded path/hash object")
+            raise ValueError("pinned sources must be a bounded path/hash object")
         self.files = {}
         for value, fingerprint in values.items():
             if (not isinstance(value, str) or not os.path.isabs(value) or "\x00" in value
                     or not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint)):
-                raise ValueError("read-only sources need absolute paths and SHA-256 hashes")
+                raise ValueError("pinned sources need absolute paths and SHA-256 hashes")
             path = Path(value)
             if str(path) != os.path.normpath(value) or path.resolve(strict=True) != path:
-                raise ValueError("read-only source paths must be canonical and cannot follow links")
+                raise ValueError("pinned source paths must be canonical and cannot follow links")
             self.files[str(path)] = fingerprint
-
-    def contains(self, value):
-        return isinstance(value, (str, Path)) and str(value) in self.files
 
     def bytes(self, value):
         path = Path(value)
         expected = self.files.get(str(path))
         if expected is None:
-            raise ValueError("this file is not an approved read-only source")
+            raise ValueError("this file is not an approved pinned source")
         if path.resolve(strict=True) != path:
-            raise ValueError("read-only sources cannot follow links")
+            raise ValueError("pinned sources cannot follow links")
         with ExitStack() as stack:
             if os.name == "posix":
                 flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -151,10 +150,36 @@ class ReadSources:
             else:
                 stream = stack.enter_context(path.open("rb"))
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError("read-only sources must be regular text files")
+                raise ValueError("pinned sources must be regular text files")
             data = stream.read(SOURCE_LIMIT + 1)
         if len(data) > SOURCE_LIMIT or b"\x00" in data or hashlib.sha256(data).hexdigest() != expected:
-            raise ValueError("read-only source changed, is too large, or is not text: " + str(path))
+            raise ValueError("pinned source changed, is too large, or is not text: " + str(path))
+        return data
+
+
+class PathGrants:
+    """Allow registered files and directory trees without hashing their contents."""
+
+    def __init__(self, values=None):
+        from chef.infrastructure.paths import granted_read, read_only_paths
+
+        self.paths = read_only_paths(values)
+        self._granted = granted_read
+
+    def allows(self, value):
+        return isinstance(value, (str, Path)) and self._granted(value, self.paths)
+
+    def contains(self, value):
+        return self.allows(value) and Path(os.path.realpath(value)).is_file()
+
+    def bytes(self, value):
+        path = Path(os.path.realpath(value))
+        if not self.contains(path):
+            raise ValueError("this file is not an approved read-only source")
+        with path.open("rb") as stream:
+            data = stream.read(SOURCE_LIMIT + 1)
+        if len(data) > SOURCE_LIMIT or b"\x00" in data:
+            raise ValueError("read-only source is too large or is not text: " + str(path))
         return data
 
     def read(self, value, offset=0, limit=64 * 1024):
@@ -163,9 +188,20 @@ class ReadSources:
         return {"text": data[offset:end].decode("utf-8-sig" if offset == 0 else "utf-8", "replace"),
                 "truncated": end < len(data), "next_offset": end}
 
-    def validate(self):
-        for path in self.files:
-            self.bytes(path)
+    def listing(self, value, limit=200):
+        path = Path(os.path.realpath(value))
+        if not self.allows(path) or not path.is_dir():
+            raise ValueError("this directory is not an approved read-only source")
+        entries = []
+        with os.scandir(path) as listing:
+            for entry in listing:
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False):
+                    entries.append(entry.name + ("/" if entry.is_dir(follow_symlinks=False) else ""))
+                if len(entries) > limit:
+                    break
+        return {"entries": sorted(entries[:limit]), "truncated": len(entries) > limit}
 
 
 def role_contract(settings, cwd, role, routing=None):
@@ -208,8 +244,7 @@ def role_contract(settings, cwd, role, routing=None):
 
 
 def preflight(settings, cwd, roles):
-    sources = ReadSources(settings.get("readOnlySources"))
-    sources.validate()
+    PathGrants(settings.get("readOnlySources"))
     configured = settings.get("hermesRoles", {})
     if not isinstance(configured, dict):
         raise ValueError("workers.hermesRoles must be an object")

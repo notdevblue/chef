@@ -41,7 +41,7 @@ def make_project(tmp_path, monkeypatch):
         "taskContracts": {
             "package": {"allowedPaths": ["packages/**"], "excludedPaths": ["packages/cache/**"],
                         "roles": {"implementSmall": "package-builder"},
-                        "readOnlySources": {str(guide): fingerprint(guide)}},
+                        "readOnlySources": [str(guide)]},
             "workspace": {"allowedPaths": ["notes/**"], "roles": {"implementSmall": "chef:dev-small"}},
         },
     }
@@ -107,7 +107,7 @@ def test_hermes_task_policy_1(tmp_path, capsys):
                         assert result["routing"] == {"model": "sample-model", "provider": "sample-provider"}
                         settings = capture.calls[0]["settings"]
                         assert settings["roleContracts"] == {"dev-small": project.descriptor}
-                        assert settings["readOnlySources"] == {str(project.guide): fingerprint(project.guide)}
+                        assert settings["readOnlySources"] == [str(project.guide)]
                         assert settings["taskContract"]["allowedPaths"] == ["packages/**"]
                         assert "units.tsv" in " ".join(settings["missionSnapshot"])
                     if case_id == 'test_workspace_default_does_not_inherit_legacy_logical_role_body':
@@ -202,7 +202,7 @@ def test_hermes_task_policy_3(tmp_path, capsys):
     rows = [
         ('test_unavailable_native_capability_is_reported_before_launch', [{'requirement': requirement, 'value': value} for requirement, value in [('requiredTools', 'Grep'), ('requiredCapabilities', 'query:sample')]]),
         ('test_unbound_backend_is_not_silently_substituted', [{'backend': backend} for backend in ['codex', 'claude', 'sample-attachment']]),
-        ('test_changed_reference_is_rejected_before_native_launch', [{}]),
+        ('test_changed_reference_still_launches_and_role_hash_stays_pinned', [{}]),
         ('test_native_job_uses_bound_settings_and_domain_write_scope', [{}]),
         ('test_task_policy_does_not_expand_native_routing_schema', [{}]),
     ]
@@ -234,10 +234,14 @@ def test_hermes_task_policy_3(tmp_path, capsys):
                         with pytest.raises(ValueError, match="task contracts require the Hermes native worker backend"):
                             delegate(project, capture)
                         assert capture.calls == []
-                    if case_id == 'test_changed_reference_is_rejected_before_native_launch':
+                    if case_id == 'test_changed_reference_still_launches_and_role_hash_stays_pinned':
                         project.guide.write_text("Changed after approval.", encoding="utf-8")
                         capture = CaptureNative()
-                        with pytest.raises(ValueError, match="read-only source changed"):
+                        result = delegate(project, capture)
+                        assert result["ok"] and capture.calls
+                        project.definition.write_text('developer_instructions = "Changed role body."\n', encoding="utf-8")
+                        capture = CaptureNative()
+                        with pytest.raises(ValueError, match="pinned source changed"):
                             delegate(project, capture)
                         assert capture.calls == []
                     if case_id == 'test_native_job_uses_bound_settings_and_domain_write_scope':
@@ -248,6 +252,10 @@ def test_hermes_task_policy_3(tmp_path, capsys):
                         settings = bound["settings"]
                         job = native.NativeJob(str(project.root), str(project.root / "state"), active, None, None, "dev-small", settings=settings)
                         assert job.sources.read(str(project.guide))["text"] == "Selected external reference."
+                        parent = native.NativeJob(str(project.root), str(project.root / "state"), active, None, None,
+                                                  "dev-small", settings={"readOnlySources": [str(tmp_path.resolve())]})
+                        assert parent.sources.allows(project.root / "state/ACTIVE")
+                        assert parent.external_blocked(project.root / "state/ACTIVE")
                         assert job.parts("packages/main.py", writable=True) == ("packages", "main.py")
                         with pytest.raises(ValueError, match="exact task assignment files"):
                             job.parts("packages/another.py", writable=True)
@@ -325,11 +333,11 @@ def test_hermes_task_policy_4(tmp_path, capsys):
                                           "session": "sample-owner", "mission": "sample-mission", "role": "dev-small", "guard": None}
                                 assert workers.worker_denial({"cwd": str(project.root.resolve()), "han_hermes_worker": record,
                                                               "tool_name": "Bash", "tool_input": {"command": query}}) == ""
-                                label = "Registered external read-only references (path/SHA-256): "
+                                label = "Registered external read-only references: "
                                 references = json.loads(self.request["context"].split(label, 1)[1].split("\n", 1)[0])
-                                assert references == {str(project.guide): fingerprint(project.guide)}
+                                assert references == [str(project.guide.resolve())]
                                 assert project.guide.read_text(encoding="utf-8") not in self.request["context"]
-                                selected_path = next(iter(references))
+                                selected_path = references[0]
                                 foreign = json.loads(host.tool(native.READ, {"operation": "read", "path": selected_path},
                                                                session_id="unassigned-session", task_id="child-task"))
                                 assert "error" in foreign
@@ -342,7 +350,7 @@ def test_hermes_task_policy_4(tmp_path, capsys):
                                 project.guide.write_text("Changed sample reference.", encoding="utf-8")
                                 changed = json.loads(host.tool(native.READ, {"operation": "read", "path": selected_path},
                                                                session_id="child-session", task_id="child-task"))
-                                assert "error" in changed and "changed" in changed["error"]
+                                assert changed["text"] == "Changed sample reference."
                                 return {"completed": True}
 
                             def result(self, handle):

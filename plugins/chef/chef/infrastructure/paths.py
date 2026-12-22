@@ -69,6 +69,33 @@ def inside_root(root, path):
         return False
 
 
+def granted_read(path, grants):
+    """True when the real path is a granted file or lies inside a granted directory."""
+    for grant in grants:
+        if same_path(path, grant) or (os.path.isdir(grant) and inside_real_root(grant, path)):
+            return True
+    return False
+
+
+def read_only_paths(value):
+    """Return resolved readOnlySources paths. A legacy {path: hash} map keeps paths only."""
+    if value in (None, {}, []):
+        return []
+    items = list(value) if isinstance(value, dict) else value
+    if not isinstance(items, list):
+        raise ValueError("workers.readOnlySources must be an array of absolute paths")
+    if len(items) > 512:
+        raise ValueError("workers.readOnlySources is too large")
+    result = []
+    for name in items:
+        if not isinstance(name, str) or not os.path.isabs(name) or "\x00" in name:
+            raise ValueError("read-only sources need absolute file or directory paths")
+        resolved = os.path.realpath(name)
+        if resolved not in result:
+            result.append(resolved)
+    return result
+
+
 def inside_real_root(root, path):
     """Containment after resolving existing aliases, including parent aliases."""
     root_key, path_key = canonical_path(root), canonical_path(path)

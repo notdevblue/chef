@@ -6,7 +6,7 @@ Managed Codex `dev-small` and `dev-medium` workers inherit the selected Codex co
 
 ## Scoped reads
 
-Read workers can access the workspace and exact absolute external files pinned by SHA-256 in `workers.readOnlySources`. Native tools follow the same scope. Use the Chef query commands below. Shell read utilities are not a worker read path.
+Read workers can access the workspace and absolute files or directories listed in `workers.readOnlySources`. A file grant covers that file. A directory grant covers its descendants for Read, Grep, and Glob. Paths are compared after `realpath`, so `..`, symlink escape, and prefix-similar sibling folders stay outside the grant. Native tools follow the same scope. Use the Chef query commands below. Shell read utilities are not a worker read path.
 
 ```sh
 python "<plugin-root>/chef_cli.py" query read --path chapter.txt --start 1 --limit 200
@@ -24,6 +24,6 @@ Register a provider in `workers.readOnlyQueries` with fixed absolute `command` a
 python "<plugin-root>/chef_cli.py" query extension --provider catalog --request '{"operation":"inspect"}'
 ```
 
-The provider validates stdin JSON (`schema`, `project`, `role`, `request`, `readOnlySources`) and writes one JSON response. Chef enforces pinned code, time/output limits, and process cleanup. The trusted provider enforces domain permissions. Only external shell-enabled workers with query context advertise `query:<id>`. Built-in capabilities include `read.file`, `read.exists`, `read.search`, and `verify.registered`.
+The provider validates stdin JSON (`schema`, `project`, `role`, `request`, `readOnlySources` path list) and writes one JSON response. Chef enforces pinned code, time/output limits, and process cleanup. The trusted provider enforces domain permissions. Only external shell-enabled workers with query context advertise `query:<id>`. Built-in capabilities include `read.file`, `read.exists`, `read.search`, and `verify.registered`.
 
 Managed `verify.registered` uses the official supervisor, pinned owner and plan hash, and project guard. It returns an execution receipt. It neither grants arbitrary shell access nor lets model prose override a missing or failed receipt.

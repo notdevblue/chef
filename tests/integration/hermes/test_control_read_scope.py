@@ -1,6 +1,5 @@
 """Hermes worker queries share the explicit owner and frozen reference scope."""
 
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -12,9 +11,6 @@ from chef.guards import mission
 from chef.infrastructure import user_config
 from chef.runtimes.hermes import claude, native, workers
 from chef.workers import verification
-
-def fingerprint(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def make_workspace(tmp_path, monkeypatch):
     root = tmp_path / "sample-workspace"
@@ -35,7 +31,7 @@ def make_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(user_config, "path", lambda: tmp_path / "chef-config/config.json")
     data = {"cwd": str(root.resolve()), "state": str(state.resolve()), "session": "sample-parent",
             "mission": "sample-mission", "role": "researcher", "guard": None,
-            "readOnlySources": {str(guide): fingerprint(guide)}}
+            "readOnlySources": [str(guide)]}
     return SimpleNamespace(root=root, state=state, guide=guide, other=other, data=data,
                            active=mission.read_active(str(state)), home=tmp_path / "worker-calls")
 
@@ -95,7 +91,7 @@ def test_hermes_owner_query_1(tmp_path, capsys):
 def test_hermes_owner_query_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
-        ('test_control_input_requires_the_frozen_registered_reference_and_hash', [{}]),
+        ('test_control_input_requires_the_frozen_registered_reference', [{}]),
         ('test_current_adapter_cannot_add_reference_authority_to_a_bound_record', [{}]),
         ('test_query_permission_does_not_authorize_a_shell_tail', [{'suffix': suffix} for suffix in [' && echo extra', '; echo extra', ' > result.txt']]),
         ('test_conflicting_reference_records_fail_closed', [{}]),
@@ -109,17 +105,17 @@ def test_hermes_owner_query_2(tmp_path, capsys):
                     tmp_path.mkdir(parents=True)
                     capsys.readouterr()
                     workspace = make_workspace(tmp_path, monkeypatch)
-                    if case_id == 'test_control_input_requires_the_frozen_registered_reference_and_hash':
+                    if case_id == 'test_control_input_requires_the_frozen_registered_reference':
                         command = lambda path: query(workspace, f'question preview --input "{path}" --runtime hermes --mission sample-mission')
                         assert workers.worker_denial(payload(workspace, command(workspace.guide))) == ""
                         assert "registered" in workers.worker_denial(payload(workspace, command(workspace.other)))
                         workspace.guide.write_text('{"changed":true}', encoding="utf-8")
-                        assert "changed" in workers.worker_denial(payload(workspace, command(workspace.guide)))
+                        assert workers.worker_denial(payload(workspace, command(workspace.guide))) == ""
                     if case_id == 'test_current_adapter_cannot_add_reference_authority_to_a_bound_record':
                         adapter = workspace.root / ".hermes/orchestrator/adapter.json"
                         adapter.parent.mkdir(parents=True)
                         adapter.write_text(json.dumps({"schema": 1, "workers": {
-                            "readOnlySources": {str(workspace.other): fingerprint(workspace.other)}}}), encoding="utf-8")
+                            "readOnlySources": [str(workspace.other)]}}), encoding="utf-8")
                         command = query(workspace, f'question preview --input "{workspace.other}" --runtime hermes --mission sample-mission')
                         assert workers.worker_denial(payload(workspace, command))
                     if case_id == 'test_query_permission_does_not_authorize_a_shell_tail':
@@ -127,7 +123,7 @@ def test_hermes_owner_query_2(tmp_path, capsys):
                         command = query(workspace, "mission context --runtime hermes --mission sample-mission")
                         assert workers.worker_denial(payload(workspace, command + suffix))
                     if case_id == 'test_conflicting_reference_records_fail_closed':
-                        data = {**workspace.data, "readOperations": {"sources": {str(workspace.other): fingerprint(workspace.other)}}}
+                        data = {**workspace.data, "readOperations": {"sources": [str(workspace.other)]}}
                         command = query(workspace, "mission context --runtime hermes --mission sample-mission")
                         assert "conflict" in workers.worker_denial(payload(workspace, command, data=data))
 
@@ -159,7 +155,7 @@ def test_hermes_owner_query_3(tmp_path, capsys):
                         with pytest.raises(ValueError, match="registered"):
                             job.guard("Bash", {"command": denied}, "native-task")
                     if case_id == 'test_codex_legacy_context_freezes_original_reference_authority':
-                        references = dict(workspace.data["readOnlySources"])
+                        references = list(workspace.data["readOnlySources"])
                         adapter = {"workers": {"readOnlySources": references}}
                         calls = []
                         monkeypatch.setattr(workers, "codex_executable", lambda: "/sample/codex")
@@ -167,8 +163,8 @@ def test_hermes_owner_query_3(tmp_path, capsys):
                         def run(command, prompt, env, timeout):
                             data = json.loads(Path(env[workers.WORKER_ENV]).read_text(encoding="utf-8"))
                             calls.append(data)
-                            assert data["readOnlySources"] == workspace.data["readOnlySources"]
-                            references[str(workspace.other)] = fingerprint(workspace.other)
+                            assert data["readOnlySources"] == [str(workspace.guide.resolve())]
+                            references.append(str(workspace.other))
                             Path(data["ready"]).write_text(data["digest"], encoding="utf-8")
                             Path(data["guard_ready"]).write_text(data["digest"], encoding="utf-8")
                             return SimpleNamespace(returncode=0, stdout='{"type":"item.completed","item":{"type":"agent_message","text":"sample result"}}', stderr="")
@@ -179,15 +175,15 @@ def test_hermes_owner_query_3(tmp_path, capsys):
                                                          str(workspace.state), workspace.active, None, None, workspace.home, workspace.home)
                         assert result["ok"] and len(calls) == 2
                     if case_id == 'test_claude_legacy_context_freezes_original_reference_authority':
-                        references = dict(workspace.data["readOnlySources"])
+                        references = list(workspace.data["readOnlySources"])
                         calls = []
                         monkeypatch.setattr(claude, "checked_executable", lambda *args, **kwargs: "/sample/claude")
 
                         def run(command, prompt, env, timeout, cwd):
                             data = json.loads(Path(env[workers.WORKER_ENV]).read_text(encoding="utf-8"))
                             calls.append(data)
-                            assert data["readOnlySources"] == workspace.data["readOnlySources"]
-                            references[str(workspace.other)] = fingerprint(workspace.other)
+                            assert data["readOnlySources"] == [str(workspace.guide.resolve())]
+                            references.append(str(workspace.other))
                             Path(data["ready"]).write_text(data["digest"], encoding="utf-8")
                             Path(data["guard_ready"]).write_text(data["digest"], encoding="utf-8")
                             return SimpleNamespace(returncode=0, stdout="", stderr="")

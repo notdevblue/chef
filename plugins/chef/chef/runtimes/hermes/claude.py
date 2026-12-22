@@ -315,9 +315,9 @@ def parse_result(result, role):
 def run(role, prompt, timeout, cwd, state, active, checker, settings=None,
         external=None, gateway_home=None, home=None, settings_path=None, read_only_sources=None):
     from chef.runtimes.hermes.workers import protected_state
-    from chef.workers.read_operations import sources
+    from chef.infrastructure.paths import read_only_paths
 
-    references = sources({} if read_only_sources is None else read_only_sources)
+    references = read_only_paths([] if read_only_sources is None else read_only_sources)
     config = role_config(role, settings)
     authentication = auth_settings(settings_path)
     gateway_home = Path(gateway_home) if gateway_home is not None else process_home().resolve()

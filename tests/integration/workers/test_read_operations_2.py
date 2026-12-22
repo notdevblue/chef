@@ -101,14 +101,14 @@ def test_external_verifier_receives_the_bound_argv_and_frozen_read_scope(worker,
     (state / "ACTIVE").write_text(json.dumps({"id": owner["mission"], "session": owner["session"], "runtime": "claude"}))
     reference = tmp_path / "reference.txt"
     reference.write_text("reference")
-    settings = {"readOnlySources": {str(reference): digest(reference)}}
+    settings = {"readOnlySources": [str(reference)]}
     monkeypatch.setattr(backends, "auth", lambda *_: "/fictional/claude")
     prompts = []
 
     def run(argv, prompt, **kwargs):
         data = json.loads(Path(kwargs["env"][backends.context.ENV]).read_text())
         assert data["pid"] == os.getpid()
-        assert data["readOperations"]["sources"] == {str(reference.resolve()): digest(reference)}
+        assert data["readOperations"]["sources"] == [str(reference.resolve())]
         monkeypatch.setattr(backends.context, "read", lambda: data)
         backends.context.normalize({"hook_event_name": "SessionStart", "session_id": data["expectedSession"],
                                     "cwd": worker["cwd"]}, "claude")

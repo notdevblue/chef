@@ -84,7 +84,7 @@ The executable/descendants remain trusted local programs; protocol mediation is 
 
 Use chef_mission open/resume/close with ID, or status for selected ACTIVE/ownership. Native terminal markers are rejected; other runtimes retain theirs. Hooks validate, then handlers recheck ownership under lock after all plugins accept. Blocked close preserves ACTIVE; absent ACTIVE neither authorizes another close nor proves reservation release.
 
-workers.readOnlySources maps canonical absolute paths to SHA-256: only exact pinned text files outside workspace, no symlinks, maximum 2 MiB. No directory/external-write grants; these are trusted project configuration, never model arguments.
+workers.readOnlySources is an array of absolute files or directories outside the workspace. A file grant covers that file. A directory grant covers descendant files and directories for native reads. realpath comparison blocks `..`, symlink escape, and prefix-similar siblings. Registered directories that contain slot or mission state still cannot read that state. A legacy `{path: sha256}` map is accepted as paths only. These are trusted project configuration, never model arguments. Role contracts remain hash-pinned.
 
 workers.roleContracts maps role to {path,sha256,modelPolicy}. path is workspace-relative TOML with developer_instructions; modelPolicy is definition/inherit. Native dispatch loads pinned instructions, fixes model at launch and verifies the returned model. Inherited definitions cannot retain a fixed model. Hermes uses host reasoning with no child effort override; Codex model_reasoning_effort is not imported and does not block readiness. Codex/Claude backends retain their settings. chef_worker_status checks hashes/contracts before mission open.
 
