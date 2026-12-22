@@ -390,7 +390,7 @@ def available_candidates(adapter, request, owner):
                         request["hostTools"], structured=False)]
         missing = sorted(set(request.get("requiredCapabilities", ())) - set(candidate.get("capabilities", ())))
         if missing:
-            candidate.update(available=False, error="required capabilities unavailable: " + ", ".join(missing))
+            candidate.update(available=False, error=candidate.get("error") or "required capabilities unavailable: " + ", ".join(missing))
     return candidates
 
 
