@@ -18,6 +18,7 @@ from chef.mission.documents import (
     auto_question_document,
     auto_question_documents,
     canonical_document_path,
+    held_summary,
     hide_documents,
     question_inspections,
     share_documents,
@@ -85,6 +86,8 @@ def cmd_question_preflight(ctx, args):
         *(f"답변 부담 확인: {note}" for note in question_records.decision_review_notes(record)),
         *readability.messages(record),
     ]
+    if str(record["id"]).startswith("confirm-C"):
+        messages.extend(held_summary(ctx.folder))
     if getattr(args, "preview", False):
         for message in messages:
             print(message, file=sys.stderr)
@@ -109,6 +112,7 @@ def cmd_question_publish(ctx, args):
         *schema_messages(checks),
         *(f"답변 부담 확인: {note}" for note in question_records.decision_review_notes(record)),
         *readability.messages(record),
+        *(held_summary(ctx.folder) if str(record["id"]).startswith("confirm-C") else []),
     ]
 
 
@@ -170,8 +174,9 @@ def cmd_question_answer(ctx, args):
     record = question_records.answer_document(ctx.folder, args.name, payload)
     if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
         sync_confirm_headers(ctx.folder)
-    return [f"답변 저장: {record['id']}.md (revision {record['revision']})",
-            "규칙·스펙이 바뀌었으면 spec.md 해당 항목을 덮어쓸 것"]
+    lines = [f"답변 저장: {record['id']}.md (revision {record['revision']})",
+             "규칙·스펙이 바뀌었으면 spec.md 해당 항목을 덮어쓸 것"]
+    return lines + (held_summary(ctx.folder) if str(record["id"]).startswith("confirm-C") else [])
 
 
 def reply_payload(revision):
@@ -205,7 +210,8 @@ def cmd_question_render(ctx, args):
     record = question_records.render_saved_document(ctx.folder, args.name)
     if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
         sync_confirm_headers(ctx.folder)
-    return [f"질문 문서 생성: {record['id']}.md (revision {record['revision']})"]
+    lines = [f"질문 문서 생성: {record['id']}.md (revision {record['revision']})"]
+    return lines + (held_summary(ctx.folder) if str(record["id"]).startswith("confirm-C") else [])
 
 
 def cmd_question_check(ctx, args):
@@ -226,7 +232,8 @@ def cmd_question_check(ctx, args):
     if issues:
         args.exit_code = FAILED
         return issues
-    return [f"질문 기록 정상: {len(inspected)}개"]
+    lines = [f"질문 기록 정상: {len(inspected)}개"]
+    return lines + (held_summary(ctx.folder) if any(name.startswith("confirm-C") for name, _, _ in inspected) else [])
 
 
 def cmd_document_compare(_ctx, args):

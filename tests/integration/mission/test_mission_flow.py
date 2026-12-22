@@ -131,7 +131,7 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     assert resumed["status"] == "findings"
 
 
-def test_complete_without_review_is_rejected(tmp_path, monkeypatch):
+def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     root, folder, _plan = open_mission(tmp_path, monkeypatch)
     code, receipt = verify_mission(root, folder)
     assert code == 0
@@ -157,3 +157,41 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch):
     assert mission_state.main([
         "complete", "M1", "--receipt", str(receipt), "--review", path, "--done-evidence", "checked",
     ]) == 0
+    assert mission_state.main([
+        "unit", "add", "M2", "--goal", "조사", "--files", "notes.txt", "--done", "기록",
+        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+    ]) == 0
+    assert mission_state.main(["unit", "set", "M2", "--status", "held"]) == 0
+    confirm = _draft(folder, "confirm-C", "확인 C", "Accept the orchard result.")
+    capsys.readouterr()
+    assert mission_state.main(["question", "publish", "--input", str(confirm)]) == 0
+    published = capsys.readouterr().out
+    assert "M2" in published
+    assert mission_state.main(["question", "check"]) == 0
+    checked = capsys.readouterr().out
+    assert "M2" in checked
+    assert mission_state.main(["context"]) == 0
+    assert "M2" in capsys.readouterr().out
+    assert mission_state.main([
+        "question", "answer", "confirm-C.md", "--text", "yes", "--expect-revision", "1",
+        "--decision", "1", "answered", "yes", "--approval", "complete", "",
+    ]) == 0
+    assert "M2" in capsys.readouterr().out
+    assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
+    assert mission_state.main([
+        "ledger", "record", "M2", "--status", "blocked", "--grade", "needs-human",
+        "--evidence", "research only",
+    ]) == 0
+    capsys.readouterr()
+    assert mission_state.main(["question", "check"]) == 0
+    assert "research only" in capsys.readouterr().out
+    assert mission_state.main(["unit", "add", "M3", "--goal", "남음", "--files", "todo.txt", "--done", "기록",
+                               "--verify", "none", "--timebox", "30", "--forbid", "submit"]) == 0
+    assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
+    assert mission_state.main(["unit", "set", "M3", "--status", "held"]) == 0
+    assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
+    assert mission_state.main([
+        "ledger", "record", "M3", "--status", "blocked", "--grade", "needs-human",
+        "--evidence", "later",
+    ]) == 0
+    assert mission_state.main(["mission", "set", "--state", "닫힘"]) == 0

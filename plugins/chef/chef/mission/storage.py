@@ -6,7 +6,9 @@ from datetime import datetime
 from chef.guards import mission as mission_guard
 from chef.infrastructure import paths as infrastructure_paths
 from chef.infrastructure.storage import atomic_write_text
-from chef.mission.contracts import HEADER_FIELD, INSERTABLE_KEYS, NONE_CELL, StateError
+from chef.mission.contracts import (
+    HEADER_FIELD, INSERTABLE_KEYS, LEDGER_FILE, LEDGER_HEADER, NONE_CELL, StateError, UNIT_HEADER, UNITS_FILE,
+)
 
 
 def clean(value):
@@ -185,3 +187,14 @@ def poc_relative_path(project, value):
     if not os.path.isfile(target):
         raise StateError(f"--poc 파일 없음: {target}")
     return os.path.relpath(target, root).replace(os.sep, "/")
+
+
+def held_summary(folder):
+    latest = {row["unit"]: row for row in read_table(os.path.join(folder, LEDGER_FILE), LEDGER_HEADER)}
+    held = []
+    for row in read_table(os.path.join(folder, UNITS_FILE), UNIT_HEADER):
+        if row["status"] != "held":
+            continue
+        reason = str((latest.get(row["id"]) or {}).get("evidence") or "").strip()
+        held.append(f"{row['id']} {reason if reason and reason != NONE_CELL else '사유 없음'}")
+    return ["held: " + "; ".join(held)] if held else []
