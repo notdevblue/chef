@@ -15,6 +15,7 @@ from chef.infrastructure.errors import UsageError
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.locking import FileLock, process_alive
 from chef.infrastructure.paths import inside_real_root, same_path
+from chef.workers.context import worker_state_denial
 from chef.infrastructure.process import child_env
 from chef.infrastructure.python import python_environment
 from chef.locations import PLUGIN_ROOT
@@ -26,8 +27,7 @@ ROLES = tool_policy.ROLES
 # Session-flag hooks would need persisted hook trust that headless workers never get, so project
 # checks use workers.guardCommand inside Chef's trusted worker hook instead of `-c hooks...`.
 PINNED_SETTINGS = ("model_provider", "model_providers", "forced_login_method", "developer_instructions", "model",
-                   "model_reasoning_effort", "sandbox_mode", "profile", "profiles", "features", "approval_policy", "hooks",
-                   "mcp_servers")
+                   "model_reasoning_effort", "sandbox_mode", "profile", "profiles", "features", "approval_policy", "hooks", "mcp_servers")
 # Dotted keys that would widen the sandbox or add unguarded write channels.
 PINNED_PATHS = ("sandbox_workspace_write.writable_roots",)
 # Chef's Codex PreToolUse hook has a 10 second limit; the project check must finish first.
@@ -49,15 +49,19 @@ def worker_record():
     return data
 
 
-def protected_state(state, mission):
+def protected_state(state, mission, files=None, cwd=None):
     """Detect indirect helper changes; never repair or overwrite concurrent work."""
-    root = Path(state)
-    folder = root / mission
+    from chef.workers.context import writable_mission_nodes
+
+    root, folder = Path(state), Path(state) / mission
+    skip = writable_mission_nodes(state, mission, files, cwd)
     paths = [root / "ACTIVE"]
     if folder.exists():
         paths.extend(sorted(folder.rglob("*")))
     result = {}
     for path in paths:
+        if os.path.normcase(os.path.realpath(path)) in skip:
+            continue
         name = str(path.relative_to(root))
         if path.is_symlink():
             result[name] = ["link", os.readlink(path)]
@@ -155,19 +159,13 @@ def worker_denial(payload):
         path = os.path.realpath(os.path.join(payload.get("cwd") or data["cwd"], target))
         if data.get("external") and not inside_real_root(data["cwd"], path):
             return "external slot worker write escaped the workspace"
-        root = data["state"]
-        if same_path(path, root) or inside_real_root(root, path) or inside_real_root(path, root):
+        if worker_state_denial(path, data["state"], data.get("mission"), data.get("files") or data.get("taskScopeFiles") or [], data["cwd"]):
             return "미션 상태 파일은 Hermes 코디네이터가 관리함"
     return ""
 
 
 def extra_arguments(adapter):
-    """Adapter `workers.codexArguments`: project `-c key=value` overrides for every worker.
-
-    Projects use them for sandbox details or the shell environment. Settings that
-    select the account, model, instructions, sandbox mode or writable roots, hooks,
-    MCP servers, features or approval policy stay pinned by Chef.
-    """
+    """Adapter `workers.codexArguments`: project `-c key=value` overrides; pinned settings stay fixed."""
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers 는 객체여야 함")
@@ -412,8 +410,10 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
         raise ValueError("initialize the owned mission with mission_state.py init before delegating")
     from chef.runtimes.hermes.contracts import task_assignment, native_requirements, preflight
 
-    assignment_snapshot = protected_state(state, active.id) if adapter.get("taskContracts") else None
     assignment = task_assignment(adapter, args, cwd, folder)
+    files = None if assignment is None else assignment["request"]["files"]
+    assignment_snapshot = protected_state(state, active.id, files, cwd) if adapter.get("taskContracts") else None
+
     backend = backend_for(adapter)
     if assignment is not None:
         if backend != "hermes" or native is None:
@@ -434,7 +434,7 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
         if guard.read_active(state) != active:
             raise ValueError("Hermes mission ownership changed before worker admission")
         if assignment is not None:
-            if read_adapter(located.adapter_path, "hermes", project=located.project) != adapter or protected_state(state, active.id) != assignment_snapshot:
+            if read_adapter(located.adapter_path, "hermes", project=located.project) != adapter or protected_state(state, active.id, files, cwd) != assignment_snapshot:
                 raise ValueError("Hermes task contract or mission brief changed before worker admission")
             assignment["settings"]["missionSnapshot"] = assignment_snapshot
         from chef.runtimes.hermes import external_slots
@@ -442,7 +442,7 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
         slot = external_slots.from_context(external) if external is not None else None
         if slot is not None:
             slot.check(active.session, active.id)
-        protected = assignment_snapshot if assignment is not None else protected_state(state, active.id)
+        protected = assignment_snapshot if assignment is not None else protected_state(state, active.id, files, cwd)
         try:
             if backend == "hermes":
                 if native is not None:
@@ -478,7 +478,7 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
                 slot.check(active.session, active.id)
             return result
         finally:
-            if guard.read_active(state) != active or protected_state(state, active.id) != protected:
+            if guard.read_active(state) != active or protected_state(state, active.id, files, cwd) != protected:
                 raise ValueError("protected mission state changed or mission ownership was lost during worker; inspect it before accepting results (no automatic rollback)")
 
 

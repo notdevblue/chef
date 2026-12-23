@@ -221,6 +221,62 @@ def ambient_shell(payload, data):
             and not chef_controls(payload, data))
 
 
+CONTROL_DIRS = frozenset(("questions", "workers", "contracts", "briefs", "verification"))
+CONTROL_DETAILS = frozenset(("history", "dispatch"))
+
+
+def assigned_file(path, cwd, files):
+    return bool(files) and any(same_path(path, os.path.realpath(os.path.join(cwd, item))) for item in files)
+
+
+def mission_control_file(folder, path):
+    """True when a mission-relative path is Chef-owned state, control, or metadata."""
+    try:
+        relative = Path(os.path.relpath(os.path.realpath(path), os.path.realpath(folder)))
+    except ValueError:
+        return True
+    parts = tuple(part.casefold() for part in relative.parts)
+    if not parts or parts[0] == "..":
+        return True
+    name = parts[-1]
+    if (len(parts) == 1 or parts[0] in CONTROL_DIRS or name.startswith("allow-once")
+            or name.endswith((".lock", ".gate"))
+            or (name.endswith(".json") and parts[0] in ("details", "ref"))
+            or (parts[0] == "details" and len(parts) > 2 and parts[1] in CONTROL_DETAILS)
+            or (name.endswith(".md") and name.startswith(("confirm-", "ask-")))):
+        return True
+    return False
+
+
+def worker_state_denial(path, state, mission, files, cwd):
+    """Deny worker writes to parent mission state except assigned unprotected documents."""
+    if not state:
+        return ""
+    if same_path(path, state) or inside_real_root(path, state):
+        return "worker cannot change parent mission state"
+    if not inside_real_root(state, path):
+        return ""
+    folder = os.path.join(state, mission) if isinstance(mission, str) and mission else ""
+    if (not folder or not inside_real_root(folder, path) or mission_control_file(folder, path)
+            or not assigned_file(path, cwd, files)):
+        return "worker cannot change parent mission state"
+    return ""
+
+
+def writable_mission_nodes(state, mission, files, cwd):
+    """Real paths of assigned mission documents and their folders under the mission root."""
+    skip = set()
+    if not (state and mission and files and cwd):
+        return skip
+    base = Path(os.path.realpath(os.path.join(state, mission)))
+    for item in files:
+        target = Path(os.path.realpath(os.path.join(cwd, item)))
+        if worker_state_denial(str(target), state, mission, files, cwd):
+            continue
+        skip.update(os.path.normcase(str(path)) for path in (target, *target.parents) if base in path.parents)
+    return skip
+
+
 def denial(payload):
     data = payload.get("han_worker")
     if not data:
@@ -300,10 +356,11 @@ def denial(payload):
         if any(part.casefold() in (".git", ".chef", ".claude", ".codex", ".grok", ".hermes")
                for part in relative.parts):
             return "worker cannot change executable policy or repository metadata"
-        state = data["owner"]["state"]
-        if same_path(path, state) or inside_real_root(state, path) or inside_real_root(path, state):
-            return "worker cannot change parent mission state"
-        files = data["owner"].get("files", [])
-        if files and not any(same_path(path, os.path.join(data["cwd"], item)) for item in files):
+        owner = data["owner"]
+        files = owner.get("files", [])
+        denied = worker_state_denial(path, owner["state"], owner.get("mission"), files, data["cwd"])
+        if denied:
+            return denied
+        if files and not assigned_file(path, data["cwd"], files):
             return "worker write is outside the assigned files"
     return ""
