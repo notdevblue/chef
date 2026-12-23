@@ -46,6 +46,8 @@ def attach(request, owner):
         if relative not in paths:
             paths.append(relative)
         request["inputPaths"] = paths
+    if request.get("role") == "researcher":
+        return
     block = text.strip()
     prompt = request.get("prompt") or ""
     if block not in prompt:

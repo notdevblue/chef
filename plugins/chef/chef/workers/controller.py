@@ -154,15 +154,13 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     adapter, owner = ownership(request, brief=True) if reuse else ownership(request)
     contracts.prepare_request(adapter, request, scope=owner.get("taskScopeFiles"))
     request["unitContract"] = owner["unitContract"]
+    extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     if reuse:
         brief = owner.pop("brief")
-        content = "\n".join(f"{field}: {value}" for field, value in brief.items())
-        request["prompt"] = content
+        request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else (
+            "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
     else:
-        request["prompt"] = ""
-    extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
-    if extra.strip():
-        request["prompt"] = (request["prompt"] + "\n\n" if reuse else "") + extra
+        request["prompt"] = extra
     mission_spec.attach(request, owner)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):

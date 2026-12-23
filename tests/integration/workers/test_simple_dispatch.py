@@ -108,7 +108,7 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     fresh = [item for item in Store(root / "state/sample/workers").list() if item["key"] not in {job["key"] for job in jobs}]
     assert len(fresh) == 1
     assert any(path.endswith("spec.md") for path in fresh[0]["request"]["inputPaths"])
-    assert "Count only ripe apples." in fresh[0]["request"]["prompt"]
+    assert fresh[0]["request"]["prompt"] == "Read the fruit count"
 
 def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     root, launches = project
