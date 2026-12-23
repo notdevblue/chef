@@ -4,7 +4,7 @@
   "plugins/chef/chef/dashboard/render.py": 1003,
   "plugins/chef/chef/dashboard/server.py": 542,
   "plugins/chef/chef/guards/mission.py": 1116,
-  "plugins/chef/chef/guards/questions.py": 652,
+  "plugins/chef/chef/guards/questions.py": 642,
   "plugins/chef/chef/infrastructure/cli_containment.py": 403,
   "plugins/chef/chef/mission/lab.py": 669,
   "plugins/chef/chef/mission/observatory.py": 777,
