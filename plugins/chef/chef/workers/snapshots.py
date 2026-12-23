@@ -1,6 +1,7 @@
 """Project file fingerprints used by worker admission and result collection."""
 
 import hashlib
+import json
 import os
 import stat
 from pathlib import Path
@@ -8,6 +9,10 @@ from pathlib import Path
 from chef.infrastructure import paths
 
 _HASHES = {}
+_CACHE_KEY = None
+_DIRTY = False
+_CACHE_LIMIT = 20000
+_CACHE_BYTES = 4 * 1024 * 1024
 
 
 def _controller():
@@ -15,23 +20,71 @@ def _controller():
     return controller
 
 
-def file_digest(path):
-    """SHA-256 of a regular file, reusing the digest while mtime, size and inode match."""
-    path = Path(path)
+def _cache_path():
+    from chef.infrastructure import user_config
+    return user_config.path().parent / "digest-cache.json"
+
+
+def _ensure_cache():
+    global _CACHE_KEY, _HASHES, _DIRTY
+    key = str(_cache_path())
+    if _CACHE_KEY == key:
+        return
+    if _DIRTY:
+        _flush_hashes()
+    _CACHE_KEY, _HASHES, _DIRTY = key, {}, False
     try:
-        info = path.stat()
+        with open(key, "rb") as stream:
+            raw = stream.read(_CACHE_BYTES + 1)
+        data = json.loads(raw) if len(raw) <= _CACHE_BYTES else None
+    except (OSError, ValueError, TypeError):
+        return
+    files = data.get("files") if isinstance(data, dict) and data.get("schema") == 1 else None
+    if not isinstance(files, dict):
+        return
+    for name, value in files.items():
+        if isinstance(name, str) and isinstance(value, list) and len(value) == 4 and isinstance(value[3], str):
+            _HASHES[name] = value
+            if len(_HASHES) >= _CACHE_LIMIT:
+                break
+
+
+def _flush_hashes():
+    global _DIRTY
+    if not _DIRTY:
+        return
+    from chef.infrastructure.storage import atomic_write_text, make_private_directory
+    path = Path(_CACHE_KEY or _cache_path())
+    try:
+        make_private_directory(path.parent)
+        atomic_write_text(path, json.dumps({"schema": 1, "files": _HASHES}, separators=(",", ":")) + "\n")
+        _DIRTY = False
     except OSError:
-        return None
+        return
+
+
+def file_digest(path, info=None):
+    """SHA-256 of a regular file, reusing the digest while mtime, size and inode match."""
+    global _DIRTY
+    path = Path(path)
+    if info is None:
+        try:
+            info = path.stat()
+        except OSError:
+            return None
     if not stat.S_ISREG(info.st_mode):
         return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
-    key = (str(path), info.st_mtime_ns, info.st_size, info.st_ino)
+    _ensure_cache()
+    key = str(path)
     cached = _HASHES.get(key)
-    if cached is not None:
-        return cached
+    stamp = [info.st_mtime_ns, info.st_size, info.st_ino]
+    if isinstance(cached, list) and cached[:3] == stamp:
+        return cached[3]
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if len(_HASHES) > 4096:
-        _HASHES.clear()
-    _HASHES[key] = digest
+    if len(_HASHES) >= _CACHE_LIMIT and key not in _HASHES:
+        _HASHES.pop(next(iter(_HASHES)))
+    _HASHES[key] = [*stamp, digest]
+    _DIRTY = True
     return digest
 
 
@@ -40,7 +93,27 @@ def snapshot(project, values):
     for name in _controller().project_paths(project, values, "snapshot"):
         path = Path(project, name)
         result[name] = file_digest(path) if path.exists() else None
+    _flush_hashes()
     return result
+
+
+def _linked(entry):
+    try:
+        if entry.is_symlink():
+            return True
+        junction = getattr(entry, "is_junction", None)
+        if callable(junction) and junction():
+            return True
+        if os.name != "nt":
+            return False
+        attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+    except OSError:
+        return True
+    return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
+def _identity(path, info):
+    return (info.st_dev, info.st_ino) if info.st_ino else os.path.realpath(path)
 
 
 def input_snapshot(project, values):
@@ -50,26 +123,40 @@ def input_snapshot(project, values):
         if not path.is_dir():
             result[name] = file_digest(path) if path.exists() else None
             continue
-        entries = {}
-        pending, seen = [(path, Path(), frozenset())], 0
-        while pending:
-            child, relative, ancestors = pending.pop()
-            seen += 1
-            if seen > 250000:
-                raise ValueError("input directory exceeds 250000 entries")
-            if not paths.inside_real_root(project, child):
-                raise ValueError("input directory escaped the project through a link")
-            if child.is_dir():
+        entries, pending, seen = {}, [(path, Path(), frozenset())], 0
+        try:
+            while pending:
+                child, relative, ancestors = pending.pop()
+                seen += 1
+                if seen > 250000:
+                    raise ValueError("input directory exceeds 250000 entries")
+                if not relative.parts and not paths.inside_real_root(project, child):
+                    raise ValueError("input directory escaped the project through a link")
                 info = child.stat()
-                identity = (info.st_dev, info.st_ino) if info.st_ino else os.path.realpath(child)
+                identity = _identity(child, info)
                 if identity in ancestors:
                     raise ValueError("input directory contains a link cycle")
-                pending.extend((item, relative / item.name, ancestors | {identity}) for item in child.iterdir())
-            elif child.is_file():
-                entries[relative.as_posix()] = file_digest(child)
-            if len(entries) > 10000:
-                raise ValueError("input directory exceeds 10000 files")
+                nested = ancestors | {identity}
+                with os.scandir(child) as listing:
+                    for entry in listing:
+                        seen += 1
+                        if seen > 250000:
+                            raise ValueError("input directory exceeds 250000 entries")
+                        item = Path(entry.path)
+                        linked = _linked(entry)
+                        if linked and not paths.inside_real_root(project, item):
+                            raise ValueError("input directory escaped the project through a link")
+                        if entry.is_dir(follow_symlinks=linked):
+                            pending.append((item, relative / entry.name, nested))
+                        elif entry.is_file(follow_symlinks=linked):
+                            known = None if linked else entry.stat(follow_symlinks=False)
+                            entries[(relative / entry.name).as_posix()] = file_digest(item, known)
+                        if len(entries) > 10000:
+                            raise ValueError("input directory exceeds 10000 files")
+        finally:
+            _flush_hashes()
         result[name] = _controller().digest(entries)
+    _flush_hashes()
     return result
 
 

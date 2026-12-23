@@ -38,7 +38,9 @@ def single_command_tokens(command, tool="Bash", *, allow_stdin_null=False):
     index = 0
     while index < len(source):
         char = source[index]
-        if char in "\r\n\x00" or char == "`" or source.startswith("$(", index):
+        if char == "\x00" or char == "`" or source.startswith("$(", index):
+            raise ValueError("unsupported shell syntax: expansion or control character")
+        if char in "\r\n" and not quote:
             raise ValueError("unsupported shell syntax: expansion or control character")
         if quote:
             if char == quote:
