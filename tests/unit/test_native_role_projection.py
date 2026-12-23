@@ -58,7 +58,24 @@ def test_session_default_stays_native_and_any_other_value_uses_the_same_cli(tmp_
         "returncode": 0, "stdout": "Logged in using ChatGPT", "stderr": ""})())
     monkeypatch.setattr(backends, "extra_arguments", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(backends, "auth", original_auth)
-    assert backends.auth("codex", str(tmp_path)) == "codex"
-    assert backends.auth("codex", str(tmp_path)) == "codex" and len(calls) == 1
+    home = tmp_path / "codex-home"
+    home.mkdir()
+
+    def profile(**extra):
+        return {"activeProfile": {"runtime": "codex", "profileDir": str(home), "priority": 100, **extra}}
+
+    first = profile()
+    assert backends.auth("codex", str(tmp_path), first) == "codex"
+    observed = first["activeProfile"]["accountKey"]
+    second = profile()
+    assert backends.auth("codex", str(tmp_path), second) == "codex" and len(calls) == 1
+    assert second["activeProfile"]["accountKey"] == observed
+    try:
+        backends.auth("codex", str(tmp_path), profile(accountKey="0" * 64))
+    except backends.AccountChanged:
+        pass
+    else:
+        raise AssertionError("pre-set accountKey must still detect AccountChanged")
     cache = next((tmp_path / "home/auth-cache").glob("auth-*.json"))
-    assert "token" not in cache.read_text(encoding="utf-8").lower()
+    blob = cache.read_text(encoding="utf-8").lower()
+    assert "token" not in blob and "accountkey" not in blob

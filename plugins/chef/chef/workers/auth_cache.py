@@ -52,18 +52,38 @@ def auth_identity(runtime, cwd, settings, executable):
     home = profile.get("profileDir") or ""
     variable = HOME_VARIABLES.get(runtime, "")
     return {"runtime": runtime, "cwd": str(Path(cwd).resolve()), "executable": executable,
-            "home": home, "envHome": variable, "account": profile.get("accountKey") or profile.get("profile") or ""}
+            "home": home, "envHome": variable, "profile": profile.get("profile") or ""}
+
+
+def _restore_account(settings, observed):
+    profile = (settings or {}).get("activeProfile")
+    if profile is None:
+        return True
+    if not isinstance(profile, dict) or not isinstance(observed, str) or not observed:
+        return False
+    current = profile.get("accountKey")
+    if current and current != observed:
+        from chef.workers.backends import AccountChanged
+        raise AccountChanged("selected worker account changed after routing")
+    profile["accountKey"] = observed
+    return True
 
 
 def hit_auth(runtime, cwd, settings, executable):
     saved = _read(_path("auth", auth_identity(runtime, cwd, settings, executable)))
-    return saved.get("executable") if saved and saved.get("executable") == executable else None
+    if not saved or saved.get("executable") != executable:
+        return None
+    if not _restore_account(settings, saved.get("account")):
+        return None
+    return saved.get("executable")
 
 
 def store_auth(runtime, cwd, settings, executable):
+    profile = (settings or {}).get("activeProfile")
+    account = profile.get("accountKey") if isinstance(profile, dict) else ""
     atomic_write_json(_path("auth", auth_identity(runtime, cwd, settings, executable)),
-                      {"ok": True, "executable": executable, "expiresAt": time.time() + TTL_SECONDS,
-                       "implementation": execution_digest()}, durable=True)
+                      {"ok": True, "executable": executable, "account": account or "",
+                       "expiresAt": time.time() + TTL_SECONDS, "implementation": execution_digest()}, durable=True)
 
 
 def hook_identity(executable, cwd, digest):
