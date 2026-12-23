@@ -27,7 +27,13 @@ QUESTION_ACTIONS = frozenset(("publish", "answer", "restore", "render"))
 
 
 def absolute_path(path, cwd):
-    return os.path.abspath(os.path.join(cwd, path))
+    value = os.fspath(path)
+    # Git Bash drive paths use /d/dir for D:\dir.
+    if os.name == "nt" and len(value) >= 2 and value[0] in "/\\" and value[1].isalpha() and (
+        len(value) == 2 or value[2] in "/\\"
+    ):
+        value = value[1].upper() + ":" + (value[2:] or "/")
+    return os.path.abspath(os.path.join(cwd, value))
 
 
 def canonical_path(path):
@@ -259,14 +265,10 @@ def tool_targets(payload):
 
 def python_symbol(node, symbols):
     if isinstance(node, ast.Name):
-        if node.id == "open":
-            return symbols.get(node.id, "builtins.open")
-        else:
-            return symbols.get(node.id, "")
+        return symbols.get(node.id, "builtins.open" if node.id == "open" else "")
     if isinstance(node, ast.Attribute):
         base = python_symbol(node.value, symbols)
-        if base:
-            return base + "." + node.attr
+        return base + "." + node.attr if base else ""
     return ""
 
 
@@ -300,31 +302,20 @@ def constant_path(node, aliases, symbols):
         if left and right and isinstance(node.op, ast.Add):
             return left + right
     if isinstance(node, ast.Call):
-        if isinstance(node.func, ast.Name):
-            name = node.func.id
-        elif isinstance(node.func, ast.Attribute):
-            name = node.func.attr
-        else:
-            name = ""
+        name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
         if (
             python_symbol(node.func, symbols) in PATH_CONSTRUCTORS
             or python_symbol(node.func, symbols) == "os.path.join"
         ):
             values = [constant_path(arg, aliases, symbols) for arg in node.args]
-            if values and all(values):
-                return os.path.join(*values)
-            else:
-                return ""
+            return os.path.join(*values) if values and all(values) else ""
         if isinstance(node.func, ast.Attribute):
             base = constant_path(node.func.value, aliases, symbols)
             if base and name in ("resolve", "absolute", "expanduser"):
                 return base
             if base and name == "joinpath":
                 values = [constant_path(arg, aliases, symbols) for arg in node.args]
-                if all(values):
-                    return os.path.join(base, *values)
-                else:
-                    return ""
+                return os.path.join(base, *values) if all(values) else ""
     return ""
 
 
@@ -349,10 +340,7 @@ def python_targets(source):
             for item in node.names:
                 symbols[item.asname or item.name] = (node.module or "") + "." + item.name
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            if isinstance(node, ast.Assign):
-                names = node.targets
-            else:
-                names = [node.target]
+            names = node.targets if isinstance(node, ast.Assign) else [node.target]
             value = constant_path(node.value, aliases, symbols)
             typed_path = path_receiver(node.value, path_names, symbols)
             symbol = python_symbol(node.value, symbols)
@@ -365,12 +353,7 @@ def python_targets(source):
                         path_names.add(name.id)
         if not isinstance(node, ast.Call):
             continue
-        if isinstance(node.func, ast.Name):
-            name = node.func.id
-        elif isinstance(node.func, ast.Attribute):
-            name = node.func.attr
-        else:
-            name = ""
+        name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
         receiver = ""
         if isinstance(node.func, ast.Attribute) and path_receiver(node.func.value, path_names, symbols):
             receiver = constant_path(node.func.value, aliases, symbols)
@@ -386,19 +369,9 @@ def python_targets(source):
             if name in ("unlink", "rmdir"):
                 subtrees.append(receiver)
         elif (name == "open" and receiver) or callable_name in ("builtins.open", "io.open"):
-            if receiver:
-                path = receiver
-                offset = 0
-            else:
-                if args:
-                    path = args[0]
-                else:
-                    path = keywords.get("file", "")
-                offset = 1
-            if len(args) > offset:
-                mode = args[offset]
-            else:
-                mode = keywords.get("mode", "r")
+            path = receiver or (args[0] if args else keywords.get("file", ""))
+            offset = 0 if receiver else 1
+            mode = args[offset] if len(args) > offset else keywords.get("mode", "r")
             if any(char in mode for char in WRITE_MODES):
                 targets.append(path)
         elif (name in ("rename", "replace") and receiver) or callable_name in (
@@ -406,10 +379,7 @@ def python_targets(source):
             "os.replace",
             "shutil.move",
         ):
-            if receiver:
-                paths = [receiver] + args[:1]
-            else:
-                paths = args[:2]
+            paths = [receiver] + args[:1] if receiver else args[:2]
             targets.extend(paths)
             subtrees.extend(paths)
         elif callable_name in ("shutil.copy", "shutil.copy2", "shutil.copyfile", "shutil.copytree"):
@@ -447,10 +417,27 @@ def positional_arguments(tokens):
     return values
 
 
+def script_write_files(tokens):
+    flags, args = ("-e", "-f", "--expression", "--file"), tokens[1:]
+    files, take_script, skip = [], not any(token in flags for token in args), False
+    for token in args:
+        if skip:
+            skip = False
+        elif token in flags:
+            skip = True
+        elif not token.startswith("-") and take_script:
+            take_script = False
+        elif not token.startswith("-"):
+            files.append(token)
+    return files
+
+
 def changed_directory(tokens, cwd):
     if not tokens or tokens[0].casefold() not in ("cd", "chdir", "set-location", "sl"):
         return cwd
-    values = [token for token in tokens[1:] if not token.startswith("-") and token.casefold() != "/d"]
+    values = [token for token in tokens[1:] if not token.startswith("-")]
+    if os.name == "nt" and len(values) > 1 and values[0].casefold() == "/d":
+        values = values[1:]
     if not values or any(char in values[0] for char in ("$", "`", "*", "?")):
         return cwd
     return absolute_path(values[0], cwd)
@@ -575,9 +562,12 @@ def shell_targets(command, tool_name, cwd, guard):
             targets.extend(paths)
             if executable not in ("touch", "mkdir"):
                 subtrees.extend(paths)
-        elif executable in ("tee", "sed", "perl"):
-            if executable == "tee" or any(token == "-i" or token.startswith("-i") for token in tokens[1:]):
-                targets.extend(token for token in tokens[1:] if not token.startswith("-"))
+        elif executable == "tee":
+            targets.extend(token for token in tokens[1:] if not token.startswith("-"))
+        elif executable in ("sed", "perl") and any(
+            token == "-i" or token.startswith("-i") for token in tokens[1:]
+        ):
+            targets.extend(script_write_files(tokens))
         targets[target_start:] = [absolute_path(path, cwd) for path in targets[target_start:]]
         subtrees[subtree_start:] = [absolute_path(path, cwd) for path in subtrees[subtree_start:]]
     return targets, subtrees
