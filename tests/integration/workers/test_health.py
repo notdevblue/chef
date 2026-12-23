@@ -119,7 +119,14 @@ def test_managed_health_1(tmp_path, capsys):
                         rendered = backends.read_definition("codex", path)
                         assert rendered["instructions"] == backends.read_definition("codex", project / "reader.toml")["instructions"]
                         assert (project / "reader.toml").read_bytes() == source
-                        assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "healthy"
+                        healthy = service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)
+                        assert healthy["status"] == "healthy"
+                        original_lock = service.maintenance_lock
+                        service.maintenance_lock = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("hot path took the health lock"))
+                        try:
+                            assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "healthy"
+                        finally:
+                            service.maintenance_lock = original_lock
                         path.unlink()
                         assert service.run(project, "codex", adapter=value, roles=("researcher",), repair=True)["status"] == "repaired"
                     if case_id == 'test_provider_is_optional_and_inspection_creates_no_cache':

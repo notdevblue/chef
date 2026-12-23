@@ -62,7 +62,7 @@ Do not edit a TSV or question JSON to force a result. Other flags are in `chef <
 
 ## Dispatch
 
-The unit brief is the prompt. Config chooses the runtime, model, and effort. Use the host role when both match this session (`inherit`, or the same values). Otherwise dispatch that same role. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
+The unit brief is the prompt. Config chooses the runtime, model, and effort. Use the host role when both match this session (`inherit`, or the same values). Otherwise dispatch that same role. A new host call launches another same-role job; the same call collects it. Read-only jobs may overlap. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
 Verification always runs with `dispatch <unit> --role verifier`. Only that path writes the receipt `complete` needs; a native verifier report is not a receipt.
 

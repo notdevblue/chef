@@ -42,9 +42,10 @@ def summary(value, store, *, coordinator=False):
         request, result = value["request"], value.get("result") if isinstance(value.get("result"), dict) else {}
         text = next((item for item in (result.get("result"), result.get("error")) if isinstance(item, str) and item), "")
         route = (value.get("route") or {}).get("runtime")
-        body = {"status": value["status"], "unit": request["unit"], "role": request["role"], **({"runtime": route} if route else {})}
+        job = value["key"][:12]
+        body = {"status": value["status"], "unit": request["unit"], "role": request["role"], "job": job, **({"runtime": route} if route else {})}
         if text and value["status"] not in ("reserved", "running"):
-            relative = f"details/dispatch/{request['unit']}-{request['role']}.txt"
+            relative = f"details/dispatch/{request['unit']}-{request['role']}-{job}.txt"
             try:
                 _, owner = controller.ownership(request)
                 atomic_write_text(Path(owner["state"]) / owner["mission"] / relative, text if text.endswith("\n") else text + "\n", create_parents=True)
@@ -53,7 +54,7 @@ def summary(value, store, *, coordinator=False):
                 pass
         step = {"needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
         if step:
-            body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step], request.get("ownerRuntime", ""))
+            body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step, "--job", job], request.get("ownerRuntime", ""))
         return body
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
               "cancelNative", "instruction", "reviewRecord")

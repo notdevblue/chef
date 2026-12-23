@@ -9,6 +9,7 @@ def test_session_default_stays_native_and_any_other_value_uses_the_same_cli(tmp_
     path = tmp_path / "sample-builder.toml"
     path.write_text(source, encoding="utf-8")
     role = "dev-medium"
+    original_auth = backends.auth
     monkeypatch.setattr(backends, "auth", lambda *args, **kwargs: "codex")
 
     def candidate(model, effort):
@@ -49,3 +50,15 @@ def test_session_default_stays_native_and_any_other_value_uses_the_same_cli(tmp_
     assert argv[argv.index("--model") + 1] == "alternate-model"
     assert 'model_reasoning_effort="xhigh"' in argv
     assert any("PROJECT-RULES.md" in arg for arg in argv)
+    from chef.infrastructure import user_config
+    monkeypatch.setattr(user_config, "path", lambda: tmp_path / "home/config.json")
+    calls = []
+    monkeypatch.setattr(backends.shutil, "which", lambda name: "codex")
+    monkeypatch.setattr(backends.process, "run", lambda *args, **kwargs: calls.append(args) or type("R", (), {
+        "returncode": 0, "stdout": "Logged in using ChatGPT", "stderr": ""})())
+    monkeypatch.setattr(backends, "extra_arguments", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(backends, "auth", original_auth)
+    assert backends.auth("codex", str(tmp_path)) == "codex"
+    assert backends.auth("codex", str(tmp_path)) == "codex" and len(calls) == 1
+    cache = next((tmp_path / "home/auth-cache").glob("auth-*.json"))
+    assert "token" not in cache.read_text(encoding="utf-8").lower()

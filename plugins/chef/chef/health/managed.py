@@ -100,6 +100,30 @@ def merge_json(previous, desired, current, *, editable=(), managed=()):
     return result, {key: value for key, value in overrides.items() if value is not MISSING}
 
 
+def published(directory, owner, outputs):
+    """True when the generation and compiled artifacts already match these outputs."""
+    directory = Path(directory)
+    if (directory / "transaction.json").exists():
+        return False
+    try:
+        files = read_manifest(directory, owner)["files"]
+    except (OSError, ValueError, Conflict, TypeError):
+        return False
+    expected = {str(Path(path).absolute()): data for path, data in outputs.items()}
+    if set(files) != set(expected):
+        return False
+    for path, desired in expected.items():
+        actual = snapshot(path)
+        row = files[path]
+        if desired is None:
+            if actual is not None or row.get("applied") is not None:
+                return False
+            continue
+        if actual != desired or row.get("sha256") != digest(desired):
+            return False
+    return True
+
+
 def read_manifest(directory, owner):
     path = Path(directory) / "manifest.json"
     data = snapshot(path)

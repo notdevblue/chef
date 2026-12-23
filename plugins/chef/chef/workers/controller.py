@@ -1,5 +1,6 @@
 """Owned, idempotent cross-runtime work. Dispatch blocks on the supervisor process."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ from chef.roles import contracts
 from chef.verification.contracts import VerificationError
 from chef.workers import admission, backends, policy, profiles, review_results, role_settings
 from chef.workers.routing import candidate_key, check_conflicts, role_name
+from chef.workers.snapshots import collect_snapshots, input_snapshot, observed_snapshot, snapshot
 from chef.workers.store import Store, open_store, request_identity
 from chef.verification.execution import process_owner_alive, process_start
 
@@ -75,86 +77,6 @@ def project_paths(project, values, label):
     return list(dict.fromkeys(result))
 
 
-def snapshot(project, values):
-    result = {}
-    for name in project_paths(project, values, "snapshot"):
-        path = Path(project, name)
-        result[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
-    return result
-
-
-def input_snapshot(project, values):
-    result = {}
-    for name in project_paths(project, values, "inputPaths"):
-        path = Path(project, name)
-        if not path.is_dir():
-            result[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
-            continue
-        entries = {}
-        pending, seen = [(path, Path(), frozenset())], 0
-        while pending:
-            child, relative, ancestors = pending.pop()
-            seen += 1
-            if seen > 250000:
-                raise ValueError("input directory exceeds 250000 entries")
-            if not paths.inside_real_root(project, child):
-                raise ValueError("input directory escaped the project through a link")
-            if child.is_dir():
-                info = child.stat()
-                identity = (info.st_dev, info.st_ino) if info.st_ino else os.path.realpath(child)
-                if identity in ancestors:
-                    raise ValueError("input directory contains a link cycle")
-                pending.extend((item, relative / item.name, ancestors | {identity}) for item in child.iterdir())
-            elif child.is_file():
-                entries[relative.as_posix()] = hashlib.sha256(child.read_bytes()).hexdigest()
-            if len(entries) > 10000:
-                raise ValueError("input directory exceeds 10000 files")
-        result[name] = digest(entries)
-    return result
-
-
-def observed_snapshot(project, values):
-    """Record changed path shapes without following or authorizing them.
-
-    Admission remains file-only. A previously missing output can become a
-    directory or link, including in requests saved by older installations.
-    Such a path must retain its reservation until inspection, but must not
-    prevent collecting the stopped worker's result.
-    """
-    result = {}
-    for name in string_list(values, "snapshot"):
-        try:
-            result.update(snapshot(project, [name]))
-        except ValueError as error:
-            result[name] = {"kind": "invalid-path", "error": str(error)}
-        except OSError as error:
-            result[name] = {"kind": "unreadable", "error": type(error).__name__}
-    return result
-
-
-def collect_snapshots(request, result):
-    after = {}
-    for name in request["inputPaths"]:
-        try:
-            after.update(input_snapshot(request["project"], [name]))
-        except (ValueError, OSError) as error:
-            after[name] = {"kind": "invalid-path", "error": str(error)}
-    output = {key: result[key] for key in ("ok", "errorCode", "error", "result", "runtime") if key in result}
-    output.update({key: value for key, value in result.items() if key not in output})
-    output.update(before=request["before"], after=after, files=observed_snapshot(request["project"], request["files"]))
-    for name in request["inputPaths"]:
-        path = Path(request["project"], name)
-        if path.is_dir() and request.get("inputKinds", {}).get(name) != "directory":
-            output["after"][name] = {"kind": "invalid-path", "error": "input became a directory after admission"}
-    if any(isinstance(value, dict) for field in ("after", "files") for value in output[field].values()):
-        for name in ("error", "errorCode"):
-            if name in result:
-                output["worker" + name[0].upper() + name[1:]] = result[name]
-        output.update(ok=False, errorCode="path_snapshot_failed",
-                      error="worker paths could not be snapshotted; inspect the recorded path errors")
-    return output
-
-
 def ownership(request, *, brief=False):
     runtime = request.get("ownerRuntime")
     if runtime not in RUNTIMES:
@@ -200,7 +122,8 @@ def ownership(request, *, brief=False):
     return adapter, owner
 
 
-def prepare(value, *, _health_checked=False, lock_context=None, admission_context=None, workers_root=None):
+def prepare(value, *, _health_checked=False, lock_context=None, admission_context=None, workers_root=None,
+            health_result=None):
     if not isinstance(value, dict):
         raise ValueError("worker request must be an object")
     request = dict(value)
@@ -291,7 +214,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     prepared = role_settings.layers(project, request, runtime=owner["runtime"])
     from chef.health import service as health
 
-    health_result = health.run(project, owner["runtime"], adapter=adapter, repair=True, prepared=prepared,
+    health_result = health_result or health.run(project, owner["runtime"], adapter=adapter, repair=True, prepared=prepared,
                                request=request, lock_context=lock_context, admission_context=admission_context,
                                workers_root=workers_root)
     if failed := health.refusal(health_result):
@@ -442,8 +365,14 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     runtime = value.get("ownerRuntime") if isinstance(value, dict) else None
     if not isinstance(project, str) or not Path(project).is_absolute() or not Path(project).is_dir():
         raise ValueError("project must be an existing absolute directory")
-    with health.maintenance_lock(project, runtime) as maintenance, admission.lease(project, store.root) as admitted:
-        request, adapter, owner = prepare(value, lock_context=maintenance, admission_context=admitted, workers_root=store.machine.root)
+    preview = health.run(project, runtime, repair=True, request=value if isinstance(value, dict) else None,
+                         workers_root=store.machine.root)
+    ready = not health.refusal(preview) and preview.get("status") == "healthy"
+    held = contextlib.nullcontext({}) if ready else health.maintenance_lock(project, runtime)
+    with held as maintenance, admission.lease(project, store.root) as admitted:
+        request, adapter, owner = prepare(value, lock_context=None if ready else maintenance,
+                                          admission_context=admitted, workers_root=store.machine.root,
+                                          health_result=preview if ready else None)
         submission, gate = submission_paths(store, request)
         existing = existing_submission(store, request, submission, source_intent=source_intent)
     if existing is not None:
@@ -467,7 +396,8 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
                 and prior["route"].get("policy", "") == candidate.get("policy", "") and session):
             request["resumeSession"] = text(session, "previous session")
             previous = {name: prior["route"][name] for name in ("runtime", "profile", "accountKey") if name in prior["route"]}
-    with health.maintenance_lock(project, owner["runtime"]), admission.lease(project, store.root) as admitted:
+    held = contextlib.nullcontext() if ready else health.maintenance_lock(project, owner["runtime"])
+    with held, admission.lease(project, store.root) as admitted:
         existing = existing_submission(store, request, submission, source_intent=source_intent)
         if existing is None:
             current_adapter, _ = ownership(request)

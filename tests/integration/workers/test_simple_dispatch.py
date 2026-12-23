@@ -61,18 +61,46 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
         argv = [unit, "--role", "researcher"]
         for repeat in range(2):
             call = argv
-            assert not mission.decide(host(root, call, runtime, tool_use_id=f"{unit}-{repeat}")).deny
+            assert not mission.decide(host(root, call, runtime, tool_use_id=f"{unit}-collect")).deny
             assert dispatch.main(call) == 0
             output = json.loads(capsys.readouterr().out)
-            assert output["unit"] == unit and "three apples" in (root / "state/sample" / output["resultFile"]).read_text(encoding="utf-8") and not {"key", "token", "brief", "result"}.intersection(output)
+            assert output["unit"] == unit and output["job"] and "three apples" in (root / "state/sample" / output["resultFile"]).read_text(encoding="utf-8") and not {"key", "token", "brief", "result"}.intersection(output)
+            assert output["resultFile"] == f"details/dispatch/{unit}-researcher-{output['job']}.txt"
     assert len(launches) == 3
+    swarm = ["R1", "--role", "researcher"]
+    files = []
+    for call_id in ("swarm-a", "swarm-b"):
+        assert not mission.decide(host(root, swarm, runtime, tool_use_id=call_id)).deny
+        assert dispatch.main(swarm) == 0
+        files.append(json.loads(capsys.readouterr().out)["resultFile"])
+    assert len(launches) == 5 and files[0] != files[1]
+    held = {}
+    original = controller.launch_supervisor
+
+    def hold(store, job, directory):
+        held.setdefault("jobs", []).append(job)
+        return None
+
+    controller.launch_supervisor = hold
+    writer = ["R2", "--role", "dev-small"]
+    assert not mission.decide(host(root, writer, runtime, tool_use_id="write-a")).deny
+    first_write = dispatch.execute(writer)
+    assert first_write["status"] == "reserved"
+    assert not mission.decide(host(root, writer, runtime, tool_use_id="write-b")).deny
+    with pytest.raises(ValueError, match="conflicts"):
+        dispatch.execute(writer)
+    controller.launch_supervisor = original
+    held_job = held["jobs"][0]
+    Store(root / "state/sample/workers").finish(held_job["key"], held_job["token"], {"ok": True, "result": "held"})
     assert not list((root / "state/sample").glob("*.json"))
     jobs = Store(root / "state/sample/workers").list()
-    assert len(jobs) == 3
+    assert len(jobs) == 6
     assert Store().list() == []
     spec = root / "state/sample/spec.md"
     spec.write_text("# Spec\n\nCount only ripe apples.\n", encoding="utf-8")
     retry = ["R1", "--role", "researcher", "--retry"]
+    assert "several jobs" in mission.decide(host(root, retry, runtime, tool_use_id="spec-retry")).deny
+    retry = ["R1", "--role", "researcher", "--retry", "--job", next(job["key"][:12] for job in jobs if job["request"]["unit"] == "R1")]
     assert not mission.decide(host(root, retry, runtime, tool_use_id="spec-retry")).deny
     capsys.readouterr()
     assert dispatch.main(retry) == 0
@@ -92,7 +120,7 @@ def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     assert "R9" in mission.decide(host(root, ["R9", "--role", "researcher"])).deny
     payload = host(root, argv)
     assert not mission.decide(payload).deny
-    path = dispatch.receipt_path(root, dispatch.arguments(argv))
+    path = dispatch.receipt_path(root, dispatch.arguments(argv), "call-1", argv)
     saved = json.loads(path.read_text())
     path.write_text(json.dumps({**saved, "createdAt": 0}))
     with pytest.raises(ValueError, match="stale"):
@@ -135,20 +163,20 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatc
         raise ValueError("admission stopped")
 
     monkeypatch.setattr(controller, "dispatch", blocked)
-    failed = [*base, "--retry"]
+    failed = [*base, "--retry", "--job", second["key"][:12]]
     assert not mission.decide(host(root, failed, tool_use_id="retry-fail")).deny
     with pytest.raises(ValueError):
         dispatch.execute(failed)
     monkeypatch.setattr(controller, "dispatch", original)
-    path = dispatch.receipt_path(root, dispatch.arguments(base))
+    path = dispatch.receipt_path(root, dispatch.arguments(failed), "retry-fail", failed)
     saved = json.loads(path.read_text())
     assert saved["request"]["requestId"] == second["request"]["requestId"]
     assert saved["pending"]["requestId"] != second["request"]["requestId"]
-    assert not mission.decide(host(root, query, tool_use_id="status-after")).deny
-    assert dispatch.execute(query)["key"] == second["key"]
+    assert not mission.decide(host(root, retry, tool_use_id="retry-1")).deny
+    assert dispatch.execute(retry)["key"] == second["key"]
     poisoned = {**saved["request"], "requestId": "not-admitted", "previous": second["key"]}
     path.write_text(json.dumps({**saved, "request": poisoned, "pending": None, "consumed": True}))
-    recovered = [*base, "--retry"]
+    recovered = [*base, "--retry", "--job", second["key"][:12]]
     assert not mission.decide(host(root, recovered, tool_use_id="retry-poison")).deny
     third = dispatch.execute(recovered)
     assert third["key"] not in (first["key"], second["key"]) and "previous" not in third["request"]
@@ -173,9 +201,9 @@ def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatc
     assert not mission.decide(host(root, base)).deny
     first = dispatch.execute(base)
     retry = [*base, "--retry"]
-    assert "inspection" in mission.decide(host(root, retry)).deny
+    assert "inspection" in mission.decide(host(root, retry, tool_use_id="retry-inspect")).deny
     reconcile = [*base, "--reconcile"]
-    assert not mission.decide(host(root, reconcile)).deny
+    assert not mission.decide(host(root, reconcile, tool_use_id="reconcile-1")).deny
     assert dispatch.execute(reconcile)["status"] == "failed"
     assert len(list((root / "state/sample/details").glob("dispatch-inspection-*.json"))) == 1
     assert not mission.decide(host(root, retry, tool_use_id="retry-2")).deny
@@ -199,7 +227,7 @@ def test_reconcile_records_inspection_when_mission_state_is_outside_the_project(
     assert not mission.decide(active(host(root, base))).deny
     assert dispatch.execute(base)["status"] == "needs-inspection"
     reconcile = [*base, "--reconcile"]
-    assert not mission.decide(active(host(root, reconcile))).deny
+    assert not mission.decide(active(host(root, reconcile, tool_use_id="reconcile-out"))).deny
     assert dispatch.execute(reconcile)["status"] == "failed"
     assert len(list((external / "sample/details").glob("dispatch-inspection-*.json"))) == 1
 

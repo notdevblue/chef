@@ -138,13 +138,9 @@ def role_config(runtime, role, settings=None):
     for key in ("model", "effort", "instructions"):
         if not isinstance(config[key], str) or "\x00" in config[key]:
             raise ValueError("invalid worker role " + key)
-    config["instructions"] += ("\nYou are a leaf Chef role worker. Read AGENTS.md, CLAUDE.md and the exact "
-        "references in your assigned brief. Preserve other changes. Return observed evidence and unverified "
-        "scope. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
+    config["instructions"] += ("\nLeaf Chef worker: follow the assigned brief. Preserve other changes. Return observed evidence and unverified scope. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
     if tool_policy.query_only(role):
-        config["instructions"] += (
-            "\nRead-only role: the shell is available for builds, queries and inspection. "
-            "Do not modify, check out, revert or submit files, and do not change mission or approval state.")
+        config["instructions"] += "\nRead-only role: shell is for builds, queries and inspection. Do not modify, check out, revert or submit files."
     config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
     return config
 
@@ -159,10 +155,12 @@ def auth(runtime, cwd, settings=None):
     path = shutil.which(runtime)
     if not path:
         raise ValueError(runtime + " CLI is not on PATH")
+    from chef.workers.auth_cache import hit_auth, store_auth
+    if hit_auth(runtime, cwd, settings, path):
+        return path
     env = environment(runtime, cwd, settings)
     status = ""
     if runtime == "claude":
-        # Preserve only the subscription account in the operator's selected home.
         result = process.run([path, "auth", "status", "--json"], "", cwd=cwd, env=env, timeout=20)
         value = json.loads(result.stdout)
         status = result.stdout
@@ -204,6 +202,7 @@ def auth(runtime, cwd, settings=None):
         if profile.get("accountKey") and profile["accountKey"] != observed:
             raise AccountChanged("selected worker account changed after routing")
         profile["accountKey"] = observed
+    store_auth(runtime, cwd, settings, path)
     return path
 
 
@@ -660,8 +659,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
         if runtime == "codex" and role in ("dev-small", "dev-medium") and owner.get("lease"):
             from chef.workers import codex_hooks
 
-            codex_hooks.require_writer_hooks(codex_hooks.inventory(
-                executable, cwd, env, extra_arguments({"workers": settings})))
+            codex_hooks.ensure_writer_hooks(executable, cwd, env, extra_arguments({"workers": settings}))
         context.project_lifecycle(data, "ChefWorkerPrepare")
         evidence = None
         if supervised:

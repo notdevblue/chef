@@ -22,6 +22,7 @@ from chef.workers import controller, unit_requests
 from chef.workers.store import Store, open_store, reservation_released
 
 TTL_SECONDS = 120
+JOB_ID = re.compile(r"[0-9a-fA-F-]{8,64}\Z")
 
 def command(argv, runtime="", shell=""):
     return render((sys.executable, str(PLUGIN_ROOT / "chef_cli.py"), *argv), runtime, shell=shell)
@@ -39,11 +40,12 @@ class _Parser(argparse.ArgumentParser):
 
 
 def parser():
-    value = _Parser(prog="python chef_cli.py dispatch", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter, usage="%(prog)s UNIT --role ROLE [--prompt TEXT] [--retry] [--cancel] [--reconcile] [--file PATH]", description="Run the stored unit until the worker exits.", epilog="Config chooses the worker runtime. There is no --runtime on this command. One command from the project root: no pipes, substitution, or cd. Stdout is one JSON object: status, unit, role, runtime, resultFile. If another command is required, next is that exact command.")
+    value = _Parser(prog="python chef_cli.py dispatch", allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter, usage="%(prog)s UNIT --role ROLE [--prompt TEXT] [--retry] [--cancel] [--reconcile] [--file PATH] [--job ID]", description="Run the stored unit until the worker exits.", epilog="Config chooses the worker runtime. There is no --runtime on this command. One command from the project root: no pipes, substitution, or cd. Stdout is one JSON object: status, unit, role, runtime, job, resultFile. If another command is required, next is that exact command.")
     value.add_argument("unit")
     value.add_argument("--role", required=True, help="researcher, dev-small, dev-medium, verifier, code-reviewer, reviewer-small (research, implement, implementSmall, verify, review, audit, reviewSmall accepted)")
     value.add_argument("--prompt", default="", help="extra text stored with this dispatch")
     value.add_argument("--file", action="append", help="approved write path from the unit brief, not a prompt file")
+    value.add_argument("--job", help="job id when several jobs exist for this unit and role")
     value.add_argument("--input-path", action="append", help=argparse.SUPPRESS)
     value.add_argument("--mode", choices=controller.MODES, help=argparse.SUPPRESS)
     value.add_argument("--profile", help=argparse.SUPPRESS)
@@ -59,6 +61,8 @@ def arguments(argv, runtime="", shell=""):
     args = parser().parse_args(argv)
     try:
         args.role = controller.role_name(args.role)
+        if args.job is not None and not JOB_ID.fullmatch(args.job):
+            raise ValueError("job id must be an 8-64 character hex identifier")
     except ValueError as error:
         fail(str(error), ["dispatch", "--help"], runtime, shell)
     return args
@@ -90,13 +94,28 @@ def invocation(command, tool):
     return argv[1:]
 
 
-def receipt_path(cwd, args):
-    identity = {"cwd": os.path.normcase(os.path.realpath(cwd)), "unit": args.unit, "role": args.role}
-    return user_config.path().parent / "dispatch" / (controller.digest(identity) + ".json")
+def native_call(payload):
+    values = [payload[key] for key in ("tool_use_id", "tool_call_id", "call_id") if key in payload]
+    if not values:
+        raise ValueError("chef dispatch requires a native tool call id")
+    if any(not isinstance(value, str) or not value.strip() or any(char in value for char in "\x00\r\n")
+           for value in values) or len(set(values)) != 1:
+        raise ValueError("chef dispatch has invalid or conflicting native tool call ids")
+    return values[0]
+
+
+def receipt_directory():
+    return user_config.path().parent / "dispatch"
+
+
+def receipt_path(cwd, args, call, argv=None):
+    identity = {"cwd": os.path.normcase(os.path.realpath(cwd)), "unit": args.unit, "role": args.role,
+                "call": call, "argv": list(argv) if argv is not None else None}
+    return receipt_directory() / (controller.digest(identity) + ".json")
 
 
 def options(args):
-    return {key: value for key, value in vars(args).items() if key not in ("cancel", "reconcile", "retry")}
+    return {key: value for key, value in vars(args).items() if key not in ("cancel", "reconcile", "retry", "job")}
 
 
 def current(payload, args):
@@ -145,9 +164,46 @@ def existing(request, store):
     return controller.status(controller.read_json(submission)["key"], store=store)
 
 
+def short_id(job):
+    return job["key"][:12]
+
+
+def job_matches(job, token):
+    request = job.get("request") or {}
+    request_id = str(request.get("requestId") or "").replace("-", "")
+    wanted = token.replace("-", "").lower()
+    return job.get("key", "").startswith(wanted) or request_id.startswith(wanted)
+
+
 def _matches(candidate, mission, unit, role):
     return (isinstance(candidate, dict) and candidate.get("mission") == mission
             and candidate.get("unit") == unit and candidate.get("role") == role)
+
+
+def mission_jobs(request, unit, role, store):
+    found = []
+    for job in store.list():
+        candidate = job.get("request") or {}
+        if _matches(candidate, request["mission"], unit, role):
+            found.append(job)
+    return found
+
+
+def bind_job(request, args, store, runtime=""):
+    jobs = mission_jobs(request, args.unit, args.role, store)
+    if args.job:
+        matched = [job for job in jobs if job_matches(job, args.job)]
+        if len(matched) != 1:
+            fail("job id does not match exactly one dispatch for this unit and role",
+                 ["dispatch", args.unit, "--role", args.role, "--job", args.job], runtime)
+        return matched[0]
+    if len(jobs) == 1:
+        return jobs[0]
+    if not jobs:
+        fail("no dispatch exists for this unit and role in the current mission",
+             ["dispatch", args.unit, "--role", args.role], runtime)
+    fail("several jobs exist for this unit and role; pass --job",
+         ["dispatch", args.unit, "--role", args.role], runtime)
 
 
 def _admitted(saved, mission, unit, role, store):
@@ -190,79 +246,103 @@ def _remember(path, command):
         atomic_write_json(path, {**saved, "request": command, "pending": None}, durable=True)
 
 
+def _claim(cwd, argv, args):
+    directory = receipt_directory()
+    if not directory.is_dir():
+        fail("Chef host hook did not authorize this dispatch; use native subagents or enable the installed Chef hook", ["dispatch", *argv])
+    claimed = None
+    with FileLock(str(directory / "claim.lock"), "Chef dispatch claim", timeout=10):
+        matches = []
+        for path in directory.glob("*.json"):
+            try:
+                saved = controller.read_json(path)
+            except (OSError, ValueError):
+                continue
+            payload = saved.get("payload") or {}
+            if (saved.get("schema") != 1 or saved.get("consumed") or saved.get("argv") != argv
+                    or not same_path(payload.get("cwd", ""), cwd)):
+                continue
+            matches.append((saved.get("createdAt", 0), path, saved))
+        if not matches:
+            fail("Chef host hook did not authorize this dispatch; use native subagents or enable the installed Chef hook", ["dispatch", *argv])
+        matches.sort()
+        _, path, saved = matches[0]
+        age = time.time() - saved.get("createdAt", 0)
+        if not 0 <= age <= TTL_SECONDS or saved.get("implementation") != execution_digest():
+            fail("dispatch host context is stale, consumed or belongs to another command", ["dispatch", *argv], saved.get("payload", {}).get("han_runtime", ""))
+        atomic_write_json(path, {**saved, "consumed": True}, durable=True)
+        claimed = path, saved
+    return claimed
+
+
 def prepare(payload, argv):
     args = arguments(argv, payload.get("han_runtime", ""))
     request, snapshot = current(payload, args)
-    path = receipt_path(payload["cwd"], args)
+    call = native_call(payload)
+    path = receipt_path(payload["cwd"], args, call, argv)
     make_private_directory(path.parent)
     with FileLock(str(path) + ".lock", "Chef dispatch context", timeout=10):
         saved = controller.read_json(path) if path.exists() else {}
         mission_id = snapshot["active"]["id"]
         same_mission = saved.get("snapshot", {}).get("active", {}).get("id") == mission_id
         store = open_store(request)
-        prior = _admitted(saved, mission_id, args.unit, args.role, store)
+        prior = _admitted(saved, mission_id, args.unit, args.role, store) if same_mission else None
         collecting = args.cancel or args.reconcile
-        if collecting and prior is None:
-            fail("no dispatch exists for this unit and role in the current mission", ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
-        # A host can invoke the same pre-tool hook more than once for one call.
-        call = payload.get("tool_use_id") or payload.get("tool_call_id") or payload.get("call_id")
-        reuse = (args.retry and call and saved.get("retryCall") == call and same_mission
-                 and isinstance(saved.get("pending"), dict))
-        inflight = saved.get("request")
-        anchor = prior or (inflight if same_mission and _matches(inflight, mission_id, args.unit, args.role)
-                           and not inflight.get("previous") else None)
+        call_reuse = same_mission and saved.get("call") == call and isinstance(saved.get("request"), dict)
+        reuse = (args.retry and call_reuse and saved.get("retryCall") == call and isinstance(saved.get("pending"), dict))
         pending = None
         if reuse:
             request = saved["pending"]
             pending = request
-        elif anchor is not None:
-            if options(args) != saved["options"] and not (collecting or args.retry):
+        elif call_reuse and not collecting:
+            if not args.retry and options(args) != saved.get("options"):
                 fail("dispatch instructions changed", ["dispatch", args.unit, "--role", args.role, "--retry"], payload.get("han_runtime", ""))
-            if (not (collecting or args.retry) and anchor.get("unitContract") != request.get("unitContract")):
+            fresh = request
+            request = saved.get("pending") if isinstance(saved.get("pending"), dict) else saved["request"]
+            if request.get("unitContract") and fresh.get("unitContract") and request.get("unitContract") != fresh.get("unitContract"):
                 fail("unit brief changed", ["dispatch", args.unit, "--role", args.role, "--retry"], payload.get("han_runtime", ""))
-            job = existing(anchor, store)
-            new_retry = args.retry and (not call or saved.get("retryCall") != call)
-            if new_retry and job is not None:
+        elif collecting or args.retry:
+            bound = bind_job({**request, "mission": mission_id}, args, store, payload.get("han_runtime", ""))
+            anchor = bound["request"]
+            if collecting:
+                request = anchor
+                prior = anchor
+            else:
+                job = bound
                 if job["status"] not in ("completed", "failed", "cancelled"):
-                    fail("previous dispatch is active or needs inspection", ["dispatch", args.unit, "--role", args.role, "--reconcile"], payload.get("han_runtime", ""))
+                    fail("previous dispatch is active or needs inspection",
+                         ["dispatch", args.unit, "--role", args.role, "--reconcile", "--job", short_id(job)],
+                         payload.get("han_runtime", ""))
                 request["requestId"] = str(uuid.uuid4())
                 if args.role not in ("code-reviewer", "reviewer-small") and _continue_session(job):
                     request["previous"] = job["key"]
                 pending = request
-            else:
-                request = anchor
-        if request["requestId"] == "pending-dispatch":
+                prior = anchor
+        elif prior is None:
             request["requestId"] = str(uuid.uuid4())
-        atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "consumed": False,
+        if request.get("requestId") == "pending-dispatch":
+            request["requestId"] = str(uuid.uuid4())
+        atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "consumed": False, "call": call,
                                 "implementation": execution_digest(), "snapshot": snapshot,
                                 "payload": {key: payload[key] for key in ("cwd", "session_id", "han_runtime")},
-                                "argv": argv, "options": saved["options"] if collecting and prior is not None else options(args),
+                                "argv": argv, "options": saved["options"] if collecting and saved.get("options") is not None else options(args),
                                 "request": prior if pending is not None else request, "pending": pending,
                                 "retryCall": call if pending is not None else None}, durable=True)
 
 
 def execute(argv):
     args = arguments(argv)
-    path = receipt_path(os.getcwd(), args)
-    if not path.is_file():
-        fail("Chef host hook did not authorize this dispatch; use native subagents or enable the installed Chef hook", ["dispatch", *argv])
-    with FileLock(str(path) + ".lock", "Chef dispatch context", timeout=10):
-        saved = controller.read_json(path)
-        age = time.time() - saved.get("createdAt", 0)
-        if (saved.get("schema") != 1 or saved.get("consumed") or saved.get("argv") != argv
-                or not 0 <= age <= TTL_SECONDS or saved.get("implementation") != execution_digest()):
-            fail("dispatch host context is stale, consumed or belongs to another command", ["dispatch", *argv], saved.get("payload", {}).get("han_runtime", ""))
-        payload = saved["payload"]
-        if not same_path(payload["cwd"], os.getcwd()):
-            raise ValueError("dispatch working directory changed")
-        _, snapshot = current(payload, args)
-        if snapshot != saved["snapshot"]:
-            raise ValueError("mission owner or adapter changed after dispatch authorization")
-        command = saved["pending"] if isinstance(saved.get("pending"), dict) else saved["request"]
-        if not (args.cancel or args.reconcile):
-            controller.ownership({**command, "ownerRuntime": payload["han_runtime"],
-                                  "ownerSession": payload["session_id"]})
-        atomic_write_json(path, {**saved, "consumed": True}, durable=True)
+    path, saved = _claim(os.getcwd(), argv, args)
+    payload = saved["payload"]
+    if not same_path(payload["cwd"], os.getcwd()):
+        raise ValueError("dispatch working directory changed")
+    _, snapshot = current(payload, args)
+    if snapshot != saved["snapshot"]:
+        raise ValueError("mission owner or adapter changed after dispatch authorization")
+    command = saved["pending"] if isinstance(saved.get("pending"), dict) else saved["request"]
+    if not (args.cancel or args.reconcile):
+        controller.ownership({**command, "ownerRuntime": payload["han_runtime"],
+                              "ownerSession": payload["session_id"]})
     request = command
     store = open_store(request)
     job = existing(request, store)
