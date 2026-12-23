@@ -119,9 +119,9 @@ class NativeJob(research.ResearchJob):
 
     def protected(self, parts):
         # Configuration files are executable policy, not worker source targets.
-        if super().protected(parts):
-            return bool(worker_state_denial(self.cwd.joinpath(*parts), self.state, self.active.id, self.task_files or [], self.cwd))
         folded = tuple(part.casefold() for part in parts)
+        if ".git" in folded or (super().protected(parts) and worker_state_denial(self.cwd.joinpath(*parts), self.state, self.active.id, self.task_files or [], self.cwd)):
+            return True
         if len(folded) >= 2 and folded[0] in (".claude", ".codex", ".grok") and folded[1] == "agents":
             return False  # Briefs can refer to existing project role instructions.
         return any(part in (".hermes", ".claude", ".codex", ".grok", ".chef", ".han") for part in folded)

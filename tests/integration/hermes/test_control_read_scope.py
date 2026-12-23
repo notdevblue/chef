@@ -162,6 +162,8 @@ def test_hermes_owner_query_3(tmp_path, capsys):
                     if case_id == 'test_native_guard_passes_its_frozen_sources_to_the_scoped_control_reader':
                         job = native.NativeJob(str(workspace.root), str(workspace.state), workspace.active, None, None, "dev-small",
                                                settings={"readOnlySources": workspace.data["readOnlySources"]})
+                        job.task_files = ["state/sample-mission/drafts/q1.json"]
+                        assert job.protected((".git", "config"))
                         # The generic/project policies are tested separately. Exercise the actual
                         # native worker record -> shared query scope without executing a CLI.
                         monkeypatch.setattr(native.mission, "decide", lambda _: SimpleNamespace(deny="", messages=[]))
