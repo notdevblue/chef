@@ -25,6 +25,29 @@ def test_containment_resolves_aliases_before_authorizing(tmp_path):
     assert not inside_real_root(directory, shortcut / "future")
     assert inside_root(directory, shortcut / "future")
     assert not inside_real_root(directory, outside)
+    from chef.workers.context import worker_state_denial
+    from chef.workers.controller import project_paths
+
+    state, mission, cwd = directory / "state", "garden", directory
+    folder = state / mission
+    (folder / "drafts").mkdir(parents=True)
+    (state / "ACTIVE").write_text("{}", encoding="utf-8")
+    (folder / "mission.md").write_text("# Garden\n", encoding="utf-8")
+    draft = "state/garden/drafts/q1.json"
+    assert worker_state_denial(cwd / draft, state, mission, [draft], cwd) == ""
+    assert worker_state_denial(cwd / "state/garden/details/notes.md", state, mission, ["state/garden/details/notes.md"], cwd) == ""
+    assert worker_state_denial(cwd / "state/garden/drafts/other.json", state, mission, [draft], cwd)
+    assert worker_state_denial(cwd / draft, state, mission, [], cwd)
+    for name in ("state/ACTIVE", "state/garden/mission.md", "state/garden/units.tsv", "state/garden/questions/q.json",
+                 "state/other/drafts/q1.json"):
+        assert worker_state_denial(cwd / name, state, mission, [name], cwd)
+    escaped = folder / "drafts/escape.json"
+    try:
+        escaped.symlink_to(folder / "mission.md")
+        assert worker_state_denial(escaped, state, mission, ["state/garden/drafts/escape.json"], cwd)
+    except OSError:
+        pass
+    assert project_paths(str(cwd), [draft], "files") == [draft]
 
 def test_missing_path_is_not_current_directory(tmp_path):
     assert not same_path("", tmp_path)

@@ -26,6 +26,7 @@ from chef.infrastructure.fingerprints import execution_digest as implementation_
 from chef.infrastructure.process import child_env
 from chef.roles import tool_policy
 from chef.runtimes.hermes import research, workers
+from chef.workers.context import worker_state_denial
 
 READ = "chef_worker_read"
 WRITE = "chef_worker_write"
@@ -103,7 +104,7 @@ class NativeJob(research.ResearchJob):
         self.process = None
         self._cleanup_error = None
         self.snapshot = (copy.deepcopy(settings["missionSnapshot"]) if settings is not None and "missionSnapshot" in settings
-                         else workers.protected_state(state, active.id))
+                         else workers.protected_state(state, active.id, self.task_files, cwd))
 
     def check(self):
         super().check()
@@ -112,15 +113,15 @@ class NativeJob(research.ResearchJob):
             raise ValueError("the assigned workspace changed")
         if self.slot is not None:
             self.slot.check(self.active.session, self.active.id)
-        if workers.protected_state(self.state, self.active.id) != self.snapshot:
+        if workers.protected_state(self.state, self.active.id, self.task_files, self.cwd) != self.snapshot:
             self.revoked.set()
             raise ValueError("protected mission state changed during worker; inspect it before accepting results")
 
     def protected(self, parts):
         # Configuration files are executable policy, not worker source targets.
-        if super().protected(parts):
-            return True
         folded = tuple(part.casefold() for part in parts)
+        if ".git" in folded or (super().protected(parts) and worker_state_denial(self.cwd.joinpath(*parts), self.state, self.active.id, self.task_files or [], self.cwd)):
+            return True
         if len(folded) >= 2 and folded[0] in (".claude", ".codex", ".grok") and folded[1] == "agents":
             return False  # Briefs can refer to existing project role instructions.
         return any(part in (".hermes", ".claude", ".codex", ".grok", ".chef", ".han") for part in folded)
@@ -144,8 +145,7 @@ class NativeJob(research.ResearchJob):
 
     def payload(self, tool, inputs, task_id):
         return {"han_runtime": "hermes", "hook_event_name": "PreToolUse", "session_id": self.active.session,
-                "task_id": task_id, "agent_id": "chef-hermes-worker:" + self.role, "cwd": str(self.cwd),
-                "tool_name": tool, "tool_input": inputs}
+                "task_id": task_id, "agent_id": "chef-hermes-worker:" + self.role, "cwd": str(self.cwd), "tool_name": tool, "tool_input": inputs}
 
     def guard(self, tool, inputs, task_id):
         self.check()
@@ -154,7 +154,7 @@ class NativeJob(research.ResearchJob):
         payload = self.payload(tool, inputs, task_id)
         data = {"guard": self.checker, "cwd": str(self.cwd), "state": str(self.state),
                 "session": self.active.session, "mission": self.active.id, "role": self.role, "backend": "hermes",
-                "readOnlySources": list(self.sources.paths)}
+                "readOnlySources": list(self.sources.paths), "files": list(self.task_files or [])}
         worker_payload = {**payload, "han_hermes_worker": data}
         denied = workers.worker_denial(worker_payload)
         if denied:
@@ -555,7 +555,7 @@ class NativeWorkers(research.ResearchWorkers):
                 result = self.lifecycle.result(handle)
                 if research.field(result, "ready") is not True or mission.read_active(state) != active:
                     raise ValueError("the worker result or mission ownership could not be confirmed")
-                if workers.protected_state(state, active.id) != job.snapshot:
+                if workers.protected_state(state, active.id, job.task_files, job.cwd) != job.snapshot:
                     raise ValueError("protected mission state changed during worker; inspect it before accepting results")
                 if slot is not None:
                     slot.check(active.session, active.id)

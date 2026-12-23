@@ -35,8 +35,7 @@ ROLE_KEYS = {"researcher": "research", "dev-small": "implementSmall", "dev-mediu
 ACTIVE_STATUSES = {"reserved", "running", "needs-inspection"}
 MAX_REQUEST = 1024 * 1024
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                                      separators=(",", ":")).encode("utf-8")).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 def read_json(path):
     with Path(path).open("rb") as stream:
         data = stream.read(MAX_REQUEST + 1)
@@ -282,9 +281,10 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     if request.get("managedExecution") and request["verification"]:
         if backends.REGISTERED_VERIFICATION not in request["requiredCapabilities"]:
             request["requiredCapabilities"].append(backends.REGISTERED_VERIFICATION)
+    from chef.workers.context import worker_state_denial
     for name in request["files"]:
         target = Path(project, name)
-        if paths.same_path(target, owner["state"]) or paths.inside_real_root(owner["state"], target):
+        if worker_state_denial(os.path.realpath(target), owner["state"], owner["mission"], [name], project):
             raise ValueError("worker files cannot include mission control state")
         if any(part.casefold() in (".git", ".claude", ".codex", ".grok", ".chef") for part in Path(name).parts):
             raise ValueError("worker files cannot include executable policy or repository metadata")

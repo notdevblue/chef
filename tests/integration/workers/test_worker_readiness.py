@@ -292,8 +292,14 @@ def test_only_real_session_start_accepts_the_model_result(runtime, event, tmp_pa
 def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scoped(tmp_path, monkeypatch):
     from chef.runtimes.hermes import workers
     state, calls = str(tmp_path / "state"), []
+    folder = tmp_path / "state/garden"
+    (folder / "drafts").mkdir(parents=True)
+    (folder / "details").mkdir()
+    (folder / "questions").mkdir()
+    (folder / "mission.md").write_text("# Garden\n", encoding="utf-8")
     data = {"phase": "work", "role": "dev-small", "backend": "codex", "cwd": str(tmp_path), "guard": ["guard"],
-            "owner": {"session": "owner", "runtime": "codex", "state": state, "files": ["assigned.txt"]}}
+            "owner": {"session": "owner", "runtime": "codex", "state": state, "mission": "garden",
+                      "files": ["assigned.txt"]}}
     monkeypatch.setattr(context, "read", lambda: data)
     monkeypatch.setattr(context, "project_denial", lambda p, d, **k: calls.append(p["tool_name"]) or "")
     monkeypatch.setattr(workers, "project_denial", lambda p, env=None: calls.append("hermes:" + p["tool_name"]) or "")
@@ -302,6 +308,37 @@ def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scope
     assert context.denial(context.normalize(shell, "codex")) == "" and "outside the assigned files" in context.denial(context.normalize(edit, "codex"))
     edit["tool_input"]["file_path"] = "assigned.txt"
     assert context.denial(context.normalize(edit, "codex")) == "" and not calls
+    assigned = "state/garden/drafts/q1.json"
+    data["owner"]["files"] = [assigned, "state/garden/details/notes.md"]
+    for path in data["owner"]["files"]:
+        edit["tool_input"]["file_path"] = path
+        assert context.denial(context.normalize(edit, "codex")) == ""
+    data["owner"]["files"] = [assigned]
+    edit["tool_input"]["file_path"] = "state/garden/drafts/other.json"
+    assert context.denial(context.normalize(edit, "codex"))
+    data["owner"]["files"] = []
+    edit["tool_input"]["file_path"] = assigned
+    assert context.denial(context.normalize(edit, "codex"))
+    protected = ["state/ACTIVE", "state/garden/mission.md", "state/garden/decisions.tsv", "state/garden/spec.md",
+                 "state/garden/units.tsv", "state/garden/questions/q1.json", "state/garden/workers/job.json",
+                 "state/garden/contracts/M1.json", "state/garden/briefs/M1.md", "state/garden/details/x.json",
+                 "state/garden/ref/x.json", "state/other/drafts/q1.json"]
+    data["owner"]["files"] = protected
+    for path in protected:
+        edit["tool_input"]["file_path"] = path
+        assert context.denial(context.normalize(edit, "codex"))
+    try:
+        (folder / "drafts/q1.json").symlink_to(folder / "mission.md")
+        data["owner"]["files"] = [assigned]
+        edit["tool_input"]["file_path"] = assigned
+        assert context.denial(context.normalize(edit, "codex"))
+        (folder / "drafts/q1.json").unlink()
+    except OSError:
+        pass
+    edit["tool_input"]["file_path"] = "state/garden/drafts/../mission.md"
+    data["owner"]["files"] = ["state/garden/drafts/../mission.md"]
+    assert context.denial(context.normalize(edit, "codex"))
+    data["owner"]["files"] = ["assigned.txt"]
     data["owner"]["lease"] = True; context.project_lifecycle(data, "ChefWorkerPrepare"); context.project_lifecycle(data, "ChefWorkerFinalize")
     mission.decide({**edit, "han_hermes_worker": {"state": state, "cwd": data["cwd"], "guard": data["guard"]}}); mission.decide({**shell, "han_hermes_worker": {"state": state, "cwd": data["cwd"], "guard": data["guard"]}})
     assert calls == ["ChefWorkerPrepare", "ChefWorkerFinalize", "hermes:PowerShell"]
