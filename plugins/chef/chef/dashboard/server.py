@@ -126,7 +126,6 @@ from chef.dashboard.render import (
     mission_url,
     overview_page,
     page,
-    poc_entry,
     question_count_text,
     question_expand_label,
     question_html,

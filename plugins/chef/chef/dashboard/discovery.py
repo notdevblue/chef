@@ -15,6 +15,7 @@ from chef.infrastructure import configuration as infrastructure_configuration
 from chef.infrastructure import errors as infrastructure_errors
 from chef.infrastructure import paths as infrastructure_paths
 from chef.locations import PLUGIN_ROOT
+from chef.mission.contracts import adapter_stages
 from chef.slots import contracts as slots_contracts
 from chef.slots import storage as slots_storage
 
@@ -50,9 +51,7 @@ class Config:
         self.project_name = str(adapter.get("project") or os.path.basename(located.project))
         self.main = infrastructure_paths.normalize((adapter.get("vars") or {}).get("main") or located.project)
         self.state_dir = mission_guard.state_dir_of(self.main, adapter)
-        self.stages = [
-            stage for stage in adapter.get("stages") or [] if isinstance(stage, dict) and stage.get("id")
-        ]
+        self.stages = adapter_stages(adapter)
         self.stale_hours = mission_guard.stale_hours_of(adapter)
         settings = adapter.get("slots") or {}
         self.names = []

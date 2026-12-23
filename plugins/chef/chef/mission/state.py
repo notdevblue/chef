@@ -73,6 +73,7 @@ from chef.mission.contracts import (
     VERDICT_LIMIT,
     Context,
     StateError,
+    adapter_stages,
 )
 from chef.mission.documents import (
     apply_mission_set, auto_question_document, auto_question_documents, canonical_document_path,
@@ -140,10 +141,7 @@ def cmd_init(ctx, args):
             text = text.replace(ID_PLACEHOLDER, ctx.mission_id)
         if name == "mission.md":
             text = text.replace("상태: 준비", "상태: 진행", 1)
-            start = next((stage.get("id") for stage in ctx.adapter.get("stages") or []
-                          if isinstance(stage, dict) and stage.get("id")), "")
-            if start:
-                text = re.sub(r"(?m)^현재 단계: .*$", "현재 단계: " + start, text, count=1)
+            text = re.sub(r"(?m)^현재 단계: .*$", "현재 단계: " + adapter_stages(ctx.adapter)[0]["id"], text, count=1)
             if tier:
                 text = text.replace("현재 단계:", f"티어: {tier}\n현재 단계:", 1)
             goal = (args.goal or "").strip()
@@ -618,17 +616,13 @@ def cmd_schema(ctx, args):
         json.dumps(
             {
                 "schema": 1,
-                "stages": [
-                    stage["id"]
-                    for stage in ctx.adapter.get("stages", [])
-                    if isinstance(stage, dict) and stage.get("id")
-                ],
+                "stages": [stage["id"] for stage in adapter_stages(ctx.adapter)],
                 "unitStatuses": UNIT_STATUSES,
                 "ledgerStatuses": LEDGER_STATUSES,
                 "missionStates": MISSION_STATES,
                 "grades": (ctx.adapter.get("verify") or {}).get("grades", []),
                 "humanGrade": NEEDS_HUMAN,
-                "reviewKinds": ["poc", "unit", "integration"],
+                "reviewKinds": ["unit", "integration"],
                 "reviewStatuses": ["clean", "findings", "closed-low"],
                 "questionItemStatuses": question_records.ITEM_STATUSES,
                 "questionApprovalStatuses": question_records.APPROVAL_STATUSES,

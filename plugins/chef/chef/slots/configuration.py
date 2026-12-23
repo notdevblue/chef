@@ -12,6 +12,7 @@ from chef.infrastructure.paths import inside_real_root, is_link, normalize, same
 from chef.infrastructure.vcs import build_vcs
 from chef.runtimes.claude.session import claude_memory_dir
 from chef.locations import PLUGIN_ROOT
+from chef.mission.contracts import adapter_stages
 from chef.slots.contracts import NAME_PATTERN, SYNC_STEP
 from chef.slots.models import Step
 
@@ -153,9 +154,7 @@ class Config:
                         f"slots.codexAgentConfigs.{alias}.{key} 는 비어 있지 않은 문자열이어야 함"
                     )
                 toml_string(value)
-        self.stages = [
-            stage for stage in adapter.get("stages") or [] if isinstance(stage, dict) and stage.get("id")
-        ]
+        self.stages = adapter_stages(adapter)
         self.vcs = build_vcs(slots, self.main)
         self.baseline = ""
         self.baseline_origin = ""

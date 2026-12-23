@@ -109,7 +109,7 @@ def unit_options(parser):
     parser.add_argument("--required-tool", action="append")
     parser.add_argument("--previous", help="prior job key for same-role follow-up work")
     parser.add_argument("--prompt", help="extra instructions specific to this worker")
-    parser.add_argument("--review-kind", choices=("poc", "unit", "integration"))
+    parser.add_argument("--review-kind", choices=("unit", "integration"))
     parser.add_argument("--receipt", help="review receipt, defaults to the latest successful verification")
     parser.add_argument(
         "--mode", choices=controller.MODES,

@@ -827,14 +827,8 @@ def overview_page(config):
     return 200, HTML_TYPE, page("Missions", body, right, script, preview=True).encode("utf-8")
 
 
-def poc_entry(root, poc):
-    if os.path.isfile(os.path.join(root, poc)):
-        return raw_url(os.path.join(root, poc)), esc(f"PoC · {poc}")
-    return "", tag(f"PoC 파일 없음: {poc}", "warn")
-
-
-def file_links(folder, names, lead=(), mission_title=""):
-    entries = [(href, label, "") for href, label in lead]
+def file_links(folder, names, mission_title=""):
+    entries = []
     for name in names:
         path = os.path.join(folder, name)
         try:
@@ -949,10 +943,7 @@ def mission_page(config, slot, mission_id):
         for number, name in enumerate(questions, start=1)
     )
     body += f'<div class="list">{marked}</div>' if marked else '<p class="muted">공유된 질문 없음</p>'
-    poc = mission.fields.get("PoC", "")
-    body += section_head(2, "문서") + file_links(
-        folder, docs, [poc_entry(location.root, poc)] if poc else [], mission.title
-    )
+    body += section_head(2, "문서") + file_links(folder, docs, mission.title)
     if others:
         body += section_head(3, "기타 파일") + file_links(folder, others)
     if captures:
