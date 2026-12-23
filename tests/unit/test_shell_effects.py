@@ -23,9 +23,11 @@ def test_explicit_output_is_a_write(command, tmp_path, monkeypatch):
     result = effects.analyze_shell(command, 'PowerShell', tmp_path)
     assert str(tmp_path / 'Protected/out.txt') in result.writes
     posix = effects.analyze_shell
-    native = ntpath.abspath if os.name == 'nt' else (lambda path: path)
-    assert posix('echo hi > /tmp/out.txt', 'Bash', tmp_path).writes == (native('/tmp/out.txt'),)
-    assert posix('echo hi > /dev/null', 'Bash', tmp_path).writes == (native('/dev/null'),)
+    rooted = (lambda path: path) if os.name != 'nt' else (
+        lambda path: ntpath.splitdrive(str(tmp_path))[0] + path.replace('/', '\\')
+    )
+    assert posix('echo hi > /tmp/out.txt', 'Bash', tmp_path).writes == (rooted('/tmp/out.txt'),)
+    assert posix('echo hi > /dev/null', 'Bash', tmp_path).writes == (rooted('/dev/null'),)
     assert posix('echo hi > rel.txt', 'Bash', tmp_path).writes == (str(tmp_path / 'rel.txt'),)
     sed = posix('sed -i s/a/b/ a.cs', 'Bash', tmp_path).writes
     assert sed == (str(tmp_path / 'a.cs'),)
