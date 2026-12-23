@@ -23,8 +23,8 @@
   "plugins/chef/chef/verification/plan.py": 453,
   "plugins/chef/chef/verification/reviews.py": 425,
   "plugins/chef/chef/verification/runner.py": 445,
-  "plugins/chef/chef/workers/backends.py": 730,
-  "plugins/chef/chef/workers/controller.py": 836,
+  "plugins/chef/chef/workers/backends.py": 727,
+  "plugins/chef/chef/workers/controller.py": 764,
   "plugins/chef/chef/workers/native_identity.py": 441,
   "plugins/chef/chef/workers/store.py": 505
 }

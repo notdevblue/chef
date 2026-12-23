@@ -71,6 +71,13 @@ def test_foreign_owner_and_changed_active_are_rejected(project):
     assert "ACTIVE session" in mission.decide(foreign).deny
     actual = payload(project, "claude", ["worker", *args])
     assert not mission.decide(actual).deny
+    prompt = "first line\n" + ("orchard " * 400)
+    command = (f'"{Path(sys.executable).as_posix()}" "{(PLUGIN_ROOT / "chef_cli.py").as_posix()}" '
+               f'worker {" ".join(args)} --prompt "{prompt}"')
+    multi = {**actual, "tool_use_id": "call-multiline", "tool_input": {"command": command}}
+    assert not mission.decide(multi).deny
+    owner_commands.consume("worker", [*args, "--prompt", prompt], project=str(project),
+                           mission="m1", runtime="claude", session="s1")
     set_active(project, "claude", session="foreign")
     with pytest.raises(ValueError, match="no longer matches"):
         owner_commands.consume("worker", args, project=str(project), mission="m1", runtime="claude", session="s1")

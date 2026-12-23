@@ -16,7 +16,8 @@ from chef.infrastructure.locking import FileLock, thread_lock_of
 from chef.infrastructure.paths import same_literal_path, same_path
 from chef.infrastructure.python import running_executable
 from chef.roles import bindings
-from chef.workers import admission, backends, policy, preflight, role_settings
+from chef.health.compile import compile_roles, hot_roles
+from chef.workers import admission, policy, preflight, role_settings
 
 
 def state_directory(project):
@@ -260,46 +261,6 @@ def project_layers(project, runtime, located=None):
     return role_settings.layers(found.project, runtime=runtime, adapter_path=found.adapter_path)
 
 
-def compile_roles(adapter, project, prepared, owner_runtime, roles=None, stage="initial", request=None):
-    adapter = bindings.request_adapter(adapter, request)
-    outputs, projections, source_paths = {}, {}, {}
-    targets = {}
-    for logical in bindings.ROLES if roles is None else roles:
-        resolved, _ = role_settings.enabled_policy(
-            policy.resolve(request or {}, adapter.get("workers", {}), owner_runtime=owner_runtime,
-                           role=logical, global_workers=prepared[0][1]),
-            logical, prepared, stage)
-        selected = ({resolved["profiles"][name]["runtime"] for name in resolved["allowedProfiles"]}
-                    if "profiles" in resolved else resolved["allowedRuntimes"])
-        for runtime in selected:
-            targets.setdefault(runtime, []).append(logical)
-    for runtime, roles in targets.items():
-        projections[runtime] = {}
-        try:
-            settings = bindings.settings(adapter, project, runtimes=(runtime,))
-        except (ValueError, TypeError):
-            continue
-        for logical in roles:
-            actual = bindings.project_role(logical, settings)
-            try:
-                path, _ = backends.definition_path(runtime, logical, settings)
-                raw = managed.snapshot(path)
-                if raw is None:
-                    raise ValueError("role source disappeared")
-                original = raw.decode("utf-8").replace("\r\n", "\n")
-                backends.parse_definition(runtime, original)
-            except (OSError, ValueError, KeyError, TypeError):
-                continue  # Effective routing determines whether this definition is required.
-            content = original.encode("utf-8")
-            extension = ".toml" if runtime == "codex" else ".md"
-            key = managed.digest((str(path) + "\0").encode() + content)
-            target = state_directory(project) / "roles" / runtime / (key + extension)
-            outputs[target] = content
-            projections[runtime][logical] = str(target)
-            source_paths[path] = raw
-    return outputs, projections, source_paths
-
-
 def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admission_context=None,
         workers_root=None, providers=True, prepared=None, materialize=True, roles=None,
         stage=None, request=None):
@@ -318,13 +279,18 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
     prepared = prepared if prepared is not None else project_layers(project, runtime, located)
     result = {"schema": 1, "project": project, "runtime": runtime, "scope": "configuration",
               "executionChecked": False, "providers": [], "reloadRequired": False}
-    context = maintenance_lock(project, runtime, lock_context) if repair else contextlib.nullcontext({})
     if runtime in bindings.RUNTIMES:
         for role in roles or bindings.ROLES:
             role_settings.enabled_policy(
                 policy.resolve(request or {}, adapter.get("workers", {}), owner_runtime=runtime,
                                role=role, global_workers=prepared[0][1]),
                 role, prepared, stage)
+    if (repair and materialize and runtime in bindings.RUNTIMES
+            and not (provider_specs(adapter) if providers else ())):
+        hot = hot_roles(project, runtime, adapter, prepared, roles, stage, request, result)
+        if hot is not None:
+            return hot
+    context = maintenance_lock(project, runtime, lock_context) if repair else contextlib.nullcontext({})
     lease = admission.lease(project, workers_root, supplied=admission_context) if repair else contextlib.nullcontext(None)
     with context as held, lease as admitted:
         for spec in provider_specs(adapter) if providers else ():
@@ -371,10 +337,6 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             raise managed.Conflict("global configuration changed before role compilation")
         outputs, projections, expected = compile_roles(adapter, project, prepared, runtime, roles, stage, request)
         expected[user_config.path()] = global_bytes
-        rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
-                                 request=request, prepared=prepared, stage=stage)
-        rows.extend({"level": level, "text": text} for level, text in preflight.read_only_source_rows(adapter.get("workers", {})))
-        result["checks"] = rows
         failures = [row for row in rows if row["level"] == "FAIL"]
         scope = managed.digest(managed.json_bytes([runtime, sorted(roles or bindings.ROLES), stage]))[:16]
         generation_directory = state_directory(project) / "generations" / scope

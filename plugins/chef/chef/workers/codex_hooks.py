@@ -1,5 +1,6 @@
 """Read the effective native hook inventory before exposing Codex structured writes."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,23 @@ def inventory(executable, cwd, env, overrides, *, enable_hooks=True):
 
 def comparable(command):
     return command.replace("\\", "/").casefold() if os.name == "nt" else command
+
+
+def hook_digest(root=PLUGIN_ROOT):
+    root = Path(root)
+    payload = b"".join((root / name).read_bytes() for name in (
+        "codex/hooks.json", "codex/session_rules.py", "codex/mission_guard.py"))
+    return execution_digest(root / "chef") + hashlib.sha256(payload).hexdigest()
+
+
+def ensure_writer_hooks(executable, cwd, env, overrides, *, root=PLUGIN_ROOT):
+    from chef.workers.auth_cache import hit_hooks, store_hooks
+
+    digest = hook_digest(root)
+    if hit_hooks(executable, cwd, digest):
+        return
+    require_writer_hooks(inventory(executable, cwd, env, overrides), root=root)
+    store_hooks(executable, cwd, digest)
 
 
 def require_writer_hooks(rows, *, root=PLUGIN_ROOT):

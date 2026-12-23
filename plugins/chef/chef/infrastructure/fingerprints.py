@@ -4,10 +4,21 @@ import hashlib
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT = {}
 
 
 def implementation_digest(root=None, *, excludes=()):
-    root = Path(root) if root is not None else PACKAGE_ROOT
+    if root is None:
+        cached = _DEFAULT.get(excludes)
+        if cached is not None:
+            return cached
+        value = _digest(PACKAGE_ROOT, excludes)
+        _DEFAULT[excludes] = value
+        return value
+    return _digest(Path(root), excludes)
+
+
+def _digest(root, excludes):
     digest = hashlib.sha256()
     for path in sorted(root.rglob("*.py")):
         if any(path.is_relative_to(root / name) for name in excludes):

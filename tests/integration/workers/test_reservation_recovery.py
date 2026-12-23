@@ -232,7 +232,7 @@ def test_retry_does_not_resume_a_released_attempt_from_old_owner(project, stoppe
         original.pop("requestRef")
         store._write(registry)
     status = argv
-    payload = host(root, status, tool_use_id="released-status")
+    payload = host(root, status)
     assert not mission.decide(payload).deny
     assert dispatch.execute(status)["request"]["ownerSession"] == OLD
     retry = [*argv, "--retry"]
