@@ -200,6 +200,22 @@ def host_row_denial(runtime, logical, prepared, passed_model):
     return None
 
 
+def mission_dispatch_denial(payload, located):
+    """Refuse a native spawn from the session that owns the ACTIVE mission."""
+    runtime = payload.get("han_runtime")
+    if runtime not in ("claude", "codex", "grok") or not located:
+        return None
+    try:
+        adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
+        active = mission_guard.read_active(mission_guard.state_dir_of(located.project, adapter))
+        if not mission_guard.participates_in_mission(active, payload):
+            return None
+    except (mission_guard.GuardOff, OSError, ValueError, TypeError):
+        return None
+    from chef.workers.dispatch import command
+    return command(["dispatch", "<unit>", "--role", "<role>"], runtime)
+
+
 def host_preference_denial(payload, located):
     """(code, detail) refusing a native Chef role this host must not run as called.
 
@@ -258,6 +274,10 @@ def decide(payload):
     if not is_spawn_tool(runtime, payload.get("tool_name")):
         return outcome
     located = mission_guard.locate_adapter(payload)
+    if line := mission_dispatch_denial(payload, located):
+        outcome.code = "mission_dispatch"
+        outcome.deny = line
+        return outcome
     denial, detail = host_preference_denial(payload, located) or (None, "")
     if denial == "set_model":
         outcome.updated_input = {**parsed_input(payload)[0], "model": detail}

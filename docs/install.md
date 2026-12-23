@@ -7,7 +7,7 @@ Start with the [runtime install commands](../README.md#install). Keep adapters o
 Find the actual `<plugin-root>` using Claude's `claude plugin list --json` (`installPath`), Grok's enabled chef `path` from `grok plugin list --json` (the same path `grok inspect --json` must select), or the Codex installer. Codex also lists the version with `codex plugin list --marketplace chef-codex --json`, under `${CODEX_HOME:-~/.codex}/plugins/cache/chef-codex/chef/<version>`.
 
 1. In the project, run `python "<plugin-root>/chef_cli.py" onboard --runtime <host>` to see role, model, and host readiness. Complete host trust and [Codex role setup](#codex-roles-and-hooks) if needed.
-2. Run the adapter skill. Start a mission and ask `chef:researcher` to read one known value. For a managed rehearsal, use `onboard --runtime <host> --dispatch managed --mode native --project .`, register a unit, then run `dispatch <unit> --role researcher --mode native` through the host. Repeat to collect. Compare the response with the file. `executionChecked: false` means a real dispatch is still unverified.
+2. Run the adapter skill. Start a mission, register a unit, then `dispatch <unit> --role researcher` through the host. Repeat to collect. Compare the response with the file. For a managed rehearsal, use `onboard --runtime <host> --dispatch managed --mode native --project .` and the same dispatch with `--mode native`. `executionChecked: false` means a real dispatch is still unverified.
 3. To use other services, check the destination account and hooks in that project. Managed Claude requires CLI 2.1.295+ and subscription login. Codex requires ChatGPT login and Grok requires subscription login. See [worker options](cross-runtime-workers.md).
 
 ## Connect a project
