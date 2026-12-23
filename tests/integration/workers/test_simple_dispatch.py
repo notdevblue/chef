@@ -184,12 +184,18 @@ def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatc
 
 def test_plain_native_roles_need_no_worker_registration(project):
     root, _ = project
+    payloads = []
     for runtime, tool, key in (("claude", "Agent", "subagent_type"), ("codex", "spawn_agent", "agent_type"),
                                ("grok", "spawn_subagent", "subagent_type")):
         payload = {"cwd": str(root), "han_runtime": runtime, "session_id": "owner", "tool_name": tool,
                    "tool_input": {key: "chef:researcher", "prompt": "Read fruit.txt",
                                       **({"model": "sonnet"} if runtime == "claude" else {})}}
+        payloads.append(payload)
         assert not subagents.decide(payload).deny
+    (root / "state/ACTIVE").write_text(json.dumps({"id": "sample", "session": "owner", "runtime": "claude"}), encoding="utf-8")
+    for payload in payloads:
+        denied = subagents.decide(payload)
+        assert denied.deny and denied.code == "mission_dispatch"
     assert Store().list() == []
     assert not (user_config.path().parent / "dispatch").exists()
 

@@ -24,7 +24,7 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 | `schema`, `paths.stateDir` | Schema version and the private mission-state root. |
 | `stages[]` | `{id, kind, label}`. Kinds: `research`, `design`, `implement`, `review`. Omit to use check, design, implement, review. Adapters may replace the list with any sequence, including a project stage or implement/review only. |
 | `roles` | Maps `research`, `implement`, `implementSmall`, `verify`, `review`, `reviewSmall`, `audit`. Audit defaults to review. |
-| `rolePolicy.noDelegation` | A brief line only. It does not disable tools or choose native versus dispatch. |
+| `rolePolicy.noDelegation` | A brief line only. It does not disable tools. |
 | `workers.roles` | Project files may set `enabled` and `priority` only. Model and effort stay in `~/.chef/config.json`. |
 | `workers.roleDefinitions` | Absolute regular file per runtime and role. Paths must agree with `roles` and `slots.codexAgentConfigs`. |
 | `workers.readOnlySources` | Absolute files or directories. A directory grant covers descendants except mission or slot state and `.git` at the grant root or in the requested path. A legacy `{path: sha256}` map is read as paths only; hashes are ignored and `health`/`doctor` warn. |

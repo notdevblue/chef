@@ -249,7 +249,7 @@ def _remember(path, command):
 def _claim(cwd, argv, args):
     directory = receipt_directory()
     if not directory.is_dir():
-        fail("Chef host hook did not authorize this dispatch; use native subagents or enable the installed Chef hook", ["dispatch", *argv])
+        fail("Chef host hook did not authorize this dispatch; enable the installed Chef hook", ["dispatch", *argv])
     claimed = None
     with FileLock(str(directory / "claim.lock"), "Chef dispatch claim", timeout=10):
         matches = []
@@ -264,7 +264,7 @@ def _claim(cwd, argv, args):
                 continue
             matches.append((saved.get("createdAt", 0), path, saved))
         if not matches:
-            fail("Chef host hook did not authorize this dispatch; use native subagents or enable the installed Chef hook", ["dispatch", *argv])
+            fail("Chef host hook did not authorize this dispatch; enable the installed Chef hook", ["dispatch", *argv])
         matches.sort()
         _, path, saved = matches[0]
         age = time.time() - saved.get("createdAt", 0)
