@@ -2,19 +2,44 @@
 
 import hashlib
 import os
+import stat
 from pathlib import Path
 
 from chef.infrastructure import paths
+
+_HASHES = {}
+
+
 def _controller():
     from chef.workers import controller
     return controller
+
+
+def file_digest(path):
+    """SHA-256 of a regular file, reusing the digest while mtime, size and inode match."""
+    path = Path(path)
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+    key = (str(path), info.st_mtime_ns, info.st_size, info.st_ino)
+    cached = _HASHES.get(key)
+    if cached is not None:
+        return cached
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if len(_HASHES) > 4096:
+        _HASHES.clear()
+    _HASHES[key] = digest
+    return digest
 
 
 def snapshot(project, values):
     result = {}
     for name in _controller().project_paths(project, values, "snapshot"):
         path = Path(project, name)
-        result[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+        result[name] = file_digest(path) if path.exists() else None
     return result
 
 
@@ -23,7 +48,7 @@ def input_snapshot(project, values):
     for name in _controller().project_paths(project, values, "inputPaths"):
         path = Path(project, name)
         if not path.is_dir():
-            result[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+            result[name] = file_digest(path) if path.exists() else None
             continue
         entries = {}
         pending, seen = [(path, Path(), frozenset())], 0
@@ -41,7 +66,7 @@ def input_snapshot(project, values):
                     raise ValueError("input directory contains a link cycle")
                 pending.extend((item, relative / item.name, ancestors | {identity}) for item in child.iterdir())
             elif child.is_file():
-                entries[relative.as_posix()] = hashlib.sha256(child.read_bytes()).hexdigest()
+                entries[relative.as_posix()] = file_digest(child)
             if len(entries) > 10000:
                 raise ValueError("input directory exceeds 10000 files")
         result[name] = _controller().digest(entries)

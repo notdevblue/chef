@@ -46,7 +46,7 @@ def attach(request, owner):
         if relative not in paths:
             paths.append(relative)
         request["inputPaths"] = paths
-    block = f"Confirmed spec ({path}):\n{text.strip()}"
+    block = text.strip()
     prompt = request.get("prompt") or ""
     if block not in prompt:
         request["prompt"] = f"{prompt.rstrip()}\n\n{block}\n" if prompt.strip() else f"{block}\n"

@@ -505,7 +505,7 @@ class NativeWorkers(research.ResearchWorkers):
                 toolsets.append(WRITE_TOOLSET)
             if tool_policy.can(role, "execute"):
                 toolsets.append(SHELL_TOOLSET)
-            context = (ROLE_CONTEXT[role] + " Read AGENTS.md and the project workflow, then follow the self-contained brief's "
+            context = (ROLE_CONTEXT[role] + " Follow the brief's "
                        "scope, file ownership, approved contracts and verification requirements. Return missing prerequisites "
                        "or design decisions to the coordinator. Preserve other contributors' changes. "
                        "You are a fresh Chef leaf worker. Use only chef_worker_read, chef_worker_write and "

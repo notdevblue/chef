@@ -179,10 +179,8 @@ def role_config(role, settings=None):
     if config["effort"] not in ("inherit", "low", "medium", "high", "max"):
         raise ValueError("Claude worker effort must be low, medium, high, max, or inherit")
     config["instructions"] = parts[2].strip() + (
-        "\nYou are a leaf Chef role worker for a Hermes coordinator. Read the project's CLAUDE.md, "
-        "AGENTS.md and the exact references in the brief. Do not create agents, alter mission "
-        "ownership or approval/state files, or exceed the assigned files and checks. Return "
-        "observed results and unverified scope to the coordinator."
+        "\nLeaf worker: follow the brief. Do not create agents, alter mission "
+        "ownership or approval/state files, or exceed the assigned files and checks."
     )
     return config
 

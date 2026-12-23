@@ -138,9 +138,9 @@ def role_config(runtime, role, settings=None):
     for key in ("model", "effort", "instructions"):
         if not isinstance(config[key], str) or "\x00" in config[key]:
             raise ValueError("invalid worker role " + key)
-    config["instructions"] += ("\nLeaf Chef worker: follow the assigned brief. Preserve other changes. Return observed evidence and unverified scope. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
+    config["instructions"] += "\nLeaf worker: follow the brief. Do not delegate, change mission or approval state, submit, push, or broaden assigned files."
     if tool_policy.query_only(role):
-        config["instructions"] += "\nRead-only role: shell is for builds, queries and inspection. Do not modify, check out, revert or submit files."
+        config["instructions"] += "\nRead-only: do not modify, check out, revert or submit files."
     config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
     return config
 

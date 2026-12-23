@@ -157,12 +157,12 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     if reuse:
         brief = owner.pop("brief")
         content = "\n".join(f"{field}: {value}" for field, value in brief.items())
-        request["prompt"] = f"Approved unit {request['unit']}:\n{content}"
+        request["prompt"] = content
     else:
         request["prompt"] = ""
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     if extra.strip():
-        request["prompt"] = (request["prompt"] + "\n\nRole-specific instructions:\n" if reuse else "") + extra
+        request["prompt"] = (request["prompt"] + "\n\n" if reuse else "") + extra
     mission_spec.attach(request, owner)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):

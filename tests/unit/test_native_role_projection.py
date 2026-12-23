@@ -5,7 +5,7 @@ from chef.workers import backends, role_settings
 def test_session_default_stays_native_and_any_other_value_uses_the_same_cli(tmp_path, monkeypatch):
     source = (PLUGIN_ROOT / "codex/agents/chef-dev-medium.toml").read_text(encoding="utf-8")
     source = source.replace('name = "chef:dev-medium"', 'name = "sample-builder"')
-    source = source.replace("AGENTS.md", "PROJECT-RULES.md", 1)
+    source = source.replace("Follow the brief.", "Follow PROJECT-RULES.md.", 1)
     path = tmp_path / "sample-builder.toml"
     path.write_text(source, encoding="utf-8")
     role = "dev-medium"
