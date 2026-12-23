@@ -117,10 +117,23 @@ SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 DECISION_ID = re.compile(r"D(\d+)")
 
 
-HEADER_FIELD = re.compile(r"^(상태|현재 단계|PoC|확인 [A-Za-z]\d*):[ \t]*(.*?)[ \t]*$")
+HEADER_FIELD = re.compile(r"^(상태|현재 단계|확인 [A-Za-z]\d*):[ \t]*(.*?)[ \t]*$")
 
 
-INSERTABLE_KEYS = ("PoC",)
+DEFAULT_STAGES = (
+    {"id": "check", "kind": "research", "label": "기능 확인"},
+    {"id": "design", "kind": "design", "label": "설계"},
+    {"id": "implement", "kind": "implement", "label": "구현"},
+    {"id": "review", "kind": "review", "label": "검토 & 리뷰"},
+)
+
+
+def adapter_stages(adapter):
+    stages = [
+        stage for stage in (adapter or {}).get("stages") or []
+        if isinstance(stage, dict) and stage.get("id")
+    ]
+    return stages or [dict(stage) for stage in DEFAULT_STAGES]
 
 
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -167,5 +180,5 @@ class Context:
 MISSION_TIERS = {
     "S": "한두 파일·단일 수정. 미션 대상 아님(직접 처리하거나 한 번 파견)",
     "M": "여러 파일·한 레이어 이상, 검증 게이트 1개 이상",
-    "L": "여러 레이어·PoC·사람 확인이 필요한 다단계 작업",
+    "L": "여러 레이어·사람 확인이 필요한 다단계 작업",
 }

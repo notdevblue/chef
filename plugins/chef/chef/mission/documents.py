@@ -14,6 +14,7 @@ from chef.mission.contracts import (
     APPROVED,
     CONFIRM_FILE,
     CONFIRM_KEY,
+    adapter_stages,
     LEDGER_FILE,
     LEDGER_HEADER,
     NONE_CELL,
@@ -27,7 +28,7 @@ from chef.mission.contracts import (
     StateError,
 )
 from chef.mission.storage import (
-    header_fields, held_summary, poc_relative_path, read_table, read_text, require_folder,
+    header_fields, held_summary, read_table, read_text, require_folder,
     require_text, stage_and_confirms, write_mission_header, write_table,
 )
 from chef.mission import spec as mission_spec
@@ -360,8 +361,8 @@ def apply_mission_set(ctx, args):
     changes = []
     if args.stage is not None:
         stage = require_text("--stage", args.stage)
-        known = [s.get("id") for s in ctx.adapter.get("stages") or [] if isinstance(s, dict) and s.get("id")]
-        if known and stage not in known:
+        known = [stage_row["id"] for stage_row in adapter_stages(ctx.adapter)]
+        if stage not in known:
             raise StateError(f"--stage 허용 값: {', '.join(known)} (어댑터 stages)")
         require_mission_progress(ctx.folder, force)
         changes.append(("현재 단계", stage))
@@ -376,10 +377,8 @@ def apply_mission_set(ctx, args):
         if args.state == "닫힘":
             require_complete_state(ctx.folder, force)
         changes.append(("상태", args.state))
-    if args.poc is not None:
-        changes.append(("PoC", poc_relative_path(ctx.project, args.poc)))
     if not changes:
-        raise StateError("바꿀 값 없음: --stage, --confirm K=V, --state, --poc 중 하나 이상")
+        raise StateError("바꿀 값 없음: --stage, --confirm K=V, --state 중 하나 이상")
     fields = write_mission_header(ctx.path("mission.md"), changes)
     return [f"상태 {fields.get('상태', '?')} | {stage_and_confirms(fields)}"]
 

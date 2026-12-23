@@ -13,7 +13,7 @@ from chef.verification import execution, receipts, references, reviews
 from chef.verification.contracts import VerificationError, file_hash, read_json
 
 REVIEW_ROLES = {"code-reviewer", "reviewer-small"}
-KINDS = ("poc", "unit", "integration")
+KINDS = ("unit", "integration")
 OUTPUT = (
     'Return one JSON object: {"schema":1,"report":"nonempty review report",'
     '"findings":[],"resolvedIds":[],"suggestions":[]}. Findings are defects, contract '

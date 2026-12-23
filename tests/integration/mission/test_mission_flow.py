@@ -88,16 +88,16 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
     assert mission_state.main(["question", "publish", "--input", str(_draft(folder, "confirm-B", "확인 B", "Approve the orchard count design."))]) == 0
     assert "확인 B: 대기" in (folder / "mission.md").read_text(encoding="utf-8")
-    assert mission_state.main(["mission", "set", "--stage", "impl"]) != 0
+    assert mission_state.main(["mission", "set", "--stage", "implement"]) != 0
     assert mission_state.main([
         "question", "answer", "confirm-B.md", "--text", "yes", "--expect-revision", "1",
         "--decision", "1", "answered", "yes", "--approval", "complete", "",
     ]) == 0
     assert "확인 B: 승인" in (folder / "mission.md").read_text(encoding="utf-8")
     spec.write_text("# Spec\n\nConfirmed constraints from user answers. Overwrite a topic when it changes.\n", encoding="utf-8")
-    assert mission_state.main(["mission", "set", "--stage", "impl"]) != 0
+    assert mission_state.main(["mission", "set", "--stage", "implement"]) != 0
     spec.write_text("# Spec\n\nKeep orchard counts in fruit.txt.\n", encoding="utf-8")
-    assert mission_state.main(["mission", "set", "--stage", "impl"]) == 0
+    assert mission_state.main(["mission", "set", "--stage", "implement"]) == 0
     capsys.readouterr()
     assert mission_state.main(["context"]) == 0
     context = capsys.readouterr().out

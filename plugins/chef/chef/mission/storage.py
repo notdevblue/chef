@@ -4,10 +4,9 @@ import os
 from datetime import datetime
 
 from chef.guards import mission as mission_guard
-from chef.infrastructure import paths as infrastructure_paths
 from chef.infrastructure.storage import atomic_write_text
 from chef.mission.contracts import (
-    HEADER_FIELD, INSERTABLE_KEYS, LEDGER_FILE, LEDGER_HEADER, NONE_CELL, StateError, UNIT_HEADER, UNITS_FILE,
+    HEADER_FIELD, LEDGER_FILE, LEDGER_HEADER, NONE_CELL, StateError, UNIT_HEADER, UNITS_FILE,
 )
 
 
@@ -154,7 +153,7 @@ def write_mission_header(path, changes):
         if index >= 0:
             lines[index] = f"{key}: {value}"
             continue
-        if not (key.startswith("확인 ") or key in INSERTABLE_KEYS):
+        if not key.startswith("확인 "):
             raise StateError(f"mission.md 헤더에 '{key}:' 줄이 없음: {path}")
         confirm_lines = [
             i for i in range(header_end(lines))
@@ -176,17 +175,6 @@ def stage_and_confirms(fields):
 def require_folder(ctx):
     if not os.path.isdir(ctx.folder):
         raise StateError(f"미션 폴더 없음: {ctx.folder} — `init` 먼저")
-
-
-def poc_relative_path(project, value):
-    given = require_text("--poc", value).replace("\\", "/")
-    root = os.path.abspath(project)
-    target = os.path.abspath(os.path.join(root, given))
-    if not infrastructure_paths.inside_root(os.path.realpath(root), os.path.realpath(target)):
-        raise StateError(f"--poc 가 작업 공간({root}) 밖: {given}")
-    if not os.path.isfile(target):
-        raise StateError(f"--poc 파일 없음: {target}")
-    return os.path.relpath(target, root).replace(os.sep, "/")
 
 
 def held_summary(folder):

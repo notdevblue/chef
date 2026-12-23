@@ -187,7 +187,7 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     review.add_argument("--session", help="current coordinator session ID for --job")
     for field in ("receipt", "evidence", "reviewer"):
         review.add_argument(f"--{field}")
-    review.add_argument("--kind", choices=("poc", "unit", "integration"))
+    review.add_argument("--kind", choices=("unit", "integration"))
     review.add_argument("--status", choices=("clean", "findings", "closed-low"))
     review.add_argument("--findings-count", type=int, default=-1, help="남은 지적 수. 생략하면 미기록")
     review.add_argument("--fixed-count", type=int, default=-1, help="직전 지적 중 이번에 해소를 확인한 수")
@@ -212,7 +212,6 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     mission_set.add_argument("--stage")
     mission_set.add_argument("--confirm", action="append", default=[], metavar="K=V")
     mission_set.add_argument("--state", choices=MISSION_STATES)
-    mission_set.add_argument("--poc", metavar="PATH")
     mission_set.add_argument("--force", action="store_true", help="단계·닫힘 게이트를 건너뜀. 사용자 지시가 있을 때만")
 
     unit = sub.add_parser("unit").add_subparsers(dest="action", required=True)

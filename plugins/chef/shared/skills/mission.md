@@ -2,14 +2,14 @@
 
 `chef …` is the [bundled CLI](../../skills/mission/references/cli.md). The runtime entrypoint names tools, roles, transcripts, and the VCS wrapper. Hermes uses its [entrypoint](../../hermes/skills/mission/SKILL.md); approvals and evidence are the same.
 
-Follow the adapter stages, normally research, PoC, implementation, review.
+Follow the adapter stages. If the adapter omits stages, use feature check, design, implementation, review.
 
 Gate approvals are `confirm-*` records. `ask-*` is only for questions between gates.
 
 | Gate | Approval |
 | --- | --- |
-| A | After each design stage. |
-| A skip | Only when the adapter needs no PoC. A bug fix with an approved spec can skip A. |
+| A | After each design stage. Skip A when the adapter has no design stage. |
+| A skip | A bug fix with an approved spec can skip A. |
 | B | The plan. This is not submit approval. |
 | C | The reviewed result. Submit only when this gate asks for it. |
 
@@ -68,7 +68,7 @@ Verification always runs with `dispatch <unit> --role verifier`. Only that path 
 
 ## Work
 
-Research is read-only. New screens, rules, or data need a PoC; a bug fix with an approved spec can skip A. Publish A only after every design stage, and record it with `mission set --poc <path>`.
+Research is read-only. Publish A after every design stage. Skip A when the adapter has no design stage, or a bug fix has an approved spec.
 
 B is a plan of units that can finish within an hour, added with `unit add`. Parallel units have disjoint files. Implementation starts from `reference snapshot` and `brief <id> --references <bundle>`. Use implementSmall for a fully specified small change. Verification, review, and `complete` are in [verification-workflow.md](../../skills/mission/references/verification-workflow.md). Tests alone are not completion.
 

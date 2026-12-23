@@ -1,16 +1,14 @@
 # Mission <id>
 
 상태: 준비
-현재 단계: content
+현재 단계: check
 확인 A: 대기
 확인 B: 대기
 확인 C: 대기
 
 ## 목표
 
-## Content check
-
-PoC needed: ?
+## Feature check
 
 ## Specification
 
