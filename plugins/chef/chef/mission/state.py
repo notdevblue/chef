@@ -140,6 +140,10 @@ def cmd_init(ctx, args):
             text = text.replace(ID_PLACEHOLDER, ctx.mission_id)
         if name == "mission.md":
             text = text.replace("상태: 준비", "상태: 진행", 1)
+            start = next((stage.get("id") for stage in ctx.adapter.get("stages") or []
+                          if isinstance(stage, dict) and stage.get("id")), "")
+            if start:
+                text = re.sub(r"(?m)^현재 단계: .*$", "현재 단계: " + start, text, count=1)
             if tier:
                 text = text.replace("현재 단계:", f"티어: {tier}\n현재 단계:", 1)
             goal = (args.goal or "").strip()

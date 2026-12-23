@@ -7,19 +7,24 @@
   },
   "stages": [
     {
-      "id": "investigate",
+      "id": "check",
       "kind": "research",
-      "label": "Research"
+      "label": "기능 확인"
+    },
+    {
+      "id": "design",
+      "kind": "design",
+      "label": "설계"
     },
     {
       "id": "implement",
       "kind": "implement",
-      "label": "Implement"
+      "label": "구현"
     },
     {
       "id": "review",
       "kind": "review",
-      "label": "Review"
+      "label": "검토 & 리뷰"
     }
   ],
   "guard": {

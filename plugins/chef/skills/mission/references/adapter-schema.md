@@ -22,7 +22,7 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 | Key | Contract |
 | --- | --- |
 | `schema`, `paths.stateDir` | Schema version and the private mission-state root. |
-| `stages[]` | `{id, kind, label}`. Kinds: `research`, `design`, `implement`, `review`. |
+| `stages[]` | `{id, kind, label}`. Kinds: `research`, `design`, `implement`, `review`. Adapters replace this list. The example uses feature check, design, implement, and review. |
 | `roles` | Maps `research`, `implement`, `implementSmall`, `verify`, `review`, `reviewSmall`, `audit`. Audit defaults to review. |
 | `rolePolicy.noDelegation` | A brief line only. It does not disable tools or choose native versus dispatch. |
 | `workers.roles` | Project files may set `enabled` and `priority` only. Model and effort stay in `~/.chef/config.json`. |
