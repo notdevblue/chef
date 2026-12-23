@@ -201,13 +201,14 @@ def host_row_denial(runtime, logical, prepared, passed_model):
 
 
 def mission_dispatch_denial(payload, located):
-    """Refuse a coordinator native spawn while a Chef mission is ACTIVE."""
+    """Refuse a native spawn from the session that owns the ACTIVE mission."""
     runtime = payload.get("han_runtime")
     if runtime not in ("claude", "codex", "grok") or not located:
         return None
     try:
         adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
-        if not mission_guard.read_active(mission_guard.state_dir_of(located.project, adapter)).id:
+        active = mission_guard.read_active(mission_guard.state_dir_of(located.project, adapter))
+        if not mission_guard.participates_in_mission(active, payload):
             return None
     except (mission_guard.GuardOff, OSError, ValueError, TypeError):
         return None

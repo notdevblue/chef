@@ -196,6 +196,7 @@ def test_plain_native_roles_need_no_worker_registration(project):
     for payload in payloads:
         denied = subagents.decide(payload)
         assert denied.deny and denied.code == "mission_dispatch"
+        assert not subagents.decide({**payload, "session_id": "other"}).deny
     assert Store().list() == []
     assert not (user_config.path().parent / "dispatch").exists()
 
