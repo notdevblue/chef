@@ -130,3 +130,8 @@ def test_model_family_reads_ids_and_aliases():
         ("opus", "opus"), ("claude-fable-5-2", "fable"), ("inherit", ""), ("gpt-6", ""), (None, ""),
     ):
         assert subagents.model_family(value) == family, value
+    for value, runtime in (
+        ("claude-sonnet-5-6-high", "claude"), ("sonnet", "claude"), ("gpt-6-luna", "codex"),
+        ("grok-4.7", "grok"), ("inherit", ""), (None, ""),
+    ):
+        assert subagents.model_runtime(value) == runtime, value

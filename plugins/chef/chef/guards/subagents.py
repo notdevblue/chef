@@ -5,7 +5,6 @@ import re
 import sys
 
 from chef.guards import mission as mission_guard
-from chef.locations import PLUGIN_ROOT
 from chef.runtimes.hooks import normalize_payload
 
 SPAWN_TOOLS = {
@@ -173,6 +172,13 @@ def model_family(value):
     return found[0] if len(found) == 1 and tokens[0] in ("claude", found[0]) else ""
 
 
+def model_runtime(value):
+    tokens = re.split(r"[^a-z0-9]+", value.strip().lower()) if isinstance(value, str) else []
+    if model_family(value) or (tokens and tokens[0] == "claude"):
+        return "claude"
+    return {"grok": "grok", "gpt": "codex"}.get(tokens[0] if tokens else "", "")
+
+
 def host_row_denial(runtime, logical, prepared, passed_model):
     """(code, detail) for one logical role, or None.
 
@@ -216,6 +222,31 @@ def mission_dispatch_denial(payload, located):
     return command(["dispatch", "<unit>", "--role", "<role>"], runtime)
 
 
+def spawn_logicals(payload, located):
+    """Logical Chef roles for this spawn, or [] when the name is a plain native subagent."""
+    runtime = payload.get("han_runtime")
+    if runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker"):
+        return []
+    name, unreadable = requested_type(payload)
+    if unreadable or not name:
+        return []
+    if runtime == "grok":
+        name = GROK_REVIEW_NAMES.get(name, name)
+    token = name if name.startswith("chef:") else "chef:" + name
+    from chef.roles import projection
+    try:
+        return [projection.logical_role(runtime, token)]
+    except ValueError:
+        pass
+    if not located:
+        return []
+    try:
+        adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
+    except mission_guard.GuardOff:
+        return []
+    return aliased_roles(adapter, name)
+
+
 def host_preference_denial(payload, located):
     """(code, detail) refusing a native Chef role this host must not run as called.
 
@@ -224,30 +255,11 @@ def host_preference_denial(payload, located):
     Adapter role names and task-contract role names use the same rows
     as the logical role they declare.
     """
-    runtime = payload.get("han_runtime")
-    if runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker"):
-        return None
-    name, unreadable = requested_type(payload)
-    if unreadable or not name:
-        return None
-    if runtime == "grok":
-        name = GROK_REVIEW_NAMES.get(name, name)
-    token = name if name.startswith("chef:") else "chef:" + name
-    from chef.roles import projection
-    from chef.workers import role_settings
-
-    try:
-        logicals = [projection.logical_role(runtime, token)]
-    except ValueError:
-        logicals = []
-    if not logicals and located:
-        try:
-            adapter = mission_guard.load_adapter(located.adapter_path, runtime=runtime, project=located.project)
-        except mission_guard.GuardOff:
-            return None
-        logicals = aliased_roles(adapter, name)
+    logicals = spawn_logicals(payload, located)
     if not logicals:
         return None
+    runtime = payload.get("han_runtime")
+    from chef.workers import role_settings
     try:
         prepared = role_settings.layers(
             located.project if located else None, runtime=runtime,
@@ -260,6 +272,17 @@ def host_preference_denial(payload, located):
         if denial:
             return denial
     return None
+
+
+def foreign_model_denial(payload, located):
+    runtime = payload.get("han_runtime")
+    owner = model_runtime(parsed_input(payload)[0].get("model"))
+    if (runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker")
+            or not owner or owner == runtime or spawn_logicals(payload, located)):
+        return None
+    from chef.workers.dispatch import command
+    return "foreign_model", ("This model belongs to another runtime; omit it or run: "
+                             + command(["dispatch", "<unit>", "--role", "<role>"], runtime))
 
 
 def decide(payload):
@@ -295,7 +318,7 @@ def decide(payload):
             except ValueError:
                 role = "<role>"
             line = command(["dispatch", "<unit>", "--role", role], runtime)
-            outcome.deny = line
+            outcome.deny = "Dispatch works outside a mission; run this instead of a plain subagent: " + line
         else:
             adapter = {}
             if located:
@@ -304,6 +327,9 @@ def decide(payload):
                 except mission_guard.GuardOff:
                     adapter = {}
             outcome.deny = deny_reason(name, None, adapter, runtime)
+        return outcome
+    if denied := foreign_model_denial(payload, located):
+        outcome.code, outcome.deny = denied
         return outcome
     if not located:
         return outcome

@@ -196,12 +196,26 @@ def test_native_spawn_refuses_a_disabled_host_only(tmp_path, monkeypatch):
                                  "tool_input": tool_input})
 
     small, longer = spawn("claude", "chef:dev-small"), spawn("claude", "chef:dev-small-long")
-    assert all(item.code == "runtime_disabled" and "\n" not in item.deny and "dispatch" in item.deny and "dev-small" in item.deny for item in (small, longer))
+    command = dispatch.command(["dispatch", "<unit>", "--role", "dev-small"], "claude")
+    assert all(item.code == "runtime_disabled" and "\n" not in item.deny and command in item.deny
+               and item.deny != command and "dev-small" in item.deny for item in (small, longer))
     specific = subagents.render_output(small)["hookSpecificOutput"]
     assert specific["errorCode"] == "runtime_disabled" and specific["permissionDecision"] == "deny"
     assert spawn("claude", "chef:researcher").deny == ""
     assert spawn("grok", "chef:dev-small").deny == ""
     assert spawn("codex", "general-purpose").deny == ""
+
+    def grok_plain(name, model=None):
+        tool_input = {"subagent_type": name, **({"model": model} if model else {})}
+        return subagents.decide({"cwd": str(tmp_path), "han_runtime": "grok", "tool_name": "Task",
+                                 "tool_input": tool_input})
+
+    foreign = grok_plain("generalPurpose", "claude-sonnet-5-6-high")
+    assert foreign.code == "foreign_model" and "dispatch" in foreign.deny
+    assert grok_plain("generalPurpose").deny == grok_plain("Explore", "grok-4.7").deny == ""
+    claude_plain = subagents.decide({"cwd": str(tmp_path), "han_runtime": "claude", "tool_name": "Agent",
+                                     "tool_input": {"subagent_type": "general-purpose", "model": "sonnet"}})
+    assert claude_plain.deny == ""
 
 def test_native_spawn_refuses_a_disabled_role_under_its_adapter_name(tmp_path, monkeypatch):
     from chef.guards.adapters import Located
