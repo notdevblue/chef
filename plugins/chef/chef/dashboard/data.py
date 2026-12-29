@@ -265,10 +265,6 @@ def read_session(mission, transcript):
         mission.last_activity = max(mission.last_activity, last)
 
 
-def mission_folder_allowed(location, mission_id):
-    return dashboard_discovery.mission_folder_allowed(location.state_dir, mission_id)
-
-
 def load_mission(location, mission_id, *, overview=False, checked=False):
     folder = os.path.join(location.state_dir, mission_id)
     active = not location.active.corrupt and location.active.id == mission_id
@@ -277,7 +273,8 @@ def load_mission(location, mission_id, *, overview=False, checked=False):
     mission.stale = location.stale if active else ""
     errors = mission.errors
     if not checked and not dashboard_discovery.mission_metadata_allowed(location.state_dir, mission_id):
-        errors.append("미션 폴더 경로" if not mission_folder_allowed(location, mission_id) else "mission.md 경로")
+        folder_ok = dashboard_discovery.mission_folder_allowed(location.state_dir, mission_id)
+        errors.append("미션 폴더 경로" if not folder_ok else "mission.md 경로")
         return mission
     lines = attempt(
         errors,

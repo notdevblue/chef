@@ -104,12 +104,17 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     (tmp_path / "details").mkdir(exist_ok=True)
     (tmp_path / "details" / "confirm-A2.md").write_text("# 상세\n", encoding="utf-8")
     assert "details/confirm-A2.md" in mission_state.auto_question_documents(str(tmp_path))
-    secret = tmp_path.parent / "secret.json"
-    secret.write_text("{}", encoding="utf-8")
+    secret = tmp_path.parent / f"{tmp_path.name}-secret.json"
     escaped = tmp_path / "questions" / "ask-escape.json"
+    secret.write_text("{}", encoding="utf-8")
     try:
         escaped.symlink_to(secret)
+    except OSError:
+        secret.unlink(missing_ok=True)
+        pytest.skip("file symlinks are unavailable")
+    try:
         with pytest.raises(QuestionRecordError):
             question_records.document_names(tmp_path)
-    except OSError:
-        pass
+    finally:
+        escaped.unlink(missing_ok=True)
+        secret.unlink(missing_ok=True)

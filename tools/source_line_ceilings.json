@@ -1,8 +1,8 @@
 {
   "plugins/chef/chef/cli/mission_entry.py": 638,
-  "plugins/chef/chef/dashboard/data.py": 452,
+  "plugins/chef/chef/dashboard/data.py": 449,
   "plugins/chef/chef/dashboard/render.py": 990,
-  "plugins/chef/chef/dashboard/server.py": 541,
+  "plugins/chef/chef/dashboard/server.py": 540,
   "plugins/chef/chef/guards/mission.py": 1116,
   "plugins/chef/chef/guards/questions.py": 637,
   "plugins/chef/chef/infrastructure/cli_containment.py": 403,
