@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import pytest
 from chef.dashboard import server as dashboard
+from chef.dashboard.render import question_count_text, question_status
 from chef.slots import commands as slots
 
 from tests.integration.mission.test_question_record import publish
@@ -92,6 +93,13 @@ def test_loopback_serves_reads_and_rejects_answer_posts(world):
     dashboard.Server(world.config, port).server_close()
 
 def test_private_alias_is_not_served(world):
+    withdrawn = world.mission("main", "withdrawn")
+    publish(withdrawn, "confirm-A.md", "확인 A", [("범위", "withdrawn"), ("일정", "pending")], answer="철회")
+    found = next(item for location in dashboard.collect(world.config) for item in location.missions if item.id == "withdrawn")
+    summary = found.questions["confirm-A.md"]
+    assert summary.pending and [item.status for item in summary.items] == ["withdrawn", "pending"]
+    assert question_status(summary) != question_count_text(summary)
+    assert question_status(summary).endswith(question_count_text(summary))
     folder = world.mission("slot1", "aliases")
     directory_alias(folder / "ask-escape.md", world.outside)
     status, _ = world.get("/view?path=" + quote(str(folder / "ask-escape.md" / "secret.md"), safe=""))
@@ -116,11 +124,6 @@ def test_private_alias_is_not_served(world):
         f"slot2\t{world.outside.as_posix()}\tfake_slot2\t-\t-\tready\n", encoding="utf-8")
     labels = {location.label for location in dashboard.collect(world.config)}
     assert "slot1" in labels and "slot2" not in labels
-    withdrawn = world.mission("slot1", "withdrawn")
-    publish(withdrawn, "confirm-A.md", "확인 A", [("범위", "withdrawn")], answer="철회")
-    summary = dashboard.collect(world.config)
-    found = next(item for location in summary for item in location.missions if item.id == "withdrawn")
-    assert any(entry.status == "withdrawn" for entry in found.questions["confirm-A.md"].items)
     publish(world.mission("main", "run-1"), "ask-1.md", "질문", [("결정", "pending")])
     card = world.get("/")[1].split('data-slot="main"')[1].split("</article>")[0]
     assert card.index('<section class="ask"><h3>내 결정') < card.index("<h3>목표")

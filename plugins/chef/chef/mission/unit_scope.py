@@ -21,15 +21,25 @@ def _entry(root, entry):
     return value, target
 
 
-def confirm_draft_only(cell):
+def confirm_draft_only(cell, project, folder):
     if not isinstance(cell, str) or not cell.strip() or cell.strip() == "-":
         return False
     try:
         entries = json.loads(cell) if cell.startswith("[") else [part.strip() for part in cell.split(",")]
     except ValueError:
         return False
-    return bool(entries) and all(isinstance(item, str) and re.search(
-        r"(^|/)confirm-[A-Za-z]\d*\.(json|md)$", item.replace("\\", "/")) for item in entries)
+    if not isinstance(entries, list) or not entries:
+        return False
+    root, drafts = Path(project).resolve(), Path(folder).resolve() / "drafts"
+    for item in entries:
+        checked = _entry(root, item) if isinstance(item, str) else None
+        if checked is None:
+            return False
+        target = checked[1]
+        if (target.parent != drafts or not target.is_file()
+                or not re.fullmatch(r"confirm-[A-Za-z]\d*\.(json|md)", target.name)):
+            return False
+    return True
 
 
 def files(project, cell):

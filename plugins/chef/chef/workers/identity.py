@@ -70,6 +70,14 @@ def bind_context(data):
                                    "actor": attempt_actor(data)}, durable=True)
 
 
+def frozen_adapter(store, key, token, fallback=None):
+    if store and key and token:
+        path = Path(store) / "attempts" / str(key) / str(token) / "adapter.json"
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+    return fallback
+
+
 def _reservation(data):
     from chef.workers import admission, controller
     from chef.workers.store import Store
@@ -113,8 +121,7 @@ def _reservation(data):
     adapter, live_owner = controller.ownership(request)
     if not same_path(live_owner["state"], owner["state"]):
         raise ValueError("active owner changed")
-    snapshot = Path(lease["store"]) / "attempts" / lease["key"] / lease["token"] / "adapter.json"
-    frozen = json.loads(snapshot.read_text(encoding="utf-8")) if snapshot.is_file() else adapter
+    frozen = frozen_adapter(lease["store"], lease["key"], lease["token"], adapter)
     if controller.digest(frozen) != request["adapterDigest"]:
         raise ValueError("adapter digest changed since dispatch")
     return request, lease["key"]

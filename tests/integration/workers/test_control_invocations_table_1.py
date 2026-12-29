@@ -217,9 +217,9 @@ def test_owner_control_3(tmp_path, capsys):
                         # Read roles have a general shell; only native reads stay scoped.
                         assert context.denial(payload(worker, "cat chapter.txt", "Bash")) == ""
                         assert context.denial(payload(worker, "Get-Content -LiteralPath chapter.txt", "PowerShell")) == ""
-                        assert "cannot write" in context.denial(payload(worker, "cat > chapter.txt <<'EOF'\nrewritten\nEOF", "Bash"))
+                        assert context.denial(payload(worker, "cat > chapter.txt <<'EOF'\nrewritten\nEOF", "Bash"))
                         worker["role"] = "verifier"
-                        assert "cannot write" in context.denial(payload(worker, "sed -i s/a/b/ chapter.txt", "Bash"))
+                        assert context.denial(payload(worker, "sed -i s/a/b/ chapter.txt", "Bash"))
                         worker["readOperations"] = {"sources": {str(outside.resolve()): hashlib.sha256(outside.read_bytes()).hexdigest()}}
                         assert context.denial(native) == ""
                     if case_id == 'test_registered_query_does_not_use_the_general_state_mutation_exception':

@@ -102,9 +102,9 @@ def ownership(request, *, brief=False):
     try:
         row = require_unit(read_table(Path(state) / active.id / UNITS_FILE, UNIT_HEADER), request["unit"])
         role = role_name(request.get("role", ""))
-        if role not in READ_ONLY and row["status"] != "doing":
+        if role != "verifier" and role not in READ_ONLY and row["status"] != "doing":
             raise StateError("구현 파견은 doing 단위만 허용")
-        if role not in READ_ONLY and not unit_scope.confirm_draft_only(row["files"]):
+        if role not in READ_ONLY and not unit_scope.confirm_draft_only(row["files"], project, Path(state) / active.id):
             require_mission_progress(Path(state) / active.id)
     except StateError as error:
         raise ValueError(str(error)) from error

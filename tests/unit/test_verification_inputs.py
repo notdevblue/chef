@@ -66,6 +66,11 @@ def test_command_inputs_resolve_once_per_declaration(tmp_path, monkeypatch):
         monkeypatch.setenv("PATH", str(other))
         resolved = command_runtime(str(root), {"argv": ["python", "-V"]})["executable"]
         assert Path(resolved).parent == Path(sys.executable).absolute().parent
+    else:
+        from chef.infrastructure.python import python_environment
+        parent = command_runtime(str(root), {"argv": ["python3", "-V"]})
+        monkeypatch.setenv("PATH", python_environment()["PATH"])
+        assert command_runtime(str(root), {"argv": ["python3", "-V"]}) == parent
 
 
 def test_snapshot_rejects_control_characters_on_resolved_paths(tmp_path):

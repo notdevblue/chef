@@ -11,6 +11,7 @@ from pathlib import Path
 
 from chef.infrastructure.fingerprints import implementation_digest
 from chef.infrastructure.process import tool_search_path
+from chef.infrastructure.python import command_executable
 from chef.verification import references as reference_bundle
 from chef.verification.contracts import (
     WINDOWS_RESERVED_NAMES,
@@ -44,13 +45,12 @@ def executable_identity(path):
         info = Path(path).stat()
         return digest([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns])
 
-
 def command_runtime(project, command):
     cwd = project_path(project, command.get("cwd", "."))
     if not cwd.is_dir():
         raise VerificationError(f"명령 cwd 폴더 없음: {cwd}", "preflight")
     name = command["argv"][0]
-    executable = (cwd / name).resolve()
+    executable = command_executable(cwd / name)
     if not executable.is_file():
         first = [str(Path(sys.executable).absolute().parent)] if os.name == "nt" else []  # as python_environment
         search_path = os.pathsep.join([*first, *(str((cwd / entry).resolve()) for entry in tool_search_path().split(os.pathsep))])
@@ -58,7 +58,7 @@ def command_runtime(project, command):
         found = (shutil.which(name, path=os.pathsep.join([str(cwd), search_path])) or "") if plain else ""
         if not found:
             raise VerificationError(f"실행 파일 없음: {name}", "preflight")
-        executable = Path(found).resolve()
+        executable = command_executable(found)
     if not executable.is_file():
         raise VerificationError(f"실행 파일이 아님: {executable}", "preflight")
     if os.name != "nt" and not os.access(executable, os.X_OK):

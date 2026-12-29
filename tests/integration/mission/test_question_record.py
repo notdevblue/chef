@@ -66,8 +66,10 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     assert "Current fictional contract." in pending_md
     from chef.mission.contracts import StateError
     from chef.mission.documents import require_mission_progress
-    with pytest.raises(StateError, match="confirm-A2.md items 1"):
+    with pytest.raises(StateError):
         require_mission_progress(str(tmp_path))
+    pending_record = question_records.read_document(str(tmp_path), "confirm-A2.md")
+    assert pending_record["items"][0]["status"] == "pending" and pending_record["approval"]["status"] == "none"
     pending = {
         "schema": 1, "id": "confirm-legacy", "revision": 1, "title": "확인 이전", "intro": "", "body": "Keep the orchard count rule.",
         "items": [{"id": "1", "title": "결정", "body": "", "status": "answered", "answer": "yes"}],

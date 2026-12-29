@@ -98,6 +98,24 @@ def current_app_alias(image):
         return {"path": str(Path(sys.executable).absolute()), "identity": identity}
 
 
+def command_executable(path):
+    """Resolve a Chef POSIX python alias to the interpreter it execs."""
+    resolved = Path(path).resolve()
+    if os.name == "nt" or resolved.name not in ("python", "python3") or not resolved.is_file():
+        return resolved
+    try:
+        text = resolved.read_text(encoding="utf-8")
+        prefix, suffix = "#!/bin/sh\nexec ", ' "$@"\n'
+        if not text.startswith(prefix) or not text.endswith(suffix):
+            return resolved
+        target = Path(shlex.split(text[len(prefix):-len(suffix)])[0])
+    except (OSError, ValueError, IndexError):
+        return resolved
+    if not target.is_absolute() or target.resolve() != Path(sys.executable).resolve():
+        return resolved
+    return target.resolve()
+
+
 def launcher_directory(environment=None, cache_root=None):
     """Compute the fixed alias directory without creating a launcher."""
     env = os.environ if environment is None else environment
