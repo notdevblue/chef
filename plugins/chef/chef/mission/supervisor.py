@@ -259,7 +259,7 @@ def observe(project, slot, runtime, mission=""):
             mission_state.require_question_integrity(folder)
             units = mission_state.read_table(folder / "units.tsv", mission_state.UNIT_HEADER)
             completed = bool(units) and all(unit["status"] == "done" for unit in units)
-            from chef.verification.reviews import completion_gate
+            from chef.mission.unit_scope import completion_gate
 
             for unit in units:
                 directory = folder / "verification"

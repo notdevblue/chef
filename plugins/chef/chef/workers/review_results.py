@@ -95,20 +95,6 @@ def prepare(request, owner, settings, prompt):
     return f"{body}\n\n{OUTPUT}\n{receipt_line}Previous review: {binding['previousReview'] or 'none'}"
 
 
-def assembled_prompt(request, owner, extra, reuse):
-    if request.get("reviewBinding", {}).get("followup"):
-        owner.pop("brief", None)
-        return extra
-    if not reuse:
-        return extra
-    brief = owner.pop("brief")
-    if request["role"] == "researcher":
-        return extra.strip() or brief["goal"]
-    from chef.workers.controller import READ_ONLY
-    prefix = "Check only. Never write, edit, or create files.\nWhat to verify:\n" if request["role"] in READ_ONLY else ""
-    return prefix + "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else "")
-
-
 def payload(result):
     value = result.get("review", result.get("result"))
     if isinstance(value, str):
@@ -160,6 +146,7 @@ def record(project, folder, row, settings, runtime, session, key, store):
     status = "findings" if any(not isinstance(item, dict) or item.get("severity") != "low" for item in value["findings"]) else "clean"
     reviews.structured_findings(value, history, status, -1, -1, require_structured=True)
     proof = references.resolve_path(folder, f"verification/{row['id']}-worker-{controller.digest(report)}.md")
+    proof.parent.mkdir(exist_ok=True)
     if not proof.exists():
         write_text(proof, report)
     if proof.read_bytes() != report.encode("utf-8"):
@@ -169,6 +156,38 @@ def record(project, folder, row, settings, runtime, session, key, store):
                                  f"{job['route']['runtime']}/{request['actualRole']}", binding["kind"], status,
                                  findings_input=value, settings=settings, require_structured=True, worker_job=key,
                                  inputs=inputs)
+
+
+def review_record_state(directory, record):
+    from chef.workers.controller import process_owner_alive, read_json
+
+    if not record["request"].get("recordReview") or record["status"] != "completed":
+        return record
+    marker = directory / "review-record.json"
+    if marker.is_file():
+        return {**record, "reviewRecord": read_json(marker)}
+    launch = directory / "launch.json"
+    if launch.is_file() and process_owner_alive(read_json(launch)):
+        review = {"status": "pending"}
+    else:
+        review = {"status": "interrupted", "error": "supervisor stopped before confirming the review record"}
+    return {**record, "reviewRecord": review}
+
+
+def finalize_review(store, record):
+    from chef.infrastructure.errors import UsageError
+    from chef.infrastructure.locking import LockBusy
+    from chef.infrastructure.storage import atomic_write_json
+    from chef.mission.contracts import StateError
+    from chef.workers.controller import attempt_directory
+
+    try:
+        path = record_owned(record["request"], record["key"], store)
+        recorded = {"status": "recorded", "path": path}
+    except (VerificationError, StateError, UsageError, LockBusy, ValueError, OSError) as error:
+        recorded = {"status": "blocked", "error": str(error)}
+    atomic_write_json(attempt_directory(store, record) / "review-record.json", recorded, durable=True)
+    return {**record, "reviewRecord": recorded}
 
 
 def record_owned(request, key, store):

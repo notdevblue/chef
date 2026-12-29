@@ -8,7 +8,7 @@
   "plugins/chef/chef/infrastructure/cli_containment.py": 403,
   "plugins/chef/chef/mission/lab.py": 669,
   "plugins/chef/chef/mission/observatory.py": 777,
-  "plugins/chef/chef/mission/state.py": 1130,
+  "plugins/chef/chef/mission/state.py": 1128,
   "plugins/chef/chef/mission/supervisor.py": 516,
   "plugins/chef/chef/mission/usage.py": 591,
   "plugins/chef/chef/questions/records.py": 1419,
@@ -21,10 +21,10 @@
   "plugins/chef/chef/slots/configuration.py": 417,
   "plugins/chef/chef/verification/execution.py": 674,
   "plugins/chef/chef/verification/plan.py": 453,
-  "plugins/chef/chef/verification/reviews.py": 475,
+  "plugins/chef/chef/verification/reviews.py": 413,
   "plugins/chef/chef/verification/runner.py": 445,
   "plugins/chef/chef/workers/backends.py": 724,
-  "plugins/chef/chef/workers/controller.py": 759,
+  "plugins/chef/chef/workers/controller.py": 740,
   "plugins/chef/chef/workers/native_identity.py": 441,
   "plugins/chef/chef/workers/store.py": 504
 }

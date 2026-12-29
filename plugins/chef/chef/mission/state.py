@@ -795,9 +795,7 @@ def cmd_review(ctx, args):
         return [f"리뷰 {args.id} {review['status']} {review['kind']} | {path}", *review["diagnostics"]]
     from chef.mission import unit_scope
 
-    documents = unit_scope.mission_only(row["files"], ctx.project, ctx.folder)
-    if documents:
-        unit_scope.require_document_checks(ctx.project, ctx.folder, row["files"])
+    documents = unit_scope.document_snapshot(ctx.project, ctx.folder, row["files"])
     if args.session is not None or not all((args.evidence, args.reviewer, args.kind, args.status, documents or args.receipt)):
         raise StateError("manual review requires --receipt, --evidence, --reviewer, --kind and --status")
     findings = args.findings_input
@@ -818,7 +816,7 @@ def cmd_review(ctx, args):
     path = verification.record_review(
         ctx.project, ctx.folder, args.id, args.receipt or "", args.evidence, args.reviewer, args.kind, args.status,
         args.findings_count, args.fixed_count, findings, settings=ctx.adapter.get("verify") or {},
-        require_structured=unified, inputs=unit_scope.files(ctx.project, row["files"]) if documents else None)
+        require_structured=unified, inputs=documents["plan"]["inputs"] if documents else None)
     review = verification.read_json(path)
     return [f"리뷰 {args.id} {review['status']} {args.kind} | {path}", *review.get("diagnostics", [])]
 
@@ -868,7 +866,7 @@ def complete_unit(ctx, args):
     if row["status"] not in ("doing", "done"):
         raise StateError("doing 마일스톤만 완료할 수 있음")
     require_text("--done-evidence", args.done_evidence)
-    from chef.verification.reviews import completion_gate
+    from chef.mission.unit_scope import completion_gate
 
     try:
         grade, snapshot, receipt_path = completion_gate(

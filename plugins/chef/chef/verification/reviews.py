@@ -17,8 +17,6 @@ from chef.verification.contracts import (
     read_json,
     write_json,
 )
-from chef.mission import unit_contracts, unit_scope
-from chef.mission.contracts import EDITABLE_FIELDS
 from chef.verification.inputs import rooted_path
 from chef.verification.plan import snapshot
 from chef.verification.receipts import validate_latest, validate_receipt
@@ -290,6 +288,7 @@ def record_review(
         review["diagnostics"].append("반복 지적: 원인과 이전 해소 근거를 다시 확인할 것")
     name = f"{unit}-review-{uuid.uuid4().hex}"
     directory = Path(folder) / "verification"
+    directory.mkdir(exist_ok=True)
     start_path, start = pending_review_start(folder, unit, history)
     if start:
         if worker_job and start.get("snapshot") != current:
@@ -409,67 +408,6 @@ def pending_review_start(folder, unit, history):
 
 
 def validate_review(folder, unit, receipt_path, review_path, current=None):
-    latest = read_json(Path(folder) / "verification" / f"{unit}.review.latest.json")
-    if Path(latest.get("review", "")).resolve() != Path(review_path).resolve():
-        raise VerificationError("마지막 리뷰 기록이 아님: 이후 리뷰 결과를 먼저 확인할 것")
-    review = read_json(review_path)
-    if (
-        review.get("schema") != 1
-        or review.get("unit") != unit
-        or review.get("status") not in PASSING_REVIEW_STATUSES
-    ):
-        raise VerificationError("같은 마일스톤의 clean 또는 closed-low 독립 리뷰가 필요함")
-    if receipt_path:
-        if (review.get("receipt") != str(Path(receipt_path).resolve())
-                or review.get("receiptHash") != file_hash(receipt_path)):
-            raise VerificationError("리뷰 이후 검증 기록이 바뀜")
-        current = read_json(receipt_path).get("snapshot", {})
-    elif review.get("receipt"):
-        raise VerificationError("리뷰 이후 검증 기록이 바뀜")
-    changed = changed_files(review.get("snapshot", {}), current or {})
-    if changed:
-        raise VerificationError(
-            f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것"
-        )
-    if review["status"] == "closed-low" and "findings" not in review:
-        raise VerificationError("closed-low 리뷰에 구조화된 지적 기록이 필요함")
-    evidence = Path(review.get("evidence", ""))
-    if not evidence.is_file() or file_hash(evidence) != review.get("evidenceHash"):
-        raise VerificationError("리뷰 근거가 없거나 바뀜")
-    if "findings" in review:
-        source = Path(review.get("findingsSource", ""))
-        if not source.is_file() or file_hash(source) != review.get("findingsSourceHash"):
-            raise VerificationError("리뷰 지적 원본이 없거나 바뀜")
-        if review["findings"] or review.get("findingsCount") != 0:
-            raise VerificationError(f"{review['status']} 리뷰에 미해소 지적이 있음")
-    history = review_history(folder, unit)
-    if (
-        review["status"] == "closed-low"
-        and len(history) > 1
-        and history[1][1].get("inputChangedDuringReview")
-    ):
-        raise VerificationError(
-            "직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것"
-        )
+    from chef.mission.unit_scope import validate_review as check
 
-
-def completion_gate(project, folder, row, receipt_path, review_path, settings):
-    value = unit_scope.document_snapshot(project, folder, row["files"])
-    if value:
-        current, grade, receipt_path = value["snapshot"], "doc-only", ""
-    elif not receipt_path:
-        raise VerificationError("complete requires --receipt for a code unit")
-    else:
-        receipt = read_json(receipt_path)
-        validate_receipt(project, folder, row["id"], receipt, settings=settings)
-        validate_latest(folder, row["id"], receipt_path)
-        if receipt.get("plan", {}).get("unitBrief") != {name: row[name] for name in EDITABLE_FIELDS}:
-            raise VerificationError("검증 이후 브리프·완료 조건이 바뀜")
-        contract = unit_contracts.binding(folder, row)
-        if contract and receipt.get("plan", {}).get("unitContract") != contract:
-            raise VerificationError("검증 이후 unit contract version 이 바뀜; reverification needed")
-        if receipt.get("grade") not in (settings or {}).get("grades", []):
-            raise VerificationError("검증 등급이 현재 어댑터와 다름")
-        current, grade = receipt["snapshot"], receipt["grade"]
-    validate_review(folder, row["id"], receipt_path, review_path, current=current if value else None)
-    return grade, current, receipt_path
+    return check(folder, unit, receipt_path, review_path, current)

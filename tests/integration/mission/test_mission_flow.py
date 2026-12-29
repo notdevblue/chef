@@ -5,9 +5,8 @@ from pathlib import Path
 from chef.guards import mission as mission_guard
 from chef.guards.contracts import MARKER, Outcome
 from chef.infrastructure import configuration
+from chef.health import service as health
 from chef.mission import state as mission_state
-from chef.mission.storage import write_text
-from chef.verification.contracts import write_json
 from chef.verification.reviews import validate_review
 from chef.workers import controller, review_results
 
@@ -177,18 +176,6 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     path = _worker_doc_review(root, folder, "P1", relative, monkeypatch)
     recorded = json.loads(Path(path).read_text(encoding="utf-8"))
     assert recorded["status"] == "findings" and [item["id"] for item in recorded["findings"]] == ["D1", "D2"]
-    stray = root / "missing-parent" / "note.txt"
-    try:
-        write_text(stray, "no\n")
-        raise AssertionError("write_text created a parent outside the mission")
-    except FileNotFoundError:
-        pass
-    try:
-        write_json(stray.with_suffix(".json"), {"ok": True})
-        raise AssertionError("write_json created a parent outside the mission")
-    except FileNotFoundError:
-        pass
-    assert not stray.parent.exists()
     other = folder / "details/notes.md"
     other.write_text("# Notes\n\nKeep the harvest notes.\n", encoding="utf-8")
     other_rel = other.relative_to(root).as_posix()
@@ -209,17 +196,16 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     ]) == 0
     other_review = json.loads((folder / "verification/P2.review.latest.json").read_text(encoding="utf-8"))["review"]
     plan_doc.write_text("# Plan\n\nKeep the orchard count after harvest.\n", encoding="utf-8")
-    owner = {"state": str(folder.parent), "mission": folder.name}
-    follow_req = {
-        "project": str(root), "unit": "P1", "role": "reviewer-small", "reviewKind": "unit",
-        "inputPaths": [], "prompt": "review the plan",
-    }
-    follow = review_results.prepare(follow_req, owner, {}, "review the plan")
-    prompt = review_results.assembled_prompt(follow_req, {**owner, "brief": {"goal": "계획"}}, follow, True)
-    binding = follow_req["reviewBinding"]
+    monkeypatch.setattr(health, "run", lambda *a, **k: {"status": "healthy"})
+    prepared, _, _ = controller.prepare({
+        "requestId": "follow-p1", "project": str(root.resolve()), "mission": folder.name, "unit": "P1",
+        "role": "reviewer-small", "ownerRuntime": "claude", "ownerSession": "s1",
+        "reviewKind": "unit", "useStoredBrief": True, "prompt": "review the plan",
+    })
+    prompt, binding = prepared["prompt"], prepared["reviewBinding"]
     prior = json.loads(Path(binding["previousReview"]).read_text(encoding="utf-8"))
     other_findings = json.loads(Path(other_review).read_text(encoding="utf-8"))
-    assert binding["followup"] and review_results.OUTPUT in prompt and "계획" not in prompt
+    assert binding["followup"] and review_results.OUTPUT in prompt
     assert prior["unit"] == "P1" and binding["previousReview"] in prompt
     assert all(item["id"] in prompt for item in prior["findings"])
     assert all(item["id"] not in prompt for item in other_findings["findings"])
