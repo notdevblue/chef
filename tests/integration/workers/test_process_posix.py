@@ -46,14 +46,10 @@ def alive(pid):
 
 def kill_marker(marker):
     try:
-        text = marker.read_text().strip()
-    except OSError:
-        return
-    if not text.isdigit():
-        return
-    try:
-        os.killpg(os.getpgid(int(text)), signal.SIGKILL)
-    except ProcessLookupError:
+        pid = marker.read_text().strip()
+        if pid.isdigit():
+            os.killpg(os.getpgid(int(pid)), signal.SIGKILL)
+    except (OSError, ProcessLookupError):
         pass
 
 @unittest.skipIf(os.name != 'posix', 'POSIX nested process-group containment')
@@ -121,12 +117,7 @@ def work():
     cli_process.run([sys.executable,'-B','-c','import time; time.sleep(30)'],'',cwd=root,env=dict(os.environ),timeout=20)
 threading.Thread(target=work,daemon=True).start()
 deadline=time.monotonic()+5
-while time.monotonic()<deadline:
-    try:
-        if (root/'spawned.pid').read_text().strip(): break
-    except OSError:
-        pass
-    time.sleep(.01)
+while not (root/'spawned.pid').exists() and time.monotonic()<deadline: time.sleep(.01)
 '''
             try:
                 with self.assertRaises(cli_process.CleanupUncertain) as caught:
