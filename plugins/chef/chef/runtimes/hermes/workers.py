@@ -154,6 +154,8 @@ def worker_denial(payload):
     targets = questions.tool_targets(payload)
     if command:
         paths, trees = questions.shell_targets(command, tool, payload["cwd"], guard)
+        if (paths or trees) and data.get("role") not in ("dev-small", "dev-medium"):
+            return "read-only worker cannot write files"
         targets.extend(paths + trees)
     for target in targets:
         path = os.path.realpath(os.path.join(payload.get("cwd") or data["cwd"], target))
@@ -428,8 +430,6 @@ def delegate(args, *, session_id, task_id="", cwd, external=None, research=None,
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     identity = os.stat(cwd)
     workspace_key = hashlib.sha256(f"{identity.st_dev}:{identity.st_ino}".encode()).hexdigest()
-    # Every backend shares this physical-workspace gate, including native workers
-    # and profiles with a different state directory. Revalidate after admission.
     with FileLock(str(home / ("worker-" + workspace_key + ".lock")), "Hermes role worker"):
         if guard.read_active(state) != active:
             raise ValueError("Hermes mission ownership changed before worker admission")

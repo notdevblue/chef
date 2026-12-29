@@ -92,6 +92,12 @@ def test_loopback_serves_reads_and_rejects_answer_posts(world):
     dashboard.Server(world.config, port).server_close()
 
 def test_private_alias_is_not_served(world):
+    withdrawn = world.mission("main", "withdrawn")
+    publish(withdrawn, "confirm-A.md", "확인 A", [("범위", "withdrawn"), ("일정", "pending")], answer="철회")
+    found = next(item for location in dashboard.collect(world.config) for item in location.missions if item.id == "withdrawn")
+    summary = found.questions["confirm-A.md"]
+    assert summary.pending and summary.pending_count == 1
+    assert sum(item.status == "withdrawn" for item in summary.items) == 1
     folder = world.mission("slot1", "aliases")
     directory_alias(folder / "ask-escape.md", world.outside)
     status, _ = world.get("/view?path=" + quote(str(folder / "ask-escape.md" / "secret.md"), safe=""))

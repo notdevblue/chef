@@ -174,8 +174,12 @@ def cmd_question_answer(ctx, args):
     record = question_records.answer_document(ctx.folder, args.name, payload)
     if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
         sync_confirm_headers(ctx.folder)
+    withdrawn = [item["id"] for item in record["items"] if item["status"] == "withdrawn"]
     lines = [f"답변 저장: {record['id']}.md (revision {record['revision']})",
              "규칙·스펙이 바뀌었으면 spec.md 해당 항목을 덮어쓸 것"]
+    prior = [answer.get("approval", {}).get("status") for answer in record["answers"][:-1]]
+    if withdrawn or (record["approval"]["status"] == "none" and any(status in ("pending", "complete") for status in prior)):
+        lines.append("철회 또는 승인 없음으로 기록됨: " + (", ".join(withdrawn) or record["approval"]["status"]))
     return lines + (held_summary(ctx.folder) if str(record["id"]).startswith("confirm-C") else [])
 
 

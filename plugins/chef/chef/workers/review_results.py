@@ -96,7 +96,7 @@ def payload(result):
 
 
 def record(project, folder, row, settings, runtime, session, key, store):
-    from chef.workers import controller
+    from chef.workers import controller, identity
 
     job = controller.require_record(store, key)
     request = job["request"]
@@ -105,8 +105,9 @@ def record(project, folder, row, settings, runtime, session, key, store):
             or any(request.get(field) != value for field, value in expected.items())):
         raise VerificationError("review job does not belong to this project, mission, unit and owner session")
     adapter, owner = controller.ownership(request)
+    frozen = identity.frozen_adapter(store.root, job["key"], job["token"], adapter)
     if (not same_path(Path(owner["state"]) / owner["mission"], folder)
-            or controller.digest(adapter) != request["adapterDigest"]):
+            or controller.digest(frozen) != request.get("adapterDigest")):
         raise VerificationError("review job adapter or mission state changed")
     binding = request.get("reviewBinding")
     result = job.get("result") or {}

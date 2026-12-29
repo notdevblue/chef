@@ -254,9 +254,11 @@ def supervisor_plan(ctx, args):
                 or not args.plan or not same_literal_path(args.plan, binding["path"])
                 or getattr(args, "coordinator", False) or args.force):
             raise ValueError("supervised verification differs from the registered owner, unit or operation")
-        if owner.get("adapterDigest") != controller.digest(ctx.adapter):
+        lease = owner.get("lease") or {}
+        frozen = identity.frozen_adapter(lease.get("store"), lease.get("key"), lease.get("token"), ctx.adapter)
+        if owner.get("adapterDigest") and controller.digest(frozen) != owner["adapterDigest"]:
             raise ValueError("supervised verification adapter changed after assignment")
-        if owner.get("lease"):
+        if lease:
             identity.from_hook({"tool_name": "ChefVerification", "cwd": data["cwd"],
                                 "tool_input": {"argv": invocation(data)}, "session_id": owner["session"],
                                 "agent_id": identity.attempt_actor(data)}, runtime=data["backend"])

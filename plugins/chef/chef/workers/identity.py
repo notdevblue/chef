@@ -70,6 +70,14 @@ def bind_context(data):
                                    "actor": attempt_actor(data)}, durable=True)
 
 
+def frozen_adapter(store, key, token, fallback=None):
+    if store and key and token:
+        path = Path(store) / "attempts" / str(key) / str(token) / "adapter.json"
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8"))
+    return fallback
+
+
 def _reservation(data):
     from chef.workers import admission, controller
     from chef.workers.store import Store
@@ -111,8 +119,11 @@ def _reservation(data):
             or request.get("verification") != owner.get("verification")):
         raise ValueError("worker scope differs from the frozen Chef reservation")
     adapter, live_owner = controller.ownership(request)
-    if controller.digest(adapter) != request["adapterDigest"] or not same_path(live_owner["state"], owner["state"]):
-        raise ValueError("worker authority or active owner changed")
+    if not same_path(live_owner["state"], owner["state"]):
+        raise ValueError("active owner changed")
+    frozen = frozen_adapter(lease["store"], lease["key"], lease["token"], adapter)
+    if controller.digest(frozen) != request["adapterDigest"]:
+        raise ValueError("adapter digest changed since dispatch")
     return request, lease["key"]
 
 

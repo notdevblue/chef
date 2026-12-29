@@ -19,6 +19,7 @@ SessionStart repeats this section while a mission is ACTIVE.
 
 - Enter with `mission enter` before any project write. When the user asks for a mission, enter at any size; S opens with `--force-tier`.
 - The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role.
+- During a mission, delegate with `dispatch` only. Agent/Task is blocked (`mission_dispatch`). A host-disabled role is `runtime_disabled`. A model from another runtime is `foreign_model`.
 - An author does not judge its own work. A revision that applies user answers or changes a contract returns to the author and gets a deep review before publish.
 - A, B, and C are the user's approvals. Do not skip, infer, or self-approve them. Only the user waives one, for one mission, recorded with `decision add`.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.

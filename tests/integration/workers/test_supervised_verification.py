@@ -123,7 +123,21 @@ def test_supervisor_runs_real_cli_and_does_not_repeat(verification_job, backend,
     data["owner"]["runtime"] = owner_runtime
     location = configuration.locate(root, owner_runtime)
     data["owner"]["adapterDigest"] = controller.digest(configuration.read_adapter(location.adapter_path, owner_runtime))
+    if os.name != "nt":
+        registered = Path(data["owner"]["verification"]["path"])
+        plan = json.loads(registered.read_text(encoding="utf-8"))
+        plan["commands"][0]["argv"][0] = "python3"
+        registered.write_text(json.dumps(plan), encoding="utf-8")
+        data["owner"]["verification"]["sha256"] = hashlib.sha256(registered.read_bytes()).hexdigest()
+        Path(data["contextPath"]).write_text(json.dumps(data), encoding="utf-8")
     reserve_attempt(data, root)
+    lease = data["owner"]["lease"]
+    snapshot = Path(lease["store"]) / "attempts" / lease["key"] / lease["token"] / "adapter.json"
+    snapshot.write_text(json.dumps(configuration.read_adapter(location.adapter_path, owner_runtime)), encoding="utf-8")
+    live = Path(location.adapter_path)
+    changed = json.loads(live.read_text(encoding="utf-8"))
+    changed["guard"] = {"deny": []}
+    live.write_text(json.dumps(changed), encoding="utf-8")
     private_policy(data, root, allow=True)
     evidence = backends.run_registered_verification(data, directory=directory)
     assert evidence["status"] == "pass"

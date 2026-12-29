@@ -64,6 +64,12 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     assert mission_state.unanswered_questions(str(tmp_path), fields) == ["confirm-A2.md"]
     pending_md = (tmp_path / "confirm-A2.md").read_text(encoding="utf-8")
     assert "Current fictional contract." in pending_md
+    from chef.mission.contracts import StateError
+    from chef.mission.documents import require_mission_progress
+    with pytest.raises(StateError):
+        require_mission_progress(str(tmp_path))
+    pending_record = question_records.read_document(str(tmp_path), "confirm-A2.md")
+    assert pending_record["items"][0]["status"] == "pending" and pending_record["approval"]["status"] == "none"
     pending = {
         "schema": 1, "id": "confirm-legacy", "revision": 1, "title": "확인 이전", "intro": "", "body": "Keep the orchard count rule.",
         "items": [{"id": "1", "title": "결정", "body": "", "status": "answered", "answer": "yes"}],
@@ -118,3 +124,11 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     finally:
         escaped.unlink(missing_ok=True)
         secret.unlink(missing_ok=True)
+    withdrawn = question_records.answer_document(tmp_path, "confirm-A2.md", {
+        "schema": 1, "id": "withdraw-1", "revision": 1, "at": "2026-10-26T11:00:00+09:00",
+        "text": "Coordinator closed the unanswered item.",
+        "updates": [{"id": "1", "status": "withdrawn", "answer": "Withdrawn without a user reply."}],
+        "approval": {"status": "none", "reason": ""},
+    })
+    assert withdrawn["items"][0]["status"] == "withdrawn"
+    require_mission_progress(str(tmp_path))

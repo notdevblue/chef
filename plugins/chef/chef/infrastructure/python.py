@@ -98,6 +98,25 @@ def current_app_alias(image):
         return {"path": str(Path(sys.executable).absolute()), "identity": identity}
 
 
+def alias_script(executable):
+    return "#!/bin/sh\nexec " + shlex.quote(str(executable)) + ' "$@"\n'
+
+
+def command_executable(path):
+    """Resolve a Chef POSIX python alias to the interpreter it execs."""
+    resolved = Path(path).resolve()
+    if os.name == "nt" or resolved.name not in ("python", "python3") or not resolved.is_file():
+        return resolved
+    try:
+        text = resolved.read_text(encoding="utf-8")
+        target = Path(shlex.split(text.split("exec ", 1)[1].rsplit(' "$@"', 1)[0])[0])
+    except (OSError, ValueError, IndexError):
+        return resolved
+    if text != alias_script(target) or not target.is_absolute() or target.resolve() != Path(sys.executable).resolve():
+        return resolved
+    return target.resolve()
+
+
 def launcher_directory(environment=None, cache_root=None):
     """Compute the fixed alias directory without creating a launcher."""
     env = os.environ if environment is None else environment
@@ -146,7 +165,7 @@ def _install_alias(alias, executable):
     directory = alias.parent
     # A symlink through another bin directory can lose pyvenv.cfg discovery.
     # exec the original interpreter path so virtualenv packages stay visible.
-    content = "#!/bin/sh\nexec " + shlex.quote(str(executable)) + ' "$@"\n'
+    content = alias_script(executable)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{alias.name}-", dir=directory)
     try:
         os.fchmod(descriptor, 0o700)

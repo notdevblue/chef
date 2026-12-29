@@ -11,7 +11,7 @@
   "plugins/chef/chef/mission/state.py": 1152,
   "plugins/chef/chef/mission/supervisor.py": 520,
   "plugins/chef/chef/mission/usage.py": 591,
-  "plugins/chef/chef/questions/records.py": 1423,
+  "plugins/chef/chef/questions/records.py": 1419,
   "plugins/chef/chef/runtimes/grok/injection.py": 567,
   "plugins/chef/chef/runtimes/grok/transcript.py": 463,
   "plugins/chef/chef/runtimes/hermes/native.py": 585,
@@ -23,8 +23,8 @@
   "plugins/chef/chef/verification/plan.py": 453,
   "plugins/chef/chef/verification/reviews.py": 425,
   "plugins/chef/chef/verification/runner.py": 445,
-  "plugins/chef/chef/workers/backends.py": 725,
-  "plugins/chef/chef/workers/controller.py": 764,
+  "plugins/chef/chef/workers/backends.py": 724,
+  "plugins/chef/chef/workers/controller.py": 762,
   "plugins/chef/chef/workers/native_identity.py": 441,
   "plugins/chef/chef/workers/store.py": 504
 }

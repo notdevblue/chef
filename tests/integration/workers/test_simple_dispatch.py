@@ -11,6 +11,7 @@ from chef.infrastructure import user_config
 from chef.mission.contracts import UNIT_HEADER
 from chef.workers import controller, dispatch
 from chef.workers.store import Store
+from tests.integration.mission.test_question_record import publish
 from tests.paths import PLUGIN_ROOT
 from tests.support import isolate
 
@@ -199,6 +200,22 @@ def test_plain_native_roles_need_no_worker_registration(project):
         assert not subagents.decide({**payload, "session_id": "other"}).deny
     assert Store().list() == []
     assert not (user_config.path().parent / "dispatch").exists()
+    publish(root / "state/sample", "confirm-A.md", "확인 A", [("범위", "pending")], answer="초안")
+    assert not mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="read-pending")).deny
+    controller.ownership({"project": str(root), "ownerRuntime": "codex", "ownerSession": "owner",
+                          "mission": "sample", "unit": "R1", "role": "verifier"})
+    denied = mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="write-pending"))
+    assert denied.deny
+    (root / "confirm-A.json").write_text("{}", encoding="utf-8")
+    units = root / "state/sample/units.tsv"
+    units.write_text(units.read_text(encoding="utf-8").replace('["fruit.txt"]', '["confirm-A.json"]', 1), encoding="utf-8")
+    assert mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="outside-draft")).deny
+    draft = root / "state/sample/drafts"
+    draft.mkdir()
+    (draft / "confirm-A.json").write_text("{}", encoding="utf-8")
+    units.write_text(units.read_text(encoding="utf-8").replace('["confirm-A.json"]', '["state/sample/drafts/confirm-A.json"]', 1), encoding="utf-8")
+    (root / "fruit.txt").write_text("three apples\n")
+    assert not mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="revise-draft")).deny
 
 def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatch):
     root, _ = project
@@ -251,6 +268,12 @@ def test_unaccepted_readonly_work_can_retry_and_accepted_writes_need_inspection(
     assert not mission.decide(host(root, base)).deny
     reserved = dispatch.execute(base)
     assert reserved["status"] == "reserved"
+    snapshot = held["store"].root / "attempts" / reserved["key"] / reserved["token"] / "adapter.json"
+    assert snapshot.is_file()
+    adapter_path = root / ".claude/orchestrator/adapter.json"
+    adapter = json.loads(adapter_path.read_text(encoding="utf-8"))
+    adapter["workers"] = {"readOnlySources": []}
+    adapter_path.write_text(json.dumps(adapter), encoding="utf-8")
     (root / ".grok").mkdir()
 
     def reject(*args, **kwargs):
