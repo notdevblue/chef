@@ -98,6 +98,9 @@ def test_private_alias_is_not_served(world):
     summary = found.questions["confirm-A.md"]
     assert summary.pending and summary.pending_count == 1
     assert sum(item.status == "withdrawn" for item in summary.items) == 1
+    assert "confirm-A.md" in found.questions and "confirm-A.md" not in found.question_issues
+    page = world.get("/mission?slot=main&id=withdrawn")[1]
+    assert "범위" in page and "일정" in page
     folder = world.mission("slot1", "aliases")
     directory_alias(folder / "ask-escape.md", world.outside)
     status, _ = world.get("/view?path=" + quote(str(folder / "ask-escape.md" / "secret.md"), safe=""))

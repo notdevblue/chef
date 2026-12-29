@@ -472,7 +472,7 @@ def _render_document(record, *, legacy_layout=False, tabular_choices=False, lega
     number_items = all(not item["id"].isdecimal() and "heading" not in item for item in record["items"])
     summary = summarize_document(record)
     approval = record["approval"]
-    status = "답변 대기" if summary.pending else ("철회" if any(item.status == "withdrawn" for item in summary.items) else "답변 완료")
+    status = "답변 대기" if summary.pending else "답변 완료"
     sections = [
         f"# {record['title']}",
         f"문서: `{record['id']}` · 개정: {record['revision']}",
@@ -698,7 +698,6 @@ def validate_history_archive(archive_path, source_record):
         raise QuestionRecordError("전체 이력이 질문 정본과 다르거나 변조됨")
     return True
 
-
 def normalize_markdown(text):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
@@ -706,9 +705,10 @@ def normalize_markdown(text):
 def matches_current_render(record, text):
     if not isinstance(text, str):
         return False
-    text = normalize_markdown(text)
+    comparable = lambda value: re.sub(r"(?m)^상태: (?:답변 완료|철회)(?= · 미답 )", "상태: 답변 완료", normalize_markdown(value))
+    text = comparable(text)
     renders = [render_document(record), _render_document(record, legacy_prose_choices=True), render_document(record, tabular_choices=True), render_document(record, legacy_layout=True)]
-    return text in {normalize_markdown(value) for value in renders} or (record.get("presentation") == "decision-pending" and text == normalize_markdown(_render_decision_pending(record)))
+    return text in {comparable(value) for value in renders} or (record.get("presentation") == "decision-pending" and text == comparable(_render_decision_pending(record)))
 
 
 def checked_document(folder, name, text_snapshot):
