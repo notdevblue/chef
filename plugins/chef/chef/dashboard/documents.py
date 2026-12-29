@@ -21,7 +21,7 @@ def document_visible(folder, path, shared):
     if infrastructure_paths.inside_root(root, os.path.abspath(path)):
         requested = os.path.relpath(os.path.abspath(path), root).replace(os.sep, "/")
     if os.path.isfile(os.path.join(folder, "mission.md")) and mission_state.auto_question_document(
-        folder, requested
+        folder, requested, root
     ):
         return True
     return name in SYSTEM_DOCUMENTS or any(
@@ -37,8 +37,9 @@ def digest(data):
 
 def shared_bytes_match(folder, path, data):
     real = os.path.normcase(infrastructure_paths.request_realpath(path))
+    root = infrastructure_paths.request_realpath(folder)
     return any(
-        os.path.normcase(infrastructure_paths.request_realpath(os.path.join(folder, row["path"]))) == real
+        os.path.normcase(mission_state.canonical_document_path(folder, row["path"], root)[1]) == real
         and digest(data) == row["sha256"]
         for row in mission_state.shared_document_rows(folder)
     )

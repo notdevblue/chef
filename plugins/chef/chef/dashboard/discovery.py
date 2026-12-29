@@ -21,6 +21,9 @@ from chef.slots import storage as slots_storage
 
 LOCATE_LOCK = threading.Lock()
 DISCOVERY_INPUTS = threading.local()
+DISCOVER_ERRORS = (
+    infrastructure_errors.UsageError, mission_guard.GuardOff, OSError, ValueError, TypeError, AttributeError
+)
 
 
 def watch(path, *, identity=False):
@@ -92,14 +95,14 @@ def canonical(path):
     return os.path.normcase(infrastructure_paths.request_realpath(os.path.abspath(path)))
 
 
-def mission_folder_allowed(state_dir, mission_id):
-    expected = os.path.join(infrastructure_paths.request_realpath(state_dir), mission_id)
+def mission_folder_allowed(state_dir, mission_id, state_real=""):
+    expected = os.path.join(state_real or infrastructure_paths.request_realpath(state_dir), mission_id)
     real = infrastructure_paths.request_realpath(os.path.join(state_dir, mission_id))
     return mission_guard.valid_mission_id(mission_id) and os.path.normcase(real) == os.path.normcase(expected)
 
 
-def mission_metadata_allowed(state_dir, mission_id):
-    if not mission_folder_allowed(state_dir, mission_id):
+def mission_metadata_allowed(state_dir, mission_id, state_real=""):
+    if not mission_folder_allowed(state_dir, mission_id, state_real):
         return False
     folder = os.path.join(state_dir, mission_id)
     metadata = os.path.join(folder, "mission.md")
@@ -110,9 +113,10 @@ def mission_metadata_allowed(state_dir, mission_id):
 
 
 def iter_mission_ids(state_dir):
+    state_real = infrastructure_paths.request_realpath(state_dir)
     with os.scandir(state_dir) as entries:
         for entry in entries:
-            if entry.is_dir() and mission_metadata_allowed(state_dir, entry.name):
+            if entry.is_dir() and mission_metadata_allowed(state_dir, entry.name, state_real):
                 yield entry.name
 
 
@@ -271,17 +275,8 @@ def discover(config):
         selected = []
         for workspace in candidates:
             try:
-                selected.append(
-                    selected_workspace(workspace, resolve, current.located.adapter_path)
-                )
-            except (
-                infrastructure_errors.UsageError,
-                mission_guard.GuardOff,
-                OSError,
-                ValueError,
-                TypeError,
-                AttributeError,
-            ) as error:
+                selected.append(selected_workspace(workspace, resolve, current.located.adapter_path))
+            except DISCOVER_ERRORS as error:
                 problems.append(f"{workspace.root}: {error}")
         candidates = selected
     legacy_count = len(candidates)
@@ -350,36 +345,13 @@ def discover(config):
                                 for workspace in additional:
                                     try:
                                         candidates.append(
-                                            selected_workspace(
-                                                workspace, resolve, project.located.adapter_path
-                                            )
+                                            selected_workspace(workspace, resolve, project.located.adapter_path)
                                         )
-                                    except (
-                                        infrastructure_errors.UsageError,
-                                        mission_guard.GuardOff,
-                                        OSError,
-                                        ValueError,
-                                        TypeError,
-                                        AttributeError,
-                                    ) as error:
+                                    except DISCOVER_ERRORS as error:
                                         problems.append(f"{workspace.root}: {error}")
-                            except (
-                                infrastructure_errors.UsageError,
-                                mission_guard.GuardOff,
-                                OSError,
-                                ValueError,
-                                TypeError,
-                                AttributeError,
-                            ) as error:
+                            except DISCOVER_ERRORS as error:
                                 problems.append(f"{root}: {error}")
-                except (
-                    infrastructure_errors.UsageError,
-                    mission_guard.GuardOff,
-                    OSError,
-                    ValueError,
-                    TypeError,
-                    AttributeError,
-                ) as error:
+                except DISCOVER_ERRORS as error:
                     problems.append(f"{adapter_path}: {error}")
     except (infrastructure_errors.UsageError, mission_guard.GuardOff, OSError, ValueError) as error:
         problems.append(f"레지스트리: {error}")

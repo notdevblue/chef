@@ -101,3 +101,15 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
         "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 승인\n\n## 목표\n", encoding="utf-8")
     question_cli.cmd_question_render(ctx, SimpleNamespace(name="confirm-A2.md"))
     assert "확인 A2: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")
+    (tmp_path / "details").mkdir(exist_ok=True)
+    (tmp_path / "details" / "confirm-A2.md").write_text("# 상세\n", encoding="utf-8")
+    assert "details/confirm-A2.md" in mission_state.auto_question_documents(str(tmp_path))
+    secret = tmp_path.parent / "secret.json"
+    secret.write_text("{}", encoding="utf-8")
+    escaped = tmp_path / "questions" / "ask-escape.json"
+    try:
+        escaped.symlink_to(secret)
+        with pytest.raises(QuestionRecordError):
+            question_records.document_names(tmp_path)
+    except OSError:
+        pass
