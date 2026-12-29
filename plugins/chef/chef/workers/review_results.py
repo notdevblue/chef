@@ -171,7 +171,8 @@ def review_record_state(directory, record):
     if launch.is_file() and process_owner_alive(read_json(launch)):
         review = {"status": "pending"}
     else:
-        review = {"status": "interrupted", "error": "supervisor stopped before confirming the review record"}
+        review = {"status": "interrupted", "error": "supervisor stopped before confirming the review record",
+                  "path": str(marker)}
     return {**record, "reviewRecord": review}
 
 
@@ -182,12 +183,13 @@ def finalize_review(store, record):
     from chef.mission.contracts import StateError
     from chef.workers.controller import attempt_directory
 
+    marker = attempt_directory(store, record) / "review-record.json"
     try:
         path = record_owned(record["request"], record["key"], store)
         recorded = {"status": "recorded", "path": path}
     except (VerificationError, StateError, UsageError, LockBusy, ValueError, OSError) as error:
-        recorded = {"status": "blocked", "error": str(error)}
-    atomic_write_json(attempt_directory(store, record) / "review-record.json", recorded, durable=True)
+        recorded = {"status": "blocked", "error": str(error), "path": str(marker)}
+    atomic_write_json(marker, recorded, durable=True)
     return {**record, "reviewRecord": recorded}
 
 

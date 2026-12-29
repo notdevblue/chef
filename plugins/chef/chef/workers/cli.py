@@ -55,6 +55,9 @@ def summary(value, store, *, coordinator=False):
         step = {"needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
         if step:
             body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step, "--job", job], request.get("ownerRuntime", ""))
+        recorded = value.get("reviewRecord") if isinstance(value.get("reviewRecord"), dict) else {}
+        if recorded.get("status") in ("blocked", "interrupted"):
+            body["reviewRecord"] = recorded
         return body
     fields = ("key", "status", "native", "actualRole", "route", "created", "cancellationRequested",
               "cancelNative", "instruction", "reviewRecord")
@@ -231,12 +234,13 @@ def main(argv=None):
             _owner_operation(argv, request)
             store = Store(args.home) if args.home else open_store(request)
             value = controller.dispatch(request, store=store)
-            if args.command == "run" and (value["status"] in ("failed", "cancelled", "needs-inspection") or value.get(
-                    "reviewRecord", {}).get("status") in ("blocked", "interrupted")):
+            if args.command == "run" and value["status"] in ("failed", "cancelled", "needs-inspection"):
                 exit_code = 1
         else:
             store = _store_for_key(args.key, args.home)
             value = _existing_operation(args, store)
+        if value.get("reviewRecord", {}).get("status") in ("blocked", "interrupted"):
+            exit_code = 1
         report = value if getattr(args, "details", False) else summary(value, store)
         print(json.dumps(report, ensure_ascii=False))
         return exit_code

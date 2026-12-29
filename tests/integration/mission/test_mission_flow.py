@@ -176,6 +176,25 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     path = _worker_doc_review(root, folder, "P1", relative, monkeypatch)
     recorded = json.loads(Path(path).read_text(encoding="utf-8"))
     assert recorded["status"] == "findings" and [item["id"] for item in recorded["findings"]] == ["D1", "D2"]
+    follow = root / "reclass-findings.json"
+    follow.write_text(json.dumps({
+        "schema": 1, "resolvedIds": [], "suggestions": [],
+        "findings": [
+            {**_finding("D1", "medium", "unresolved", evidence=f"{relative}:3"), "kind": "rule_violation"},
+            _finding("D2", "high", "unresolved", evidence=f"{relative}:3"),
+        ],
+    }), encoding="utf-8")
+    follow_evidence = root / "reclass-review.txt"
+    follow_evidence.write_text("follow-up reviewed\n", encoding="utf-8")
+    assert mission_state.main([
+        "review", "P1", "--evidence", str(follow_evidence), "--reviewer", "reviewer",
+        "--kind", "unit", "--status", "findings", "--findings-input", str(follow),
+    ]) == 0
+    latest = json.loads(Path(json.loads(
+        (folder / "verification/P1.review.latest.json").read_text(encoding="utf-8")
+    )["review"]).read_text(encoding="utf-8"))
+    by_id = {item["id"]: item for item in latest["findings"]}
+    assert latest["round"] == 2 and by_id["D1"]["kind"] == "rule_violation" and by_id["D1"]["severity"] == "medium"
     other = folder / "details/notes.md"
     other.write_text("# Notes\n\nKeep the harvest notes.\n", encoding="utf-8")
     other_rel = other.relative_to(root).as_posix()

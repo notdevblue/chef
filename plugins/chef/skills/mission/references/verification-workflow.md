@@ -19,6 +19,6 @@ Code review follows the latest passing receipt and uses `roles.review`. Document
 
 The first review covers the unit. A bound follow-up keeps the same review role. Dispatch sets stage `followup` when a previous review exists; `config show --role <role> --stage followup` prints the model and effort. A document follow-up gets prior finding ids and summaries plus the diff path, and the same structured JSON result contract. Unchanged text reopens only for evidenced Medium+. A fix that lowers a stated goal or requirement is a finding, or escalate it to the owner; it is not a resolution.
 
-A finding has an id, `kind` (`defect` or `rule_violation`), `origin` (`new`, `unresolved`, or `regression`), severity, reason, and evidence. Do not lower severity after the fact. Stop at three rounds or the timebox and diagnose before asking.
+A finding has an id, `kind` (`defect` or `rule_violation`), `origin` (`new`, `unresolved`, or `regression`), severity, reason, and evidence. A follow-up may reclassify an open finding; record the reviewer's current kind and severity. An open finding stays open until it is listed in `resolvedIds`. Completion still depends on the current open findings. Stop at three rounds or the timebox and diagnose before asking.
 
 `review-run` binds an external review command to the current inputs. Flags are in `chef review-run --help`. A zero exit is execution evidence, not a clean review.
