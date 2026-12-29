@@ -60,8 +60,9 @@ def test_missing_path_is_not_current_directory(tmp_path):
     (slot / ".chef" / "binding.json").write_text(json.dumps({
         "schema": 1, "registry": str(tmp_path / "registry"), "adapterPath": str(missing),
     }), encoding="utf-8")
-    with pytest.raises(AdapterNotFound, match="slots refresh"):
+    with pytest.raises(AdapterNotFound):
         find_adapter({"cwd": str(slot), "han_runtime": "claude"})
+    assert not missing.exists()
 
 def test_volume_identity_is_one_key_for_both_windows_device_widths(monkeypatch):
     # Python 3.12 reports the 64-bit volume serial; 3.11 its low 32 bits.

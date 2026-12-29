@@ -137,9 +137,7 @@ def split_at_sync(steps):
     sync_group = next((step.group for step in steps if step.id == SYNC_STEP), None)
     if sync_group is None:
         return steps, []
-    return [step for step in steps if step.group <= sync_group], [
-        step for step in steps if step.group > sync_group
-    ]
+    return [step for step in steps if step.group <= sync_group], [step for step in steps if step.group > sync_group]
 
 
 def describe_refresh(config, name, steps, keep_local):
@@ -152,9 +150,7 @@ def describe_refresh(config, name, steps, keep_local):
         else []
     )
     churn = [f"  churn 되돌림: {command}" for command in vcs.describe_churn(client)]
-    resolve = (
-        [f"  resolve (sync 뒤): {command}" for command in vcs.describe_resolve(client)] if keep_local else []
-    )
+    resolve = [f"  resolve (sync 뒤): {command}" for command in vcs.describe_resolve(client)] if keep_local else []
     return [*keep, *churn, *describe_steps(head), *resolve, *describe_steps(tail)]
 
 
@@ -740,7 +736,9 @@ def describe_launch(config, command):
 
 
 def recorded_slot_adapter(config, name):
-    slot, path = config.slot_path(name), read_slot_binding(config.slot_path(name)).get("adapterPath") or ""
+    recorded = str(Rows(config.rows_path).find(name).get("path") or "").strip()
+    slot = normalize(recorded) if recorded not in ("", "-") else config.slot_path(name)
+    path = read_slot_binding(slot).get("adapterPath") or ""
     if path and not os.path.isfile(path):
         raise UsageError(f"슬롯 {name} binding adapterPath 없음: {path} — slots refresh {name} 로 .chef/binding.json 을 다시 기록할 것")
     return read_adapter(path, config.runtime, project=slot) if path else config.adapter
