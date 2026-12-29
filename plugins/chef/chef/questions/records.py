@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
 
+from chef.infrastructure import paths as infrastructure_paths
 from chef.infrastructure.storage import atomic_write_bytes
 from chef.locations import PLUGIN_ROOT
 from chef.questions.blocks import (
@@ -56,18 +57,19 @@ def document_id(name):
     return validate_identifier(name[:-3], "문서 id", DOCUMENT_ID)
 
 
-def contained_path(folder, *parts):
-    root = Path(folder).resolve()
-    path = root.joinpath(*parts)
+def contained_path(folder, *parts, root=None):
+    path, root_real = Path(folder, *parts), root or infrastructure_paths.request_realpath(folder)
     try:
-        resolved = path.resolve()
-        if not resolved.is_relative_to(root) or resolved == root:
+        resolved = infrastructure_paths.request_realpath(path)
+        if not infrastructure_paths.inside_root(root_real, resolved):
             raise QuestionRecordError(f"미션 밖 질문 경로: {path}")
-        if any(part.startswith(".") for part in resolved.relative_to(root).parts):
+        if any(part.startswith(".") for part in Path(os.path.relpath(resolved, root_real)).parts):
             raise QuestionRecordError(f"숨김 질문 경로: {path}")
-    except (OSError, RuntimeError) as error:
+    except QuestionRecordError:
+        raise
+    except (OSError, RuntimeError, ValueError) as error:
         raise QuestionRecordError(f"질문 경로 확인 실패: {path}: {error}") from error
-    return path
+    return Path(root_real, *parts)
 
 
 def source_path(folder, name):
@@ -76,16 +78,17 @@ def source_path(folder, name):
 
 
 def document_names(folder):
-    directory = contained_path(folder, "questions")
+    root = infrastructure_paths.request_realpath(folder)
+    directory = contained_path(folder, "questions", root=root)
     if not directory.exists():
         return []
     if not directory.is_dir():
         raise QuestionRecordError(f"질문 저장소가 폴더가 아님: {directory}")
     names = []
     for path in sorted(directory.glob("*.json")):
-        name = f"{path.stem}.md"
-        source_path(folder, name)
-        names.append(name)
+        document_id(f"{path.stem}.md")
+        contained_path(folder, "questions", path.name, root=root)
+        names.append(f"{path.stem}.md")
     return names
 
 
@@ -616,12 +619,11 @@ def render_history_evidence(answers, legacy_documents):
 
 
 def history_records(folder, record, additions=()):
-    directory = contained_path(folder, "questions", "history", record["id"])
+    root = infrastructure_paths.request_realpath(folder)
+    directory = contained_path(folder, "questions", "history", record["id"], root=root)
     records = []
     for path in sorted(directory.glob("*.json")):
-        snapshot = validate_document(
-            read_json(contained_path(folder, *path.relative_to(Path(folder).resolve()).parts))
-        )
+        snapshot = validate_document(read_json(contained_path(folder, *path.relative_to(root).parts, root=root)))
         if (
             snapshot["id"] != record["id"]
             or path.name != f"{snapshot['revision']}.json"
@@ -630,7 +632,7 @@ def history_records(folder, record, additions=()):
             raise QuestionRecordError(f"질문 개정 이력 불일치: {path}")
         records.append(snapshot)
     for path in sorted(directory.glob("recovery/*/receipt.json")):
-        receipt = read_json(contained_path(folder, *path.relative_to(Path(folder).resolve()).parts))
+        receipt = read_json(contained_path(folder, *path.relative_to(root).parts, root=root))
         if not isinstance(receipt, dict):
             raise QuestionRecordError(f"질문 복구 이력 영수증 형식 오류: {path}")
         if receipt.get("status") != "complete":
@@ -643,9 +645,7 @@ def history_records(folder, record, additions=()):
         ):
             raise QuestionRecordError(f"질문 복구 이력 불일치: {path}")
         for filename in ("before.json", "after.json"):
-            snapshot_path = contained_path(
-                folder, *path.parent.relative_to(Path(folder).resolve()).parts, filename
-            )
+            snapshot_path = contained_path(folder, *path.parent.relative_to(root).parts, filename, root=root)
             data = snapshot_path.read_bytes()
             if hashlib.sha256(data).hexdigest() != receipt.get("sha256", {}).get(filename):
                 raise QuestionRecordError(f"질문 복구 이력 해시 불일치: {snapshot_path}")
@@ -768,7 +768,7 @@ def inspection_stamp(folder, name, text_snapshot):
     )
     text_hash = hashlib.sha256(text_snapshot.encode("utf-8", errors="surrogatepass")).hexdigest()
     newest = max((stamp[2] for stamp in stamps), default=0)
-    return (os.path.abspath(folder), os.path.realpath(folder), name, text_hash, stamps), newest
+    return (os.path.abspath(folder), infrastructure_paths.request_realpath(folder), name, text_hash, stamps), newest
 
 
 def write_text(path, text):
@@ -879,11 +879,7 @@ def restore_document(folder, input_path, source, expected_revision, expected_sha
             original_detail = detail_path.read_bytes()
     repaired_at = datetime.now(timezone.utc)
     history = contained_path(
-        folder,
-        "questions",
-        "history",
-        record["id"],
-        "recovery",
+        folder, "questions", "history", record["id"], "recovery",
         f"{repaired_at.strftime('%Y%m%dT%H%M%S%fZ')}-{uuid.uuid4().hex}",
     )
     snapshots = {
@@ -911,10 +907,9 @@ def restore_document(folder, input_path, source, expected_revision, expected_sha
         receipt["after_detail_existed"] = detail[1] is not None
     try:
         history.mkdir(parents=True, exist_ok=False)
+        folder_real = infrastructure_paths.request_realpath(folder)
         for filename, value in snapshots.items():
-            write_bytes(
-                contained_path(folder, *history.relative_to(Path(folder).resolve()).parts, filename), value
-            )
+            write_bytes(contained_path(folder, *history.relative_to(folder_real).parts, filename, root=folder_real), value)
         write_json(history / "receipt.json", receipt)
         if path.read_bytes() != original_json or markdown_path.read_bytes() != original_markdown:
             raise QuestionRecordError("복구 준비 중 현재 JSON 또는 Markdown이 바뀜")
@@ -1205,9 +1200,7 @@ def publication_plan(folder, record, expected_revision="", editorial=False):
             if "legacy_markdown" in current and record.get("legacy_markdown") != current["legacy_markdown"]:
                 raise QuestionRecordError("기존 legacy_markdown을 삭제하거나 변경할 수 없음")
             validate_publication(current, record, editorial)
-            history = contained_path(
-                folder, "questions", "history", record["id"], f"{current['revision']}.json"
-            )
+            history = contained_path(folder, "questions", "history", record["id"], f"{current['revision']}.json")
             if history.exists():
                 if read_json(history) != current:
                     raise QuestionRecordError(f"질문 개정 이력 충돌: {history}")

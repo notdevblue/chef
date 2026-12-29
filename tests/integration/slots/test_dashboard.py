@@ -98,8 +98,16 @@ def test_private_alias_is_not_served(world):
     assert status == 403
     publish(folder, "ask-1.md", "질문", [("결정", "pending")])
     publish(folder, "ask-scope.md", "범위", [("결정", "pending")])
+    (folder / "details").mkdir(exist_ok=True)
+    (folder / "details" / "ask-1.md").write_text("# 상세\n", encoding="utf-8")
+    escaped = world.slot_root / "slot1" / "_My" / "missions" / "escaped"
+    directory_alias(escaped, world.outside)
+    (world.outside / "mission.md").write_text("# 밖\n\n상태: 진행\n현재 단계: impl\n\n## 목표\n\n밖\n", encoding="utf-8")
     page = world.get("/")[1]
     assert "ask-1.md" in page and "ask-scope.md" in page
+    collected = {item.id for location in dashboard.collect(world.config) for item in location.missions}
+    assert "aliases" in collected and "escaped" not in collected
+    assert "details/ask-1.md" in world.get("/mission?slot=slot1&id=aliases")[1]
     publish(world.mission("main", "run-1"), "ask-1.md", "질문", [("결정", "pending")])
     card = world.get("/")[1].split('data-slot="main"')[1].split("</article>")[0]
     assert card.index('<section class="ask"><h3>내 결정') < card.index("<h3>목표")

@@ -38,7 +38,7 @@ from chef.questions.summary import (
 )
 
 
-def canonical_document_path(folder, name):
+def canonical_document_path(folder, name, root=None):
     raw = str(name).replace("\\", "/")
     parts = raw.split("/")
     if not raw or raw.startswith("/") or os.path.isabs(str(name)) or re.match(r"^[A-Za-z]:", raw):
@@ -50,7 +50,7 @@ def canonical_document_path(folder, name):
     canonical = "/".join(parts)
     if canonical in SYSTEM_DOCUMENTS:
         raise StateError(f"시스템 파일은 공유할 수 없음: {name}")
-    root = infrastructure_paths.request_realpath(folder)
+    root = root or infrastructure_paths.request_realpath(folder)
     target = infrastructure_paths.request_realpath(os.path.join(folder, *parts))
     if not infrastructure_paths.inside_root(root, target):
         raise StateError(f"문서 경로가 미션 폴더 밖이거나 폴더 자체임: {name}")
@@ -110,36 +110,37 @@ def shared_documents(folder):
     return shared
 
 
-def auto_question_document(folder, name):
+def auto_question_document(folder, name, root=None, nested=False):
     try:
-        canonical, target = canonical_document_path(folder, name)
-        root = infrastructure_paths.request_realpath(folder)
+        canonical, target = canonical_document_path(folder, name, root)
+        root = root or infrastructure_paths.request_realpath(folder)
         resolved = os.path.relpath(target, root).replace(os.sep, "/")
         if os.path.normcase(canonical) != os.path.normcase(resolved) or not os.path.isfile(target):
             return False
         parts = canonical.split("/")
         if len(parts) == 1 and QUESTION_FILE.fullmatch(canonical):
             return True
+        if nested:
+            return bool(QUESTION_FILE.fullmatch(parts[-1])) and (
+                len(parts) == 2 and parts[0] == "details" or len(parts) == 3 and parts[:2] == ["details", "history"]
+            )
         if len(parts) == 2 and parts[0] == "details" and QUESTION_FILE.fullmatch(parts[1]):
-            return auto_question_document(folder, parts[1])
+            return auto_question_document(folder, parts[1], root)
         if len(parts) == 3 and parts[:2] == ["details", "history"] and QUESTION_FILE.fullmatch(parts[2]):
-            return auto_question_document(folder, parts[2])
+            return auto_question_document(folder, parts[2], root)
         return False
     except (OSError, ValueError, StateError):
         return False
 
 
 def auto_question_documents(folder):
-    names = set()
+    names, root = set(), infrastructure_paths.request_realpath(folder)
     for name in os.listdir(folder):
-        if QUESTION_FILE.fullmatch(name) and auto_question_document(folder, name):
+        if QUESTION_FILE.fullmatch(name) and auto_question_document(folder, name, root):
             names.add(name)
-            detail = f"details/{name}"
-            if auto_question_document(folder, detail):
-                names.add(detail)
-            history = f"details/history/{name}"
-            if auto_question_document(folder, history):
-                names.add(history)
+            for nested in (f"details/{name}", f"details/history/{name}"):
+                if auto_question_document(folder, nested, root, True):
+                    names.add(nested)
     return names
 
 
@@ -252,9 +253,9 @@ def stop_issues(payload, runtime):
             continue
         folder = os.path.join(state_dir, active.id)
         try:
-            root = os.path.realpath(state_dir)
-            resolved = os.path.realpath(folder)
-            if os.path.commonpath((root, resolved)) != root or resolved == root:
+            root = infrastructure_paths.request_realpath(state_dir)
+            resolved = infrastructure_paths.request_realpath(folder)
+            if not infrastructure_paths.inside_root(root, resolved):
                 raise ValueError(f"미션 폴더가 stateDir 밖을 가리킴: {folder}")
             issues = [f"{name}: {issue}" for name, _, issue in question_inspections(folder) if issue]
         except Exception as error:

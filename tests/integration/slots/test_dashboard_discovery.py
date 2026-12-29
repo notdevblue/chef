@@ -43,9 +43,17 @@ def register(registry, name, roots):
 
 def test_main_mission_is_collected(setup):
     root, _ = setup
-    mission(root)
+    folder = mission(root)
     found = [item for location in dashboard.collect(config(root)) for item in location.missions]
     assert found[0].id == "example-mission"
+    outside = root.parent / "outside.md"
+    outside.write_text("# outside\n", encoding="utf-8")
+    (folder / "mission.md").unlink()
+    try:
+        (folder / "mission.md").symlink_to(outside)
+    except OSError:
+        pytest.skip("file symlinks are unavailable")
+    assert [item for location in dashboard.collect(config(root)) for item in location.missions] == []
 
 def test_unregistered_sibling_is_not_served(setup, tmp_path):
     root, registry = setup
