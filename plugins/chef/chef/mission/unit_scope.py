@@ -30,6 +30,38 @@ def confirm_draft_only(cell, project, folder):
         for item in entries)
 
 
+def document_only(cell, project, folder):
+    entries = files(project, cell)
+    root, mission = Path(project).resolve(), Path(folder).resolve()
+    if not entries:
+        return False
+    for item in entries:
+        target = (root / item).resolve()
+        if not target.is_file() or not inside_real_root(mission, target):
+            return False
+        relative = target.relative_to(mission)
+        named = re.fullmatch(r"(?:confirm|ask)-.+\.(?:json|md)|(?:mission|spec|report)\.md", relative.name)
+        if not ((relative.parts[0] in ("details", "drafts") and target.suffix.lower() in {".md", ".json"})
+                or (len(relative.parts) == 1 and named)):
+            return False
+    return True
+
+
+def require_document_checks(project, folder, cell):
+    from chef.questions.check import check
+    from chef.verification.contracts import VerificationError
+
+    if not document_only(cell, project, folder):
+        return
+    for item in files(project, cell):
+        try:
+            issues = check(Path(project) / item).get("issues") or []
+        except (OSError, ValueError, TypeError) as error:
+            raise VerificationError(f"document machine check failed: {error}") from error
+        if issues:
+            raise VerificationError("document machine check failed: " + "; ".join(issues[:3]))
+
+
 def files(project, cell):
     if not isinstance(cell, str):
         return []

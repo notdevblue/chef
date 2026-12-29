@@ -19,7 +19,7 @@ from chef.verification.contracts import (
 )
 from chef.verification.inputs import rooted_path
 from chef.verification.plan import snapshot
-from chef.verification.receipts import validate_latest, validate_receipt
+from chef.verification.receipts import bound_receipt
 from chef.verification.scope import (
     changed_files,
     prior_review,
@@ -204,12 +204,11 @@ def record_review(
     *,
     require_structured=False,
     worker_job="",
+    inputs=None,
 ):
     if findings_count < -1 or fixed_count < -1:
         raise VerificationError("지적·해소 수는 0 이상 또는 미기록(-1)이어야 함")
-    receipt = read_json(receipt_path)
-    validate_receipt(project, folder, unit, receipt, settings=settings)
-    validate_latest(folder, unit, receipt_path)
+    receipt, receipt_name, receipt_hash = bound_receipt(project, folder, unit, receipt_path, settings, inputs)
     report = Path(evidence).resolve()
     if not report.is_file() or not reviewer.strip():
         raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
@@ -234,8 +233,8 @@ def record_review(
         "recordedAt": datetime.now(timezone.utc).isoformat(),
         "findingsCount": findings_count,
         "fixedCount": fixed_count,
-        "receipt": str(Path(receipt_path).resolve()),
-        "receiptHash": file_hash(receipt_path),
+        "receipt": receipt_name,
+        "receiptHash": receipt_hash,
         "evidence": str(report),
         "evidenceHash": file_hash(report),
         "snapshot": receipt["snapshot"],
@@ -383,22 +382,21 @@ def pending_review_start(folder, unit, history):
     return str(path.resolve()), start
 
 
-def validate_review(folder, unit, receipt_path, review_path):
+def validate_review(folder, unit, receipt_path, review_path, current=None):
     latest = read_json(Path(folder) / "verification" / f"{unit}.review.latest.json")
     if Path(latest.get("review", "")).resolve() != Path(review_path).resolve():
         raise VerificationError("마지막 리뷰 기록이 아님: 이후 리뷰 결과를 먼저 확인할 것")
     review = read_json(review_path)
-    if (
-        review.get("schema") != 1
-        or review.get("unit") != unit
-        or review.get("status") not in PASSING_REVIEW_STATUSES
-    ):
+    if review.get("schema") != 1 or review.get("unit") != unit or review.get("status") not in PASSING_REVIEW_STATUSES:
         raise VerificationError("같은 마일스톤의 clean 또는 closed-low 독립 리뷰가 필요함")
-    if review.get("receipt") != str(Path(receipt_path).resolve()) or review.get("receiptHash") != file_hash(
-        receipt_path
-    ):
+    if receipt_path:
+        if (review.get("receipt") != str(Path(receipt_path).resolve())
+                or review.get("receiptHash") != file_hash(receipt_path)):
+            raise VerificationError("리뷰 이후 검증 기록이 바뀜")
+        current = read_json(receipt_path).get("snapshot", {})
+    elif review.get("receipt"):
         raise VerificationError("리뷰 이후 검증 기록이 바뀜")
-    changed = changed_files(review.get("snapshot", {}), read_json(receipt_path).get("snapshot", {}))
+    changed = changed_files(review.get("snapshot", {}), current or {})
     if changed:
         raise VerificationError(
             f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것"
@@ -415,11 +413,5 @@ def validate_review(folder, unit, receipt_path, review_path):
         if review["findings"] or review.get("findingsCount") != 0:
             raise VerificationError(f"{review['status']} 리뷰에 미해소 지적이 있음")
     history = review_history(folder, unit)
-    if (
-        review["status"] == "closed-low"
-        and len(history) > 1
-        and history[1][1].get("inputChangedDuringReview")
-    ):
-        raise VerificationError(
-            "직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것"
-        )
+    if review["status"] == "closed-low" and len(history) > 1 and history[1][1].get("inputChangedDuringReview"):
+        raise VerificationError("직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것")

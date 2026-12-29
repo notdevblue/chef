@@ -153,12 +153,9 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     contracts.prepare_request(adapter, request, scope=owner.get("taskScopeFiles"))
     request["unitContract"] = owner["unitContract"]
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
-    if reuse:
-        brief = owner.pop("brief")
-        request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else ((("Check only. Never write, edit, or create files.\nWhat to verify:\n") if request["role"] in READ_ONLY else "") + "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
-    else:
-        request["prompt"] = extra
-    mission_spec.attach(request, owner)
+    request["prompt"] = review_results.assembled_prompt(request, owner, extra, reuse)
+    if not request.get("reviewBinding", {}).get("followup"):
+        mission_spec.attach(request, owner)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")

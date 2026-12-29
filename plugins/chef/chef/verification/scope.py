@@ -120,6 +120,16 @@ def write_scope_diff(project, folder, unit, prior, current, copies, changed):
     return str(path)
 
 
+def followup_diff(project, folder, unit, current, history):
+    prior = history[0][1] if history else {}
+    changed = changed_files(prior.get("snapshot", {}), current)
+    copies = prior.get("copies") if isinstance(prior.get("copies"), dict) else {}
+    if not changed:
+        return {"path": "", "sha256": "", "changed": []}
+    path = write_scope_diff(project, folder, unit, prior.get("snapshot", {}), current, copies, changed)
+    return {"path": path, "sha256": file_hash(path), "changed": changed}
+
+
 def review_scope_diff(project, folder, unit, plan, settings=None, write=True):
     current = snapshot(project, plan["inputs"])
     review, excluded = prior_review(project, folder, unit, plan, settings)

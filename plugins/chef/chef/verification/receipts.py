@@ -382,3 +382,14 @@ def validate_latest(folder, unit, receipt_path):
     latest = read_json(Path(folder) / "verification" / f"{unit}.latest.json")
     if Path(latest.get("receipt", "")).resolve() != Path(receipt_path).resolve():
         raise VerificationError("마지막 검증 기록이 아님: 이후 실패·재실행 결과를 먼저 확인할 것")
+
+
+def bound_receipt(project, folder, unit, receipt_path, settings, inputs):
+    if receipt_path:
+        receipt = read_json(receipt_path)
+        validate_receipt(project, folder, unit, receipt, settings=settings)
+        validate_latest(folder, unit, receipt_path)
+        return receipt, str(Path(receipt_path).resolve()), file_hash(receipt_path)
+    if not inputs:
+        raise VerificationError("통과한 같은 마일스톤의 검증 기록이 필요함")
+    return {"snapshot": snapshot(project, inputs), "plan": {"inputs": list(inputs)}, "runner": ""}, "", ""

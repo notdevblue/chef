@@ -18,9 +18,9 @@ Gate approvals are `confirm-*` records. `ask-*` is only for questions between ga
 SessionStart repeats this section while a mission is ACTIVE.
 
 - Enter with `mission enter` before any project write. When the user asks for a mission, enter at any size; S opens with `--force-tier`.
-- The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role.
+- The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role. The coordinator may apply answer-driven document edits, then one narrow re-review.
 - During a mission, delegate with `dispatch` only. Agent/Task is blocked (`mission_dispatch`). A host-disabled role is `runtime_disabled`. A model from another runtime is `foreign_model`.
-- An author does not judge its own work. A revision that applies user answers or changes a contract returns to the author and gets a deep review before publish.
+- An author does not judge its own work. Confirm and plan documents get machine checks plus one small independent semantic review. Unchanged text reopens only for evidenced Medium+. Suggestions do not block and are not applied in the loop.
 - A, B, and C are the user's approvals. Do not skip, infer, or self-approve them. Only the user waives one, for one mission, recorded with `decision add`.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
 - Three review rounds or a passed timebox means stop, diagnose, and ask; it never permits publishing without review.
@@ -65,7 +65,7 @@ Do not edit a TSV or question JSON to force a result. Other flags are in `chef <
 
 The unit brief is the prompt. Config chooses the runtime, model, and effort. Dispatch every role with `dispatch <unit> --role <role>`. A new host call launches another same-role job; the same call collects it. Read-only jobs may overlap. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
-Verification always runs with `dispatch <unit> --role verifier`. Only that path writes the receipt `complete` needs.
+Code units verify with `dispatch <unit> --role verifier`. Document-only units run machine checks, then review. Follow-up document review uses the prior findings and the diff; `stages.followup` chooses the model.
 
 ## Work
 

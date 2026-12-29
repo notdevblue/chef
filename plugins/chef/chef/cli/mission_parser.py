@@ -195,6 +195,8 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
         "--findings-input", default="", help="지적 id·kind·origin(·severity)·resolvedIds JSON 파일 또는 stdin(-)"
     )
     review.add_argument("--resolved-id", action="append", default=[], help="diff에서 해소를 확인한 id (closed-low)")
+    review.add_argument("--apply-suggestions", action="store_true",
+                        help="record suggestion-only edits after a passing review")
     leaf(sub, "review-open", handlers.cmd_review_open).add_argument("id")
     start = leaf(sub, "review-start", handlers.cmd_review_start)
     start.add_argument("id")
@@ -204,7 +206,8 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     scope.add_argument("--plan", required=not unified, help="defaults to the registered unit plan in chef")
     complete = leaf(sub, "complete", handlers.cmd_complete)
     complete.add_argument("id")
-    for field in ("receipt", "review", "done-evidence"):
+    complete.add_argument("--receipt")
+    for field in ("review", "done-evidence"):
         complete.add_argument(f"--{field}", required=True)
 
     mission = sub.add_parser("mission").add_subparsers(dest="action", required=True)

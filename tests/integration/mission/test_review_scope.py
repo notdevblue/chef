@@ -11,7 +11,9 @@ from chef.verification.scope import (
     RUNNER_CHANGED,
     format_review_scope,
     review_scope_diff,
+    write_scope_diff,
 )
+from chef.workers.review_results import assembled_prompt, prepare
 from tests.support import open_mission, verify_mission
 
 
@@ -80,3 +82,39 @@ def test_review_scope_separates_baseline_exclusion(tmp_path, monkeypatch, capsys
     assert "src.py" in lines and "extra.txt" in lines
     assert mission_state.main(["review-scope", "M1", "--plan", str(root / "plan.json")]) == 0
     assert PLAN_CHANGED in capsys.readouterr().out
+    monkeypatch.setattr("chef.verification.scope.write_scope_diff", write_scope_diff)
+
+    details = folder / "details"
+    details.mkdir(exist_ok=True)
+    plan_doc = details / "plan.md"
+    plan_doc.write_text("# Plan\n\nKeep the orchard count.\n", encoding="utf-8")
+    relative = plan_doc.relative_to(root).as_posix()
+    assert mission_state.main([
+        "unit", "add", "P1", "--goal", "계획", "--files", json.dumps([relative]), "--done", "문서",
+        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+    ]) == 0
+    owner = {"state": str(folder.parent), "mission": folder.name}
+    brief = {"goal": "계획", "files": relative, "done": "문서", "verify": "none", "forbid": "submit", "human": ""}
+    first_req = {"project": str(root), "unit": "P1", "role": "reviewer-small", "reviewKind": "unit",
+                 "inputPaths": [], "prompt": "review the plan"}
+    first = prepare(first_req, owner, {}, "review the plan")
+    assert not first_req["reviewBinding"].get("followup") and not first_req["reviewBinding"]["receipt"]
+    assert "계획" in assembled_prompt(first_req, {**owner, "brief": brief}, first, True)
+    evidence.write_text("document reviewed\n", encoding="utf-8")
+    source = root / "doc-findings.json"
+    source.write_text(json.dumps({
+        "schema": 1, "resolvedIds": [], "suggestions": [],
+        "findings": [{"id": "D1", "kind": "defect", "origin": "new", "severity": "medium",
+                      "reason": "missing harvest", "evidence": f"{relative}:3"}],
+    }), encoding="utf-8")
+    record_review(root, folder, "P1", "", evidence, "reviewer", "unit", "findings",
+                  findings_input=source, inputs=[relative])
+    plan_doc.write_text("# Plan\n\nKeep the orchard count after harvest.\n", encoding="utf-8")
+    follow_req = {"project": str(root), "unit": "P1", "role": "reviewer-small", "reviewKind": "unit",
+                  "inputPaths": [], "prompt": "review the plan"}
+    follow = prepare(follow_req, owner, {}, "review the plan")
+    diff = Path(follow_req["reviewBinding"]["followupDiff"]["path"])
+    prompt = assembled_prompt(follow_req, {**owner, "brief": brief}, follow, True)
+    spec = (folder / "spec.md").read_text(encoding="utf-8")
+    assert follow_req["reviewBinding"]["followup"] and diff.is_file() and "harvest" in diff.read_text(encoding="utf-8")
+    assert "D1" in prompt and "계획" not in prompt and spec.strip() not in prompt

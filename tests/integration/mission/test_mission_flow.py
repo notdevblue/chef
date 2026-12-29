@@ -154,12 +154,70 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     stored["status"] = "closed-low"
     Path(path).write_text(json.dumps(stored), encoding="utf-8")
     validate_review(folder, "M1", receipt, path)
+    (root / "src.py").write_text("value = 1  # keep the count label\n", encoding="utf-8")
+    assert mission_state.main([
+        "complete", "M1", "--receipt", str(receipt), "--review", path, "--done-evidence", "checked",
+    ]) != 0
+    code, receipt = verify_mission(root, folder)
+    assert code == 0
+    assert mission_state.main([
+        "complete", "M1", "--receipt", str(receipt), "--review", path, "--done-evidence", "checked",
+    ]) != 0
+    note = root / "apply.txt"
+    note.write_text("applied recorded suggestions\n", encoding="utf-8")
+    assert mission_state.main([
+        "review", "M1", "--apply-suggestions", "--receipt", str(receipt),
+        "--evidence", str(note), "--reviewer", "coordinator",
+    ]) == 0
+    path = json.loads((folder / "verification/M1.review.latest.json").read_text(encoding="utf-8"))["review"]
     assert mission_state.main([
         "complete", "M1", "--receipt", str(receipt), "--review", path, "--done-evidence", "checked",
     ]) == 0
     assert mission_state.main([
         "unit", "add", "M2", "--goal", "조사", "--files", "notes.txt", "--done", "기록",
         "--verify", "none", "--timebox", "30", "--forbid", "submit",
+    ]) == 0
+    details = folder / "details"
+    details.mkdir(exist_ok=True)
+    plan_doc = details / "plan.md"
+    plan_doc.write_text("# Plan\n\nKeep the orchard count in fruit.txt.\n", encoding="utf-8")
+    relative = plan_doc.relative_to(root).as_posix()
+    assert mission_state.main([
+        "unit", "add", "P1", "--goal", "계획", "--files", json.dumps([relative]), "--done", "문서",
+        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+    ]) == 0
+    assert mission_state.main(["unit", "set", "P1", "--status", "doing"]) == 0
+    evidence = root / "doc-review.txt"
+    evidence.write_text("document reviewed\n", encoding="utf-8")
+    findings = root / "doc-findings.json"
+    findings.write_text(json.dumps({
+        "schema": 1, "findings": [_finding("D1", "medium")], "resolvedIds": [],
+        "suggestions": [{"id": "S1", "reason": "tighten the heading"}],
+    }), encoding="utf-8")
+    assert mission_state.main([
+        "review", "P1", "--evidence", str(evidence), "--reviewer", "reviewer",
+        "--kind", "unit", "--status", "findings", "--findings-input", str(findings),
+    ]) == 0
+    plan_doc.write_text("# Plan\n\nKeep the orchard count in fruit.txt after the harvest.\n", encoding="utf-8")
+    resolved = root / "doc-resolved.json"
+    resolved.write_text(json.dumps({
+        "schema": 1, "findings": [], "resolvedIds": ["D1"],
+        "suggestions": [{"id": "S1", "reason": "tighten the heading"}],
+    }), encoding="utf-8")
+    assert mission_state.main([
+        "review", "P1", "--evidence", str(evidence), "--reviewer", "reviewer",
+        "--kind", "unit", "--status", "clean", "--findings-input", str(resolved),
+    ]) == 0
+    plan_doc.write_text("# Plan\n\nKeep the orchard count in fruit.txt after harvest.\n", encoding="utf-8")
+    assert mission_state.main(["complete", "P1", "--review", json.loads(
+        (folder / "verification/P1.review.latest.json").read_text(encoding="utf-8"))["review"],
+        "--done-evidence", "checked"]) != 0
+    assert mission_state.main([
+        "review", "P1", "--apply-suggestions", "--evidence", str(evidence), "--reviewer", "coordinator",
+    ]) == 0
+    review_path = json.loads((folder / "verification/P1.review.latest.json").read_text(encoding="utf-8"))["review"]
+    assert mission_state.main([
+        "complete", "P1", "--review", review_path, "--done-evidence", "checked",
     ]) == 0
     assert mission_state.main(["unit", "set", "M2", "--status", "held"]) == 0
     confirm = _draft(folder, "confirm-C", "확인 C", "Accept the orchard result.")
