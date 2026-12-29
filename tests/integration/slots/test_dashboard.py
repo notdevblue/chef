@@ -110,3 +110,27 @@ def test_private_alias_is_not_served(world):
     assert ">main</span>" in card and ">메인</span>" not in card
     detail = world.get("/mission?slot=main&id=run-1")[1]
     assert detail.index('class="work-section ask"><h2>내 결정') < detail.index("<h2>목표")
+    closed = world.mission("slot1", "closed-1")
+    (closed / "mission.md").write_text("# 닫힌 미션\n\n상태: 닫힘\n현재 단계: impl\n\n## 목표\n\n목표\n", encoding="utf-8")
+    (closed / "units.tsv").write_text(
+        "id\tgoal\tfiles\tdone\tverify\ttimebox\tforbid\thuman\tafter\tunit\tstarted\tstatus\n"
+        "u1\tgoal\t-\tdone\t-\t-\t-\t-\t-\t-\t-\tdone\n",
+        encoding="utf-8",
+    )
+    question = closed / "ask-closed.md"
+    question.write_text("# 닫힌 질문\n", encoding="utf-8")
+    os.utime(closed / "mission.md", (1_700_000_000, 1_700_000_000))
+    os.utime(closed / "units.tsv", (1_700_000_100, 1_700_000_100))
+    os.utime(question, (1_700_000_200, 1_700_000_200))
+    found = next(item for location in dashboard.collect(world.config, overview=True) for item in location.missions if item.id == "closed-1")
+    assert found.state_updated == 1_700_000_100
+    overview = world.get("/")[1]
+    assert "닫힌 미션" in overview and "remaining-more" not in overview
+    (world.slot_root / "slot1" / "_My" / "missions" / "aliases" / "units.tsv").write_text(
+        "id\tgoal\tfiles\tdone\tverify\ttimebox\tforbid\thuman\tafter\tunit\tstarted\tstatus\n"
+        "u1\t남은 일\t-\t아직\t-\t-\t-\t-\t-\t-\t-\ttodo\n",
+        encoding="utf-8",
+    )
+    running = world.get("/")[1]
+    assert "남은 1개" in running and "remaining-more" not in running
+    assert "남은 작업" in world.get("/mission?slot=slot1&id=aliases")[1]
