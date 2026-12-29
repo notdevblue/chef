@@ -80,17 +80,12 @@ def settle_low_findings(path, history):
     resolved = list(resolved)
     prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])} if history else {}
     blocking_ids = {item.get("id") for item in blocking if isinstance(item, dict)}
+    low_ids = {item.get("id") for item in lows}
     for identity, finding in prior_open.items():
-        if finding.get("severity") == "low" and identity not in blocking_ids and identity not in resolved:
+        if identity not in blocking_ids and identity not in resolved and (
+                finding.get("severity") == "low" or identity in low_ids):
             resolved.append(identity)
     return {**source, "findings": blocking, "resolvedIds": resolved, "suggestions": [*suggestions, *lows]}
-
-
-def lowered_severity(previous, current):
-    before, after = previous.get("severity"), current.get("severity")
-    if before not in SEVERITIES:
-        return False
-    return after not in SEVERITIES or SEVERITIES.index(after) > SEVERITIES.index(before)
 
 
 def structured_findings(path, history, status, findings_count, fixed_count, *, require_structured=False):
@@ -112,16 +107,11 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     for _, review in reversed(history):
         known.update({finding["id"]: finding for finding in review.get("findings", [])})
         ever_resolved.update(review.get("resolvedIds", []))
-    prior_open = {}
-    if history:
-        prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])}
+    prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])} if history else {}
     ids = set()
     for finding in findings:
-        if (
-            not isinstance(finding, dict)
-            or not isinstance(finding.get("id"), str)
-            or not finding["id"].strip()
-        ):
+        if (not isinstance(finding, dict) or not isinstance(finding.get("id"), str)
+                or not finding["id"].strip()):
             raise VerificationError("지적 id 가 필요함")
         identity = finding["id"]
         if identity in ids or identity in resolved:
@@ -148,10 +138,6 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
             related = finding.get("relatedId", identity)
             if not isinstance(related, str) or related not in known:
                 raise VerificationError("반복 지적은 이전 관련 id·이유가 필요함")
-            if known[related]["kind"] != finding["kind"]:
-                raise VerificationError("같은 지적 id 의 kind 를 바꿀 수 없음")
-            if origin == "unresolved" and lowered_severity(known[related], finding):
-                raise VerificationError("같은 지적 id 의 severity 를 낮출 수 없음")
             if origin == "unresolved" and (identity not in prior_open or related != identity):
                 raise VerificationError("unresolved 는 직전 미해소 지적이어야 함")
             if origin == "regression" and (

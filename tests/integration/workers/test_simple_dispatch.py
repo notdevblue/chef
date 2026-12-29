@@ -128,7 +128,7 @@ def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
         dispatch.execute(argv)
     assert launches == []
 
-def test_owner_and_unit_changes_are_checked_again_before_execution(project):
+def test_owner_and_unit_changes_are_checked_again_before_execution(project, monkeypatch, capsys):
     root, launches = project
     argv = ["R1", "--role", "researcher"]
     payload = host(root, argv)
@@ -142,6 +142,21 @@ def test_owner_and_unit_changes_are_checked_again_before_execution(project):
     units = root / "state/sample/units.tsv"
     units.write_text(units.read_text().replace("Read the fruit count", "Read another count"))
     assert "brief changed" in mission.decide(payload).deny
+    job = Store(root / "state/sample/workers").list()[0]
+    marker = controller.attempt_directory(Store(root / "state/sample/workers"), job) / "review-record.json"
+    blocked = {**job, "status": "completed", "reviewRecord": {
+        "status": "blocked", "error": "review record refused", "path": str(marker)}}
+    monkeypatch.setattr(dispatch, "execute", lambda argv: blocked)
+    assert not mission.decide(host(root, argv, tool_use_id="blocked-record")).deny
+    capsys.readouterr()
+    assert dispatch.main(argv) == 1
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["reviewRecord"]["error"] == blocked["reviewRecord"]["error"]
+    assert printed["reviewRecord"]["path"] == str(marker)
+    from chef.workers.cli import summary
+    worker = summary(blocked, Store(root / "state/sample/workers"))
+    assert worker["reviewRecord"]["error"] == blocked["reviewRecord"]["error"]
+    assert worker["reviewRecord"]["path"] == str(marker)
 
 def test_explicit_retry_and_status_use_the_saved_unit_handle(project, monkeypatch):
     root, launches = project

@@ -89,7 +89,6 @@ from chef.verification.reviews import (
     changed_files,
     copy_snapshot_files,
     copy_store,
-    lowered_severity,
     pending_review_start,
     prior_review,
     read_copy,
