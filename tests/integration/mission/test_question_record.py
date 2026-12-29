@@ -132,3 +132,16 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     })
     assert withdrawn["items"][0]["status"] == "withdrawn"
     require_mission_progress(str(tmp_path))
+    mixed = publish(tmp_path, "ask-mixed.md", "혼합 결정", [("범위", "answered"), ("일정", "withdrawn")], answer="Keep the fictional range.")
+    answered = publish(tmp_path, "ask-done.md", "완료 결정", [("범위", "answered"), ("일정", "answered")], answer="Keep the fictional range.")
+    mixed_md, answered_md = question_records.render_document(mixed), question_records.render_document(answered)
+    mixed_header = next(line for line in mixed_md.splitlines() if " · 미답 " in line)
+    answered_header = next(line for line in answered_md.splitlines() if " · 미답 " in line)
+    assert mixed_header.split(" · ", 1)[0] == answered_header.split(" · ", 1)[0]
+    summary = question_records.summarize_document(mixed)
+    assert not summary.pending and any(item.status == "withdrawn" for item in summary.items)
+    old = mixed_md.replace(mixed_header, mixed_header.replace(
+        mixed_header.split(": ", 1)[1].split(" · ", 1)[0], question_records.STATUS_LABELS["withdrawn"], 1), 1)
+    assert question_records.matches_current_render(mixed, old)
+    summary, issue = question_records.inspect_document(str(tmp_path), "ask-mixed.md", old)
+    assert not issue and not summary.pending
