@@ -1,5 +1,7 @@
 """Service boundaries reject conflicts before a worker starts."""
 import json
+import subprocess
+import time
 
 import pytest
 
@@ -7,7 +9,7 @@ from chef.cli import doctor
 from chef.guards import subagents
 from chef.infrastructure import user_config
 from chef.runtimes import accounts
-from chef.workers import cli, config_cli, dispatch, policy, profiles, role_settings, routing
+from chef.workers import backends, cli, config_cli, dispatch, policy, profiles, role_settings, routing
 from chef.workers.store import Store
 from types import SimpleNamespace
 
@@ -99,8 +101,19 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch
         store.reserve({**request, "unit": "limited"}, [_service(runtime, available=False)
                                                        for runtime in role_settings.RUNTIMES])
     assert caught.value.code == "rate_limited" and caught.value.retry_after == 40
+    started = time.time()
     expiries = [store.note_rate_limit(runtime, {"errorCode": "rate_limited"})["retryAfter"]
                 for runtime in ("claude", "grok")]
+    assert all(started + routing.RATE_LIMIT_COOLDOWN - 1 <= expiry <= time.time() + routing.RATE_LIMIT_COOLDOWN
+               for expiry in expiries)
+    delayed = store.note_rate_limit("claude", {"errorCode": "rate_limited", "retryAfter": 42}, profile="orchard")
+    assert started + 41 <= delayed["retryAfter"] <= time.time() + 43
+    parsed = backends.parse_result("codex", subprocess.CompletedProcess(
+        [], 1, json.dumps({"type": "turn.failed", "error": {
+            "code": "usage_limit_reached", "retry_after_seconds": 42}}), ""), "dev-small")
+    bare = backends.parse_result("codex", subprocess.CompletedProcess(
+        [], 1, json.dumps({"type": "turn.failed", "error": {"code": "usage_limit_reached"}}), ""), "dev-small")
+    assert parsed.get("retryAfter") == 42 and "retryAfter" not in bare
     missing = {"runtime": "codex", "available": False, "roles": ["dev-small"], "tools": [],
                "error": "codex CLI is not on PATH", "rolePriority": 100}
     with pytest.raises(role_settings.RoutingError) as mixed:

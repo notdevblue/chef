@@ -1,5 +1,7 @@
 """Role routing by priority, validated quality, service-health backoff, and rotation."""
 
+import time
+
 from chef.roles.tool_policy import covers
 
 RUNTIMES = ("claude", "codex", "grok")
@@ -8,6 +10,7 @@ ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall"
            "verify": "verifier", "review": "code-reviewer", "audit": "code-reviewer",
            "reviewSmall": "reviewer-small"}
 MIN_QUALITY_SAMPLES = 5
+RATE_LIMIT_COOLDOWN = 5 * 3600
 
 
 def known_preference(value):
@@ -172,6 +175,15 @@ def unavailable_error(candidates, message="no available worker satisfies the rol
         error.code = "worker_unavailable"
         error.unavailable = rows
     return error
+
+
+def rate_limit_until(evidence, clock=None):
+    """Honor a parsed provider retry delay; otherwise cool the account down for five hours."""
+    now = time.time() if clock is None else clock
+    retry = evidence.get("retryAfter") if isinstance(evidence, dict) else None
+    if type(retry) in (int, float) and retry >= 0:
+        return now + retry
+    return now + RATE_LIMIT_COOLDOWN
 
 
 def unavailable_failure(candidates):
