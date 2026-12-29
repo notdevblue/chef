@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from chef.infrastructure.paths import inside_mission_folder
 from chef.infrastructure.storage import atomic_write_json
 
 RUNNER_VERSION = 2
@@ -66,7 +67,9 @@ INSPECT_CHARS = 240
 
 
 def write_json(path, value):
-    atomic_write_json(path, value, newline=None, create_parents=True, creation_mode=0o666)
+    atomic_write_json(
+        path, value, newline=None, create_parents=inside_mission_folder(path), creation_mode=0o666
+    )
 
 
 def utc_now():

@@ -81,17 +81,18 @@ def prepare(request, owner, settings, prompt):
         diff = followup_diff(request["project"], folder, row["id"], receipt["snapshot"], history)
         binding.update(followup=True, followupDiff=diff)
         extra = "Resolve each prior finding and review only the diff.\n" + "\n".join(
-            f"{item.get('id')}: {item.get('reason')}" for item in history[0][1].get("findings") or []
-            if isinstance(item, dict)) + f"\nDiff: {diff['path'] or 'none'}"
+            f"{item.get('id')}: {item.get('reason')}"
+            for item in history[0][1].get("findings") or []
+            if isinstance(item, dict)
+        ) + f"\nDiff: {diff['path'] or 'none'}"
         if diff["path"] and inside_real_root(request["project"], diff["path"]):
             relative = Path(diff["path"]).resolve().relative_to(Path(request["project"]).resolve()).as_posix()
             request["inputPaths"] = [*request.get("inputPaths", []), relative]
     request.update(independent=True, reviewBinding=binding,
                    inputPaths=[*request.get("inputPaths", []), *receipt["plan"]["inputs"]])
-    if extra:
-        return extra
     receipt_line = f"Verified receipt: {binding['receipt']}\n" if binding["receipt"] else ""
-    return f"{prompt}\n\n{OUTPUT}\n{receipt_line}Previous review: {binding['previousReview'] or 'none'}"
+    body = extra or prompt
+    return f"{body}\n\n{OUTPUT}\n{receipt_line}Previous review: {binding['previousReview'] or 'none'}"
 
 
 def assembled_prompt(request, owner, extra, reuse):

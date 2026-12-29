@@ -4,6 +4,7 @@ import os
 from datetime import datetime
 
 from chef.guards import mission as mission_guard
+from chef.infrastructure.paths import inside_mission_folder
 from chef.infrastructure.storage import atomic_write_text
 from chef.mission.contracts import (
     HEADER_FIELD, LEDGER_FILE, LEDGER_HEADER, NONE_CELL, StateError, UNIT_HEADER, UNITS_FILE,
@@ -23,7 +24,7 @@ def read_text(path):
 
 
 def write_text(path, text):
-    atomic_write_text(path, text, create_parents=True, creation_mode=0o666)
+    atomic_write_text(path, text, create_parents=inside_mission_folder(path), creation_mode=0o666)
 
 
 def read_table(path, header):

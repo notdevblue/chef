@@ -10,6 +10,19 @@ def normalize(path):
     return os.path.normpath(str(path))
 
 
+def inside_mission_folder(path):
+    current = os.path.dirname(os.path.abspath(os.fspath(path)))
+    while True:
+        if os.path.isfile(os.path.join(current, "mission.md")) and os.path.isfile(
+            os.path.join(current, "units.tsv")
+        ):
+            return True
+        parent = os.path.dirname(current)
+        if parent == current:
+            return False
+        current = parent
+
+
 def volume_identity(info):
     """Volume and file id for a key that a process on another Python reads back.
 

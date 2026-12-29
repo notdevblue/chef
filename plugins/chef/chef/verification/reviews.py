@@ -32,6 +32,7 @@ from chef.verification.scope import (
     write_scope_diff,
 )
 
+
 def review_history(folder, unit):
     latest = Path(folder) / "verification" / f"{unit}.review.latest.json"
     if not latest.exists():
@@ -105,7 +106,9 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     suggestions = source.get("suggestions", [])
     if not isinstance(findings, list) or not isinstance(resolved, list) or not isinstance(suggestions, list):
         raise VerificationError("findings·resolvedIds·suggestions 는 배열이어야 함")
-    if not all(isinstance(item, str) and item.strip() for item in resolved) or len(resolved) != len(set(resolved)):
+    if not all(isinstance(item, str) and item.strip() for item in resolved) or len(resolved) != len(
+        set(resolved)
+    ):
         raise VerificationError("resolvedIds 는 중복 없는 id 배열이어야 함")
     known, ever_resolved = {}, set()
     for _, review in reversed(history):
@@ -116,14 +119,20 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
         prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])}
     ids = set()
     for finding in findings:
-        if not isinstance(finding, dict) or not isinstance(finding.get("id"), str) or not finding["id"].strip():
+        if (
+            not isinstance(finding, dict)
+            or not isinstance(finding.get("id"), str)
+            or not finding["id"].strip()
+        ):
             raise VerificationError("지적 id 가 필요함")
         identity = finding["id"]
         if identity in ids or identity in resolved:
             raise VerificationError("지적 id 중복 또는 해소·미해소 충돌")
         ids.add(identity)
         if finding.get("kind") not in ("defect", "rule_violation"):
-            raise VerificationError("지적 kind 는 defect 또는 rule_violation 이어야 함; 제안은 suggestions 사용")
+            raise VerificationError(
+                "지적 kind 는 defect 또는 rule_violation 이어야 함; 제안은 suggestions 사용"
+            )
         if "severity" in finding and finding["severity"] not in SEVERITIES:
             raise VerificationError("지적 severity 는 critical·high·medium·low 이어야 함")
         if require_structured:
@@ -147,7 +156,9 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
                 raise VerificationError("같은 지적 id 의 severity 를 낮출 수 없음")
             if origin == "unresolved" and (identity not in prior_open or related != identity):
                 raise VerificationError("unresolved 는 직전 미해소 지적이어야 함")
-            if origin == "regression" and (identity in known or related not in ever_resolved or related in prior_open):
+            if origin == "regression" and (
+                identity in known or related not in ever_resolved or related in prior_open
+            ):
                 raise VerificationError("regression 은 새 id 와 이전 해소 지적의 relatedId 가 필요함")
         else:
             raise VerificationError("지적 origin 은 new·unresolved·regression 이어야 함")
@@ -180,9 +191,24 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     return result
 
 
-def record_review(project, folder, unit, receipt_path, evidence, reviewer, kind, status,
-                  findings_count=-1, fixed_count=-1, findings_input="", settings=None, *,
-                  require_structured=False, worker_job="", inputs=None):
+def record_review(
+    project,
+    folder,
+    unit,
+    receipt_path,
+    evidence,
+    reviewer,
+    kind,
+    status,
+    findings_count=-1,
+    fixed_count=-1,
+    findings_input="",
+    settings=None,
+    *,
+    require_structured=False,
+    worker_job="",
+    inputs=None,
+):
     if findings_count < -1 or fixed_count < -1:
         raise VerificationError("지적·해소 수는 0 이상 또는 미기록(-1)이어야 함")
     if receipt_path:
@@ -192,38 +218,71 @@ def record_review(project, folder, unit, receipt_path, evidence, reviewer, kind,
         receipt_name, receipt_hash = str(Path(receipt_path).resolve()), file_hash(receipt_path)
         current, plan, runner = receipt["snapshot"], receipt["plan"], receipt["runner"]
     elif inputs:
-        current, plan, runner, receipt_name, receipt_hash = snapshot(project, inputs), {"inputs": list(inputs)}, "", "", ""
+        current = snapshot(project, inputs)
+        plan, runner, receipt_name, receipt_hash = {"inputs": list(inputs)}, "", "", ""
     else:
         raise VerificationError("통과한 같은 마일스톤의 검증 기록이 필요함")
     report = Path(evidence).resolve()
     if not report.is_file() or not reviewer.strip():
         raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
     history = review_history(folder, unit)
-    if not findings_input and ((status in PASSING_REVIEW_STATUSES and findings_count > 0)
-                               or (status == "findings" and findings_count == 0)):
+    if not findings_input and (
+        status in PASSING_REVIEW_STATUSES
+        and findings_count > 0
+        or status == "findings"
+        and findings_count == 0
+    ):
         raise VerificationError("리뷰 상태와 남은 지적 수가 다름")
     if status == "closed-low" and not findings_input:
         raise VerificationError("closed-low 는 직전 지적을 해소한 findings-input 이 필요함")
     if not findings_input and history and history[0][1].get("findings"):
         raise VerificationError("직전 구조화된 미해소 지적은 findings-input 으로 해소·이월해야 함")
-    review = {"schema": 1, "unit": unit, "kind": kind, "status": status, "reviewer": reviewer,
-              "recordedAt": datetime.now(timezone.utc).isoformat(), "findingsCount": findings_count,
-              "fixedCount": fixed_count, "receipt": receipt_name, "receiptHash": receipt_hash,
-              "evidence": str(report), "evidenceHash": file_hash(report), "snapshot": current,
-              "planHash": digest(plan), "runner": runner, "round": len(history) + 1,
-              "previousReview": "", "previousReviewHash": "", "diagnostics": []}
+    review = {
+        "schema": 1,
+        "unit": unit,
+        "kind": kind,
+        "status": status,
+        "reviewer": reviewer,
+        "recordedAt": datetime.now(timezone.utc).isoformat(),
+        "findingsCount": findings_count,
+        "fixedCount": fixed_count,
+        "receipt": receipt_name,
+        "receiptHash": receipt_hash,
+        "evidence": str(report),
+        "evidenceHash": file_hash(report),
+        "snapshot": current,
+        "planHash": digest(plan),
+        "runner": runner,
+        "round": len(history) + 1,
+        "previousReview": "",
+        "previousReviewHash": "",
+        "diagnostics": [],
+    }
     if worker_job:
         review["workerJob"] = worker_job
     if history:
         review["previousReview"] = history[0][0]
         review["previousReviewHash"] = file_hash(history[0][0])
     if findings_input:
-        review.update(structured_findings(findings_input, history, status, findings_count, fixed_count,
-                                          require_structured=require_structured))
+        review.update(
+            structured_findings(
+                findings_input, history, status, findings_count, fixed_count,
+                require_structured=require_structured,
+            )
+        )
         if not review["findings"] and review["status"] != "clean":
             review["status"] = status = "clean"
-    fails, stamp = next((i for i, (_, item) in enumerate(history) if item.get("status") in PASSING_REVIEW_STATUSES), len(history)), history[0][1].get("recordedAt", "") if history else ""
-    if review["status"] not in PASSING_REVIEW_STATUSES and fails >= 3 and not any(answer.get("at", "") > stamp and any(update.get("status") == "answered" for update in answer.get("updates") or []) for path in (Path(folder) / "questions").glob("*.json") for answer in read_json(path).get("answers") or []):
+    fails = next(
+        (i for i, (_, item) in enumerate(history) if item.get("status") in PASSING_REVIEW_STATUSES),
+        len(history),
+    )
+    stamp = history[0][1].get("recordedAt", "") if history else ""
+    if review["status"] not in PASSING_REVIEW_STATUSES and fails >= 3 and not any(
+        answer.get("at", "") > stamp
+        and any(update.get("status") == "answered" for update in answer.get("updates") or [])
+        for path in (Path(folder) / "questions").glob("*.json")
+        for answer in read_json(path).get("answers") or []
+    ):
         raise VerificationError("리뷰 3회 실패 뒤에는 사용자 답변이 있어야 다시 검토할 수 있음")
     if review["round"] >= 3 and status not in PASSING_REVIEW_STATUSES:
         review["diagnostics"].append("리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것")
@@ -236,15 +295,22 @@ def record_review(project, folder, unit, receipt_path, evidence, reviewer, kind,
         if worker_job and start.get("snapshot") != current:
             raise VerificationError("리뷰 시작 기록이 워커 검증 입력과 다름: review-start 를 다시 기록할 것")
         if start.get("inputs") != plan.get("inputs"):
-            raise VerificationError("리뷰 시작 기록의 inputs 가 검증 계획과 다름: review-start 를 다시 기록할 것")
-        review.update(snapshot=start["snapshot"], copies=start["copies"], reviewStart=start_path,
-                      reviewStartHash=file_hash(start_path))
+            raise VerificationError(
+                "리뷰 시작 기록의 inputs 가 검증 계획과 다름: review-start 를 다시 기록할 것"
+            )
+        review.update(
+            snapshot=start["snapshot"],
+            copies=start["copies"],
+            reviewStart=start_path,
+            reviewStartHash=file_hash(start_path),
+        )
         changed = changed_files(start["snapshot"], current)
         if changed:
             review["inputChangedDuringReview"] = changed
             review["diagnostics"].append(
                 f"리뷰 중 입력 변경 {len(changed)}개({', '.join(changed[:5])}): 리뷰는 시작 시점 기준으로 기록함; "
-                "변경분은 다음 review-scope 범위에 들어가며 재리뷰 전에는 complete 할 수 없음")
+                "변경분은 다음 review-scope 범위에 들어가며 재리뷰 전에는 complete 할 수 없음"
+            )
     else:
         review["copies"] = copy_snapshot_files(project, current, copy_store(folder, unit))
     if isinstance(findings_input, dict):
@@ -314,10 +380,15 @@ def record_review_start(project, folder, unit, plan):
     directory = Path(folder) / "verification"
     directory.mkdir(exist_ok=True)
     name = f"{unit}-reviewstart-{uuid.uuid4().hex}"
-    start = {"schema": 1, "unit": unit, "recordedAt": datetime.now(timezone.utc).isoformat(),
-             "inputs": plan["inputs"], "snapshot": files,
-             "copies": copy_snapshot_files(project, files, copy_store(folder, unit)),
-             "previousReview": history[0][0] if history else ""}
+    start = {
+        "schema": 1,
+        "unit": unit,
+        "recordedAt": datetime.now(timezone.utc).isoformat(),
+        "inputs": plan["inputs"],
+        "snapshot": files,
+        "copies": copy_snapshot_files(project, files, copy_store(folder, unit)),
+        "previousReview": history[0][0] if history else "",
+    }
     path = directory / f"{name}.json"
     write_json(path, start)
     write_json(directory / f"{unit}.review-start.latest.json", {"reviewStart": str(path)})
@@ -342,7 +413,11 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
     if Path(latest.get("review", "")).resolve() != Path(review_path).resolve():
         raise VerificationError("마지막 리뷰 기록이 아님: 이후 리뷰 결과를 먼저 확인할 것")
     review = read_json(review_path)
-    if review.get("schema") != 1 or review.get("unit") != unit or review.get("status") not in PASSING_REVIEW_STATUSES:
+    if (
+        review.get("schema") != 1
+        or review.get("unit") != unit
+        or review.get("status") not in PASSING_REVIEW_STATUSES
+    ):
         raise VerificationError("같은 마일스톤의 clean 또는 closed-low 독립 리뷰가 필요함")
     if receipt_path:
         if (review.get("receipt") != str(Path(receipt_path).resolve())
@@ -353,7 +428,9 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
         raise VerificationError("리뷰 이후 검증 기록이 바뀜")
     changed = changed_files(review.get("snapshot", {}), current or {})
     if changed:
-        raise VerificationError(f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것")
+        raise VerificationError(
+            f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것"
+        )
     if review["status"] == "closed-low" and "findings" not in review:
         raise VerificationError("closed-low 리뷰에 구조화된 지적 기록이 필요함")
     evidence = Path(review.get("evidence", ""))
@@ -366,8 +443,14 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
         if review["findings"] or review.get("findingsCount") != 0:
             raise VerificationError(f"{review['status']} 리뷰에 미해소 지적이 있음")
     history = review_history(folder, unit)
-    if review["status"] == "closed-low" and len(history) > 1 and history[1][1].get("inputChangedDuringReview"):
-        raise VerificationError("직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것")
+    if (
+        review["status"] == "closed-low"
+        and len(history) > 1
+        and history[1][1].get("inputChangedDuringReview")
+    ):
+        raise VerificationError(
+            "직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것"
+        )
 
 
 def completion_gate(project, folder, row, receipt_path, review_path, settings):

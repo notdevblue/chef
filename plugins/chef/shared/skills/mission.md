@@ -65,7 +65,7 @@ Do not edit a TSV or question JSON to force a result. Other flags are in `chef <
 
 The unit brief is the prompt. Config chooses the runtime, model, and effort. Dispatch every role with `dispatch <unit> --role <role>`. A new host call launches another same-role job; the same call collects it. Read-only jobs may overlap. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
-Code units verify with `dispatch <unit> --role verifier`. Document-only units run machine checks, then review. Follow-up document review uses the prior findings and the diff; `stages.followup` chooses the model.
+Code units verify with `dispatch <unit> --role verifier`. Document-only units run machine checks, then review. Follow-up document review uses the prior findings, the diff, and the structured JSON result contract; `stages.followup` chooses the model.
 
 ## Work
 

@@ -17,7 +17,7 @@ Inputs cover the source under test. Commands are literal argv with a timeout and
 
 Code review follows the latest passing receipt. Document-only units (mission or confirm docs) run machine checks, then review, with no verifier receipt. `review-start` pins the snapshot. `review <unit> --receipt <file> --evidence <file> --status clean|findings` records an independent result. Findings are defects, contract violations, or regressions of medium or higher. Suggestions do not block and are not applied in the loop; they go on a follow-up list. Any file change after a pass needs re-review. Clean means no open findings. `complete` needs a clean review of the current inputs, plus a receipt for code units. A recorded `closed-low` review still counts as passing.
 
-The first review covers the unit. A document follow-up gets prior finding ids and summaries plus the diff path. Unchanged text reopens only for evidenced Medium+. Follow-up model and effort come from config `stages.followup`.
+The first review covers the unit. A document follow-up gets prior finding ids and summaries plus the diff path, and the same structured JSON result contract. Unchanged text reopens only for evidenced Medium+. Follow-up model and effort come from config `stages.followup`.
 
 A finding has an id, `kind` (`defect` or `rule_violation`), `origin` (`new`, `unresolved`, or `regression`), severity, reason, and evidence. Do not lower severity after the fact. Stop at three rounds or the timebox and diagnose before asking.
 
