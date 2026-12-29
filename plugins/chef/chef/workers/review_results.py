@@ -80,7 +80,8 @@ def prepare(request, owner, settings, prompt):
     if binding.get("document") and history:
         diff = followup_diff(request["project"], folder, row["id"], receipt["snapshot"], history)
         binding.update(followup=True, followupDiff=diff)
-        extra = "Resolve each prior finding and review only the diff.\n" + "\n".join(
+        extra = ("Resolve each prior finding and review only the diff. "
+                 "A fix that lowers a stated goal is a finding, not a resolution.\n") + "\n".join(
             f"{item.get('id')}: {item.get('reason')}"
             for item in history[0][1].get("findings") or []
             if isinstance(item, dict)

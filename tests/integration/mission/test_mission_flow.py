@@ -206,6 +206,7 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     prior = json.loads(Path(binding["previousReview"]).read_text(encoding="utf-8"))
     other_findings = json.loads(Path(other_review).read_text(encoding="utf-8"))
     assert binding["followup"] and review_results.OUTPUT in prompt
+    assert prepared["stage"] == "followup" and prepared["role"] == "reviewer-small"
     assert prior["unit"] == "P1" and binding["previousReview"] in prompt
     assert all(item["id"] in prompt for item in prior["findings"])
     assert all(item["id"] not in prompt for item in other_findings["findings"])

@@ -4,4 +4,4 @@
 
 Dispatch the named role. A child returns a split instead of spawning again.
 
-Deep review is a fresh `code-reviewer`. A narrow follow-up is `reviewer-small`. See [verification](../../../../skills/mission/references/verification-workflow.md).
+Code review is a fresh `code-reviewer`. Confirm and plan documents use `reviewer-small`. A bound follow-up keeps that role; `config show --stage followup` prints model and effort. See [verification](../../../../skills/mission/references/verification-workflow.md).

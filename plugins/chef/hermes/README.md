@@ -54,7 +54,7 @@ Configure under runtimes.hermes.workers, e.g. {"backend":"hermes","hermesRoles":
 
 ### Codex backend
 
-Set workers.backend:"codex" explicitly. Committed codex/agents/chef-*.toml supplies role instructions/model/effort; absent overrides inherit Codex defaults. Install/login with codex login using ChatGPT, install/update Chef and trust /hooks. API-key-only authentication is refused; no paid API fallback. Hooks, approval and sandboxes remain enforced.
+Set workers.backend:"codex" explicitly. Committed codex/agents/chef-*.toml supplies role instructions; model and effort come from the global config. Absent overrides inherit Codex defaults. Install/login with codex login using ChatGPT, install/update Chef and trust /hooks. API-key-only authentication is refused; no paid API fallback. Hooks, approval and sandboxes remain enforced.
 
 workers.codexArguments accepts -c key=value pairs for project settings (e.g. sandbox_workspace_write.network_access). Account/model/instructions, sandbox/writable roots, hook feature/trust, approval and MCP settings remain pinned; invalid keys fail before authentication. Headless workers cannot obtain session-flag hook trust. Instead workers.guardCommand fixes a trusted argv at launch, called for each guarded shell tool with normalized stdin (owner Hermes session, agent ID chef-codex-worker); structured edits keep the local worker checks. Denial, unexpected output, failure or 8-second timeout denies the call; later adapter edits cannot drop it.
 
@@ -64,7 +64,7 @@ Workers run synchronously with timeout, inherited mission guards and --no-daemon
 
 ### Claude backend
 
-Set workers.backend:"claude" explicitly. Installed Chef definitions supply role model/effort; workers.claudeRoles can override {model,effort}, with low/medium/high/max effort. Requires Claude Code ≥2.1.295 and logged-in account.
+Set workers.backend:"claude" explicitly. Model and effort come from the global config; workers.claudeRoles can override {model,effort}, with low/medium/high/max effort. Requires Claude Code ≥2.1.295 and logged-in account.
 
 Without a snapshot, auth comes from Hermes environment, CLAUDE_CONFIG_DIR and credential store; isolated workers must resolve the same route/account. Known user/workspace auth/provider settings require an explicit private snapshot, rather than importing full settings.
 

@@ -1,18 +1,6 @@
 # Slots
 
-A slot is another workspace on the same stream. One session owns one mission. Configuration is in [adapter-schema.md](../../skills/mission/references/adapter-schema.md). Commands:
-
-```text
-chef slots --runtime <runtime> status [names...]
-chef slots --runtime <runtime> create [names...] [--dry-run]
-chef slots --runtime <runtime> refresh <names...> (--keep-local | --discard-local) [--dry-run]
-chef slots --runtime <runtime> run <name> "<task>" [--refresh] [--editor]
-chef slots --runtime <runtime> run <name> --resume
-chef slots --runtime <runtime> remove <names...> --yes
-chef dashboard --runtime <runtime> [--port 8765] [--open]
-```
-
-Other flags are in `chef slots --help` and `chef dashboard --help`.
+A slot is another workspace on the same stream. One session owns one mission. Configuration is in [adapter-schema.md](../../skills/mission/references/adapter-schema.md). Commands and flags are in `chef slots --help` and `chef dashboard --help`.
 
 Create, refresh, remove, and run need no open mission in this session. `status` is always allowed. Names come from `slots.names`. The scripts write `slots.tsv`; do not edit it. On failure, report the log under `<stateDir>/slots/` and stop.
 

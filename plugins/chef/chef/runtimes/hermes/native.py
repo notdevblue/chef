@@ -42,8 +42,8 @@ ROLE_CONTEXT = {
     "dev-small": "Implement a small, approved and fully specified change within the brief's file boundaries.",
     "dev-medium": "Implement the approved change across its assigned files and preserve external contracts.",
     "verifier": "Check only. Never write. The brief is what to verify. Return actual results, logs and unverified scope.",
-    "code-reviewer": "Perform the first independent read-only review in a fresh session. Report actionable findings and verification gaps.",
-    "reviewer-small": "Independently review the narrow revision and its directly affected callers read-only. Escalate expanded scope.",
+    "code-reviewer": "Independently review the change or audit records read-only. Report findings and verification gaps.",
+    "reviewer-small": "Independently review small documents or a narrow revision read-only. Escalate expanded scope.",
 }
 
 
