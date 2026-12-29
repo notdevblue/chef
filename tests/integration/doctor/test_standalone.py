@@ -1,5 +1,6 @@
 """The packaged static checks work without any project-specific extension."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -38,4 +39,6 @@ print('Standalone static checks passed for four runtimes')
     result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(plugin)],
                             cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(subprocess.run([sys.executable, "-I", "-B", str(plugin / "chef_cli.py"), "context", "--runtime", "claude", "--json"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30).stdout)
+    assert payload["bundle"] and payload["entrypoint"] and payload["version"] and payload.get("error")
     assert "four runtimes" in result.stdout
