@@ -199,11 +199,14 @@ def workspace_config(root, runtime, adapter_path, adapters):
     return Config(mission_guard.Located(root, adapter_path), adapters[key], runtime)
 
 
-def selected_workspace(workspace, resolve, fallback):
-    selected = resolve(workspace.root, fallback)
+def selected_workspace(workspace, config, resolve=None, fallback=""):
+    selected = resolve(workspace.root, fallback) if resolve else config
     workspace.state_dir = mission_guard.state_dir_of(workspace.root, selected.adapter)
     workspace.stages = selected.stages
     workspace.stale_hours = selected.stale_hours
+    if resolve is None:
+        watch(workspace.root, identity=True)
+        watch(slot_binding.binding_path(workspace.root))
     return workspace
 
 
@@ -213,25 +216,23 @@ def configured_workspaces(config, problems):
         watch(config.rows_path)
         try:
             rows = slots_storage.Rows(config.rows_path).read()
-        except FileNotFoundError:
+        except (FileNotFoundError, OSError, ValueError, infrastructure_errors.UsageError) as error:
             rows = []
-        except (OSError, ValueError, infrastructure_errors.UsageError) as error:
-            problems.append(f"slots.tsv: {error}")
-            rows = []
+            if not isinstance(error, FileNotFoundError):
+                problems.append(f"slots.tsv: {error}")
         table = {row["name"]: row for row in rows if slots_contracts.NAME_PATTERN.fullmatch(row["name"])}
         for name in sorted(
             {*config.names, *table},
             key=lambda value: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", value)],
         ):
+            row = table.get(name, {})
+            recorded = str(row.get("path") or "").strip()
+            root = infrastructure_paths.normalize(recorded) if recorded not in ("", "-") else config.slot_path(name)
+            if not infrastructure_paths.inside_real_root(config.root, root) or infrastructure_paths.is_link(root):
+                problems.append(f"{name}: 슬롯 경로가 root 밖이거나 링크임: {root}")
+                continue
             result.append(
-                Workspace(
-                    name,
-                    config.slot_path(name),
-                    config.slot_state_dir(name),
-                    config.stages,
-                    config.stale_hours,
-                    table.get(name, {}),
-                )
+                Workspace(name, root, mission_guard.state_dir_of(root, config.adapter), config.stages, config.stale_hours, row)
             )
     return result
 
@@ -270,26 +271,17 @@ def discover(config):
             runtime,
         )
         slot_groups.add((current.located.adapter_path, current.main))
-    candidates = configured_workspaces(current, problems)
-    if hasattr(current, "located"):
-        selected = []
-        for workspace in candidates:
-            try:
-                selected.append(selected_workspace(workspace, resolve, current.located.adapter_path))
-            except DISCOVER_ERRORS as error:
-                problems.append(f"{workspace.root}: {error}")
-        candidates = selected
+    candidates = []
+    for workspace in configured_workspaces(current, problems):
+        try:
+            candidates.append(selected_workspace(workspace, current))
+        except DISCOVER_ERRORS as error:
+            problems.append(f"{workspace.root}: {error}")
     legacy_count = len(candidates)
     if hasattr(current, "located"):
         root = current.located.project
         candidates.append(
-            Workspace(
-                os.path.basename(root),
-                root,
-                mission_guard.state_dir_of(root, current.adapter),
-                current.stages,
-                current.stale_hours,
-            )
+            Workspace(os.path.basename(root), root, mission_guard.state_dir_of(root, current.adapter), current.stages, current.stale_hours)
         )
     trusted_count = len(candidates)
     try:
@@ -333,20 +325,13 @@ def discover(config):
                                 if group not in slot_groups:
                                     slot_groups.add(group)
                                     additional = configured_workspaces(project, problems)
-                                additional.append(
-                                    Workspace(
-                                        os.path.basename(root),
-                                        root,
-                                        mission_guard.state_dir_of(root, project.adapter),
-                                        project.stages,
-                                        project.stale_hours,
-                                    )
-                                )
+                                additional.append(Workspace(
+                                    os.path.basename(root), root, mission_guard.state_dir_of(root, project.adapter),
+                                    project.stages, project.stale_hours))
                                 for workspace in additional:
                                     try:
-                                        candidates.append(
-                                            selected_workspace(workspace, resolve, project.located.adapter_path)
-                                        )
+                                        resolve_root = resolve if workspace.root == root else None
+                                        candidates.append(selected_workspace(workspace, project, resolve_root, project.located.adapter_path))
                                     except DISCOVER_ERRORS as error:
                                         problems.append(f"{workspace.root}: {error}")
                             except DISCOVER_ERRORS as error:

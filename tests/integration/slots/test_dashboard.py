@@ -112,6 +112,14 @@ def test_private_alias_is_not_served(world):
     collected = {item.id for location in dashboard.collect(world.config) for item in location.missions}
     assert "aliases" in collected and "escaped" not in collected
     assert "details/ask-1.md" in world.get("/mission?slot=slot1&id=aliases")[1]
+    rows = world.main / "_My" / "missions" / "slots.tsv"
+    rows.parent.mkdir(parents=True, exist_ok=True)
+    rows.write_text(
+        "name\tpath\tclient\tcreated\tsynced\tstate\n"
+        f"slot1\t{(world.slot_root / 'slot1').as_posix()}\tfake_slot1\t-\t-\tready\n"
+        f"slot2\t{world.outside.as_posix()}\tfake_slot2\t-\t-\tready\n", encoding="utf-8")
+    labels = {location.label for location in dashboard.collect(world.config)}
+    assert "slot1" in labels and "slot2" not in labels
     publish(world.mission("main", "run-1"), "ask-1.md", "질문", [("결정", "pending")])
     card = world.get("/")[1].split('data-slot="main"')[1].split("</article>")[0]
     assert card.index('<section class="ask"><h3>내 결정') < card.index("<h3>목표")
