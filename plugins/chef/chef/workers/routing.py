@@ -1,5 +1,7 @@
 """Role routing by priority, validated quality, service-health backoff, and rotation."""
 
+import time
+
 from chef.roles.tool_policy import covers
 
 RUNTIMES = ("claude", "codex", "grok")
@@ -8,6 +10,11 @@ ALIASES = {"research": "researcher", "implement": "dev-medium", "implementSmall"
            "verify": "verifier", "review": "code-reviewer", "audit": "code-reviewer",
            "reviewSmall": "reviewer-small"}
 MIN_QUALITY_SAMPLES = 5
+RATE_LIMIT_COOLDOWN = 5 * 3600
+QUOTA_MARKERS = (
+    "you've hit your 5-hour limit", "you've hit your weekly limit", "you've hit your usage limit",
+    "usage limit reached", "quota exceeded",
+)
 
 
 def known_preference(value):
@@ -172,6 +179,30 @@ def unavailable_error(candidates, message="no available worker satisfies the rol
         error.code = "worker_unavailable"
         error.unavailable = rows
     return error
+
+
+def limit_kind(code="", message=""):
+    """Quota codes and usage-limit phrases cool down longer; every other limit stays transient."""
+    text = str(message or "").lower()
+    if code == "usage_limit_reached" or any(marker in text for marker in QUOTA_MARKERS):
+        return "quota"
+    return "transient"
+
+
+def rate_limit_until(evidence, failures=1):
+    """Honor a parsed retry delay; quota waits five hours, transient uses the short ladder."""
+    now = time.time()
+    evidence = evidence if isinstance(evidence, dict) else {}
+    retry = evidence.get("retryAfter")
+    if type(retry) in (int, float) and retry >= 0:
+        return now + retry
+    kind = evidence.get("kind")
+    if kind not in ("quota", "transient"):
+        kind = limit_kind("", evidence.get("error"))
+    if kind == "quota":
+        return now + RATE_LIMIT_COOLDOWN
+    step = failures if type(failures) is int and failures >= 1 else 1
+    return now + min(60 * 2 ** (step - 1), 900)
 
 
 def unavailable_failure(candidates):

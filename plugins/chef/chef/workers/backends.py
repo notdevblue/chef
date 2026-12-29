@@ -19,7 +19,7 @@ from chef.locations import PLUGIN_ROOT
 from chef.runtimes.hermes import claude
 from chef.runtimes.hermes.workers import extra_arguments
 from chef.runtimes import accounts
-from chef.workers import context, edits, observations, process, read_operations, releases, role_settings
+from chef.workers import context, edits, observations, process, read_operations, releases, role_settings, routing
 from chef.roles import bindings, tool_policy
 
 RUNTIMES = ("claude", "grok", "codex")
@@ -332,10 +332,8 @@ def rate_limit_evidence(stdout):
         known = code in (429, "rate_limit_exceeded", "rate_limited", "usage_limit_reached")
         failed = event.get("is_error") is True or event.get("type") in ("turn.failed", "error")
         text = message.lower()
-        if known or failed and any(fragment in text for fragment in (
-                "you've hit your 5-hour limit", "you've hit your weekly limit", "you've hit your usage limit",
-                "rate limit exceeded", "usage limit reached", "quota exceeded")):
-            value = {"errorCode": "rate_limited", "error": message or "service reported rate limit"}
+        if known or failed and any(fragment in text for fragment in (*routing.QUOTA_MARKERS, "rate limit exceeded")):
+            value = {"errorCode": "rate_limited", "kind": routing.limit_kind(code, text), "error": message or "service reported rate limit"}
             retry = error.get("retry_after_seconds") if isinstance(error, dict) else None
             if type(retry) in (int, float) and retry >= 0:
                 value["retryAfter"] = retry
