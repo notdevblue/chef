@@ -47,11 +47,7 @@ from chef.questions import records as question_records
 from chef.runtimes.grok import transcript as grok_transcript
 
 INSPECTION_LIMIT = 2048
-
-
 INSPECTIONS = {}
-
-
 INSPECTIONS_LOCK = threading.Lock()
 CODEX_CHILDREN = ContextVar("dashboard_codex_children", default=None)
 GROK_CHILDREN = {}
@@ -297,11 +293,13 @@ def load_mission(location, mission_id, *, overview=False):
     mission.title = next((line[2:].strip() for line in lines if line.startswith("# ")), mission_id)
     mission.goal = section_text(lines, "목표")
     historical_summary = overview and mission.state in ("중단", "닫힘") and not mission.active
-    automatic = attempt(errors, "질문 문서", folder, mission_state.auto_question_documents, set())
-    try:
-        automatic |= set(question_records.document_names(folder))
-    except (OSError, ValueError) as error:
-        mission.question_issues["questions/"] = str(error)
+    automatic = set()
+    if not historical_summary:
+        automatic = attempt(errors, "질문 문서", folder, mission_state.auto_question_documents, set())
+        try:
+            automatic |= set(question_records.document_names(folder))
+        except (OSError, ValueError) as error:
+            mission.question_issues["questions/"] = str(error)
     report = ""
     if not historical_summary:
         shared = attempt(

@@ -453,11 +453,7 @@ def remaining_html(mission, compact=False, summarize_conditions=False):
             preview_html = work_list(mission, [preview], brief=True)
         else:
             preview_html = '<span class="muted">진행 중 작업만 남아 있음</span>'
-        return (
-            f'<div class="remaining-brief"><span class="counts">남은 {len(rows)}개</span>{preview_html}'
-            + f'<details class="remaining-more" data-key="remaining-{esc(mission.key)}-{esc(mission.id)}"><summary>작업·조건 펼치기</summary>'
-            + f'<div><p class="counts">남은 작업 {len(rows)}개 · 진행 중 포함</p>{work_list(mission, rows, key_prefix="remaining", summarize_conditions=summarize_conditions)}</div></details></div>'
-        )
+        return f'<div class="remaining-brief"><span class="counts">남은 {len(rows)}개</span>{preview_html}</div>'
     return f'<p class="counts">남은 작업 {len(rows)}개 · 진행 중 포함</p>{work_list(mission, rows, key_prefix="remaining", summarize_conditions=summarize_conditions)}'
 
 
