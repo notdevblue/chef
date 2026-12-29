@@ -259,18 +259,14 @@ def observe(project, slot, runtime, mission=""):
             mission_state.require_question_integrity(folder)
             units = mission_state.read_table(folder / "units.tsv", mission_state.UNIT_HEADER)
             completed = bool(units) and all(unit["status"] == "done" for unit in units)
+            from chef.mission.unit_scope import completion_gate
+
             for unit in units:
                 directory = folder / "verification"
-                receipt = verification.read_json(directory / f"{unit['id']}.latest.json")["receipt"]
+                latest = directory / f"{unit['id']}.latest.json"
+                receipt = verification.read_json(latest)["receipt"] if latest.exists() else ""
                 review = verification.read_json(directory / f"{unit['id']}.review.latest.json")["review"]
-                verification.validate_receipt(
-                    result["path"],
-                    folder,
-                    unit["id"],
-                    verification.read_json(receipt),
-                    settings=adapter.get("verify") or {},
-                )
-                verification.validate_review(folder, unit["id"], receipt, review)
+                completion_gate(result["path"], folder, unit, receipt, review, adapter.get("verify") or {})
             result["completed"] = completed
     return result
 

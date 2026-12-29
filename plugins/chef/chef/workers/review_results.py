@@ -6,11 +6,12 @@ from pathlib import Path
 
 from chef.infrastructure.paths import inside_real_root, same_path
 from chef.infrastructure.locking import FileLock
-from chef.mission import managed_plans, unit_contracts
+from chef.mission import managed_plans, unit_contracts, unit_scope
 from chef.mission.contracts import EDITABLE_FIELDS, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit, write_text
 from chef.verification import execution, receipts, references, reviews
 from chef.verification.contracts import VerificationError, file_hash, read_json
+from chef.verification.scope import followup_diff
 
 REVIEW_ROLES = {"code-reviewer", "reviewer-small"}
 KINDS = ("unit", "integration")
@@ -29,6 +30,12 @@ OUTPUT = (
 def bind(project, folder, row, settings, kind, path=None):
     if kind not in KINDS:
         raise VerificationError("invalid review kind")
+    history = reviews.review_history(folder, row["id"])
+    previous = history[0][0] if history else ""
+    previous_hash = file_hash(previous) if previous else ""
+    if value := unit_scope.document_snapshot(project, folder, row["files"]):
+        return {"kind": kind, "receipt": "", "receiptHash": "", "previousReview": previous,
+                "previousReviewHash": previous_hash, "planHash": "", "document": True}, value, history
     latest, _ = receipts.latest_receipt(folder, row["id"])
     if not latest:
         raise VerificationError("run verify successfully before dispatching a review")
@@ -46,16 +53,13 @@ def bind(project, folder, row, settings, kind, path=None):
         raise VerificationError("verification receipt does not match the current unit brief")
     if file_hash(path) != before:
         raise VerificationError("verification receipt changed while being read")
-    history = reviews.review_history(folder, row["id"])
-    previous = history[0][0] if history else ""
     selected = managed_plans.current(folder, row, required=False)
     if selected is not None:
         registered_plan = read_json(managed_plans.path_for(folder, row, selected))
         if registered_plan != {key: item for key, item in plan.items() if key not in ("unitBrief", "unitContract")}:
             raise VerificationError("verify the currently registered plan before dispatching a review")
-    return {"kind": kind, "receipt": str(path), "receiptHash": before,
-            "previousReview": previous, "previousReviewHash": file_hash(previous) if previous else "",
-            "planHash": selected["sha256"] if selected else ""}, value, history
+    return {"kind": kind, "receipt": str(path), "receiptHash": before, "previousReview": previous,
+            "previousReviewHash": previous_hash, "planHash": selected["sha256"] if selected else ""}, value, history
 
 
 def prepare(request, owner, settings, prompt):
@@ -72,10 +76,23 @@ def prepare(request, owner, settings, prompt):
     folder = Path(owner["state"]) / owner["mission"]
     row = require_unit(read_table(folder / UNITS_FILE, UNIT_HEADER), request["unit"])
     binding, receipt, history = bind(request["project"], folder, row, settings, kind, path)
+    extra = ""
+    if binding.get("document") and history:
+        diff = followup_diff(request["project"], folder, row["id"], receipt["snapshot"], history)
+        binding.update(followup=True, followupDiff=diff)
+        extra = "Resolve each prior finding and review only the diff.\n" + "\n".join(
+            f"{item.get('id')}: {item.get('reason')}"
+            for item in history[0][1].get("findings") or []
+            if isinstance(item, dict)
+        ) + f"\nDiff: {diff['path'] or 'none'}"
+        if diff["path"] and inside_real_root(request["project"], diff["path"]):
+            relative = Path(diff["path"]).resolve().relative_to(Path(request["project"]).resolve()).as_posix()
+            request["inputPaths"] = [*request.get("inputPaths", []), relative]
     request.update(independent=True, reviewBinding=binding,
                    inputPaths=[*request.get("inputPaths", []), *receipt["plan"]["inputs"]])
-    return (f"{prompt}\n\n{OUTPUT}\nVerified receipt: {binding['receipt']}\n"
-            f"Previous review: {binding['previousReview'] or 'none'}")
+    receipt_line = f"Verified receipt: {binding['receipt']}\n" if binding["receipt"] else ""
+    body = extra or prompt
+    return f"{body}\n\n{OUTPUT}\n{receipt_line}Previous review: {binding['previousReview'] or 'none'}"
 
 
 def payload(result):
@@ -116,24 +133,61 @@ def record(project, folder, row, settings, runtime, session, key, store):
         raise VerificationError("a successful bound read-only review job is required")
     if controller.input_snapshot(project, request["inputPaths"]) != request["before"]:
         raise VerificationError("review job inputs changed since dispatch")
-    current, _, history = bind(project, folder, row, settings, binding["kind"], binding["receipt"])
+    current, _, history = bind(project, folder, row, settings, binding["kind"], binding["receipt"] or None)
     if history and history[0][1].get("workerJob") == key and history[0][1].get("receiptHash") == current["receiptHash"]:
         return history[0][0]
-    if current != binding:
+    if current != {name: value for name, value in binding.items() if name not in ("followup", "followupDiff")}:
         raise VerificationError("review job receipt, registered plan, or prior review changed since dispatch")
+    diff = binding.get("followupDiff") or {}
+    if diff.get("path") and (not Path(diff["path"]).is_file() or file_hash(diff["path"]) != diff["sha256"]):
+        raise VerificationError("follow-up diff changed since dispatch")
     value = payload(result)
     report = value.pop("report")
-    blocking = [item for item in value["findings"] if not isinstance(item, dict) or item.get("severity") != "low"]
-    status = "findings" if blocking else "clean"
+    status = "findings" if any(not isinstance(item, dict) or item.get("severity") != "low" for item in value["findings"]) else "clean"
     reviews.structured_findings(value, history, status, -1, -1, require_structured=True)
     proof = references.resolve_path(folder, f"verification/{row['id']}-worker-{controller.digest(report)}.md")
+    proof.parent.mkdir(exist_ok=True)
     if not proof.exists():
         write_text(proof, report)
     if proof.read_bytes() != report.encode("utf-8"):
         raise VerificationError("stored worker report changed")
+    inputs = unit_scope.files(project, row["files"]) if binding.get("document") else None
     return reviews.record_review(project, folder, row["id"], binding["receipt"], proof,
                                  f"{job['route']['runtime']}/{request['actualRole']}", binding["kind"], status,
-                                 findings_input=value, settings=settings, require_structured=True, worker_job=key)
+                                 findings_input=value, settings=settings, require_structured=True, worker_job=key,
+                                 inputs=inputs)
+
+
+def review_record_state(directory, record):
+    from chef.workers.controller import process_owner_alive, read_json
+
+    if not record["request"].get("recordReview") or record["status"] != "completed":
+        return record
+    marker = directory / "review-record.json"
+    if marker.is_file():
+        return {**record, "reviewRecord": read_json(marker)}
+    launch = directory / "launch.json"
+    if launch.is_file() and process_owner_alive(read_json(launch)):
+        review = {"status": "pending"}
+    else:
+        review = {"status": "interrupted", "error": "supervisor stopped before confirming the review record"}
+    return {**record, "reviewRecord": review}
+
+
+def finalize_review(store, record):
+    from chef.infrastructure.errors import UsageError
+    from chef.infrastructure.locking import LockBusy
+    from chef.infrastructure.storage import atomic_write_json
+    from chef.mission.contracts import StateError
+    from chef.workers.controller import attempt_directory
+
+    try:
+        path = record_owned(record["request"], record["key"], store)
+        recorded = {"status": "recorded", "path": path}
+    except (VerificationError, StateError, UsageError, LockBusy, ValueError, OSError) as error:
+        recorded = {"status": "blocked", "error": str(error)}
+    atomic_write_json(attempt_directory(store, record) / "review-record.json", recorded, durable=True)
+    return {**record, "reviewRecord": recorded}
 
 
 def record_owned(request, key, store):
@@ -142,9 +196,8 @@ def record_owned(request, key, store):
     adapter, owner = controller.ownership(request)
     state = Path(owner["state"])
     folder = state / owner["mission"]
-    unit = request["unit"]
     lock = state / ".locks" / f"{owner['mission']}.lock"
-    with FileLock(str(lock), "mission review", timeout=10), execution.unit_execution_lock(folder, unit):
-        row = require_unit(read_table(folder / UNITS_FILE, UNIT_HEADER), unit)
+    with FileLock(str(lock), "mission review", timeout=10), execution.unit_execution_lock(folder, request["unit"]):
+        row = require_unit(read_table(folder / UNITS_FILE, UNIT_HEADER), request["unit"])
         return record(request["project"], folder, row, adapter.get("verify") or {},
                       owner["runtime"], owner["session"], key, store)

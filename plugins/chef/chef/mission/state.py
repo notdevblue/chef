@@ -793,7 +793,10 @@ def cmd_review(ctx, args):
             raise StateError(str(error)) from error
         review = verification.read_json(path)
         return [f"리뷰 {args.id} {review['status']} {review['kind']} | {path}", *review["diagnostics"]]
-    if args.session is not None or not all(manual):
+    from chef.mission import unit_scope
+
+    documents = unit_scope.document_snapshot(ctx.project, ctx.folder, row["files"])
+    if args.session is not None or not all((args.evidence, args.reviewer, args.kind, args.status, documents or args.receipt)):
         raise StateError("manual review requires --receipt, --evidence, --reviewer, --kind and --status")
     findings = args.findings_input
     if getattr(args, "resolved_id", []):
@@ -811,20 +814,9 @@ def cmd_review(ctx, args):
     if unified and args.status == "findings" and not findings:
         raise StateError("first and subsequent findings reviews require structured --findings-input")
     path = verification.record_review(
-        ctx.project,
-        ctx.folder,
-        args.id,
-        args.receipt,
-        args.evidence,
-        args.reviewer,
-        args.kind,
-        args.status,
-        args.findings_count,
-        args.fixed_count,
-        findings,
-        settings=ctx.adapter.get("verify") or {},
-        require_structured=unified,
-    )
+        ctx.project, ctx.folder, args.id, args.receipt or "", args.evidence, args.reviewer, args.kind, args.status,
+        args.findings_count, args.fixed_count, findings, settings=ctx.adapter.get("verify") or {},
+        require_structured=unified, inputs=documents["plan"]["inputs"] if documents else None)
     review = verification.read_json(path)
     return [f"리뷰 {args.id} {review['status']} {args.kind} | {path}", *review.get("diagnostics", [])]
 
@@ -874,45 +866,29 @@ def complete_unit(ctx, args):
     if row["status"] not in ("doing", "done"):
         raise StateError("doing 마일스톤만 완료할 수 있음")
     require_text("--done-evidence", args.done_evidence)
-    receipt = verification.read_json(args.receipt)
-    verification.validate_receipt(
-        ctx.project, ctx.folder, args.id, receipt, settings=ctx.adapter.get("verify") or {}
-    )
-    verification.validate_latest(ctx.folder, args.id, args.receipt)
-    if receipt.get("plan", {}).get("unitBrief") != {name: row[name] for name in EDITABLE_FIELDS}:
-        raise StateError("검증 이후 브리프·완료 조건이 바뀜")
-    contract = unit_contracts.binding(ctx.folder, row)
-    if contract and receipt.get("plan", {}).get("unitContract") != contract:
-        raise StateError("검증 이후 unit contract version 이 바뀜; reverification needed")
-    if receipt.get("grade") not in (ctx.adapter.get("verify") or {}).get("grades", []):
-        raise StateError("검증 등급이 현재 어댑터와 다름")
-    verification.validate_review(ctx.folder, args.id, args.receipt, args.review)
+    from chef.mission.unit_scope import completion_gate
+
+    try:
+        grade, snapshot, receipt_path = completion_gate(
+            ctx.project, ctx.folder, row, args.receipt or "", args.review, ctx.adapter.get("verify") or {})
+    except verification.VerificationError as error:
+        raise StateError(str(error)) from error
     evidence = clean(
-        f"receipt={os.path.abspath(args.receipt)} review={os.path.abspath(args.review)} done={args.done_evidence}"
+        f"receipt={os.path.abspath(receipt_path) if receipt_path else '-'} review={os.path.abspath(args.review)} done={args.done_evidence}"
     )
     ledger_path = ctx.path(LEDGER_FILE)
     verdicts = read_table(ledger_path, LEDGER_HEADER)
     latest = [verdict for verdict in verdicts if verdict["unit"] == args.id]
     if not latest or latest[-1]["evidence"] != evidence:
-        append_row(
-            ledger_path,
-            LEDGER_HEADER,
-            [
-                mission_guard.now_iso(),
-                args.id,
-                "pass",
-                receipt["grade"],
-                evidence,
-                ",".join(receipt["snapshot"]),
-            ],
-        )
+        append_row(ledger_path, LEDGER_HEADER, [
+            mission_guard.now_iso(), args.id, "pass", grade, evidence, ",".join(snapshot)])
     row["status"] = "done"
     write_table(ctx.path(UNITS_FILE), UNIT_HEADER, rows)
-    messages = [f"{args.id} 완료 {receipt['grade']}", *cmd_context(ctx, args)]
+    messages = [f"{args.id} 완료 {grade}", *cmd_context(ctx, args)]
     from chef.workers.outcomes import record_completed_unit
 
     try:
-        record_completed_unit(ctx, args.id, receipt["snapshot"])
+        record_completed_unit(ctx, args.id, snapshot)
     except (OSError, ValueError, RuntimeError) as error:
         messages.append(f"worker quality evidence was not recorded: {error}")
     return messages

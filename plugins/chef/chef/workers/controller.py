@@ -11,8 +11,7 @@ from pathlib import Path
 from chef.guards import mission
 from chef.infrastructure import configuration, paths
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
-from chef.infrastructure.errors import UsageError
-from chef.infrastructure.locking import FileLock, LockBusy
+from chef.infrastructure.locking import FileLock
 from chef.infrastructure.process import child_env, wait_pid
 from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
@@ -104,7 +103,7 @@ def ownership(request, *, brief=False):
         role = role_name(request.get("role", ""))
         if role != "verifier" and role not in READ_ONLY and row["status"] != "doing":
             raise StateError("구현 파견은 doing 단위만 허용")
-        if role not in READ_ONLY and not unit_scope.confirm_draft_only(row["files"], project, Path(state) / active.id):
+        if role not in READ_ONLY and not unit_scope.mission_only(row["files"], project, Path(state) / active.id, True):
             require_mission_progress(Path(state) / active.id)
     except StateError as error:
         raise ValueError(str(error)) from error
@@ -153,12 +152,15 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     contracts.prepare_request(adapter, request, scope=owner.get("taskScopeFiles"))
     request["unitContract"] = owner["unitContract"]
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
-    if reuse:
+    followup = request.get("reviewBinding", {}).get("followup")
+    if reuse and not followup:
         brief = owner.pop("brief")
         request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else ((("Check only. Never write, edit, or create files.\nWhat to verify:\n") if request["role"] in READ_ONLY else "") + "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
     else:
+        owner.pop("brief", None)
         request["prompt"] = extra
-    mission_spec.attach(request, owner)
+    if not followup:
+        mission_spec.attach(request, owner)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")
@@ -468,30 +470,6 @@ def require_record(store, key, token=None):
     return record
 
 
-def review_record_state(directory, record):
-    if not record["request"].get("recordReview") or record["status"] != "completed":
-        return record
-    marker = directory / "review-record.json"
-    if marker.is_file():
-        return {**record, "reviewRecord": read_json(marker)}
-    launch = directory / "launch.json"
-    if launch.is_file() and process_owner_alive(read_json(launch)):
-        review = {"status": "pending"}
-    else:
-        review = {"status": "interrupted", "error": "supervisor stopped before confirming the review record"}
-    return {**record, "reviewRecord": review}
-
-
-def finalize_review(store, record):
-    try:
-        path = review_results.record_owned(record["request"], record["key"], store)
-        recorded = {"status": "recorded", "path": path}
-    except (VerificationError, StateError, UsageError, LockBusy, ValueError, OSError) as error:
-        recorded = {"status": "blocked", "error": str(error)}
-    atomic_write_json(attempt_directory(store, record) / "review-record.json", recorded, durable=True)
-    return {**record, "reviewRecord": recorded}
-
-
 def _outcome(request, result, directory, accepted=None):
     files = result.get("files")
     dirty = files != request.get("beforeFiles") or not isinstance(files, dict) or any(isinstance(item, dict) for item in files.values())
@@ -619,7 +597,7 @@ def supervise(key, token, *, store=None):
         store.finish(key, token, failed, status=_outcome(request, failed, directory))
         raise
     if finished["status"] == "completed" and request.get("recordReview"):
-        return finalize_review(store, finished)
+        return review_results.finalize_review(store, finished)
     return finished
 
 
@@ -636,7 +614,7 @@ def status(key, *, store=None):
             return store.finish(key, record["token"], {"ok": False, "error": "supervisor ended before claiming work"}, status="failed")
     elif record["status"] == "reserved" and not process_owner_alive(record):
         return store.finish(key, record["token"], {"ok": False, "error": "dispatch ended before recording supervisor ownership"}, status="failed")
-    return review_record_state(directory, store.get(key))
+    return review_results.review_record_state(directory, store.get(key))
 
 
 def cancel(key, token, *, store=None):
@@ -718,11 +696,11 @@ def settle(store, record, process=None):
     elif record.get("reviewRecord", {}).get("status") != "interrupted":
         return record
     else:
-        return finalize_review(store, record)
+        return review_results.finalize_review(store, record)
     fresh = status(record["key"], store=store)
     fresh.update({name: record[name] for name in ("created", "native", "actualRole", "brief") if name in record})
     if fresh.get("reviewRecord", {}).get("status") == "interrupted":
-        return finalize_review(store, fresh)
+        return review_results.finalize_review(store, fresh)
     return fresh
 
 

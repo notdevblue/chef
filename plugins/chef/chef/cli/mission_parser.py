@@ -204,7 +204,8 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     scope.add_argument("--plan", required=not unified, help="defaults to the registered unit plan in chef")
     complete = leaf(sub, "complete", handlers.cmd_complete)
     complete.add_argument("id")
-    for field in ("receipt", "review", "done-evidence"):
+    complete.add_argument("--receipt")
+    for field in ("review", "done-evidence"):
         complete.add_argument(f"--{field}", required=True)
 
     mission = sub.add_parser("mission").add_subparsers(dest="action", required=True)

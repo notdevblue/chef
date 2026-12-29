@@ -4,16 +4,19 @@ from pathlib import Path
 
 from chef.guards import mission as mission_guard
 from chef.guards.contracts import MARKER, Outcome
+from chef.infrastructure import configuration
+from chef.health import service as health
 from chef.mission import state as mission_state
 from chef.verification.reviews import validate_review
+from chef.workers import controller, review_results
 
 from tests.support import open_mission, verify_mission
 
 
-def _finding(identity, severity, origin="new", related=""):
+def _finding(identity, severity, origin="new", related="", evidence="src.py:1"):
     item = {
         "id": identity, "kind": "defect", "origin": origin, "severity": severity,
-        "reason": "checked", "evidence": "src.py:1",
+        "reason": "checked", "evidence": evidence,
     }
     if related:
         item["relatedId"] = related
@@ -131,23 +134,97 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     assert resumed["status"] == "findings"
 
 
+def _worker_doc_review(root, folder, unit, relative, monkeypatch):
+    (root / "state/ACTIVE").write_text('{"id":"m1","session":"s1","runtime":"claude"}', encoding="utf-8")
+    adapter = configuration.read_adapter(
+        root / ".claude/orchestrator/adapter.json", "claude", project=str(root)
+    )
+    request = {
+        "project": str(root.resolve()), "mission": folder.name, "unit": unit, "role": "reviewer-small",
+        "ownerRuntime": "claude", "ownerSession": "s1", "reviewKind": "unit", "inputPaths": [],
+        "prompt": "", "actualRole": "chef:reviewer-small", "adapterDigest": controller.digest(adapter),
+    }
+    review_results.prepare(request, {"state": str(folder.parent), "mission": folder.name}, {}, "")
+    request["before"] = controller.input_snapshot(request["project"], request["inputPaths"])
+    findings = [_finding(name, "high", evidence=f"{relative}:3") for name in ("D1", "D2")]
+    job = {
+        "key": "a" * 64, "token": "b" * 32, "status": "completed", "route": {"runtime": "claude"},
+        "request": request, "result": {"ok": True, "after": request["before"], "result": json.dumps({
+            "schema": 1, "report": "blocking findings", "findings": findings,
+            "resolvedIds": [], "suggestions": [],
+        })},
+    }
+    monkeypatch.setattr(controller, "require_record", lambda store, key: job)
+    return review_results.record(
+        str(root), folder, {"id": unit, "files": json.dumps([relative])}, {},
+        "claude", "s1", job["key"], type("Store", (), {"root": str(folder / "workers")})(),
+    )
+
+
 def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     root, folder, _plan = open_mission(tmp_path, monkeypatch)
+    (folder / "details").mkdir()
+    plan_doc = folder / "details/plan.md"
+    plan_doc.write_text("# Plan\n\nKeep the orchard count.\n", encoding="utf-8")
+    relative = plan_doc.relative_to(root).as_posix()
+    assert mission_state.main([
+        "unit", "add", "P1", "--goal", "계획", "--files", json.dumps([relative]), "--done", "문서",
+        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+    ]) == 0
+    assert mission_state.main(["unit", "set", "P1", "--status", "doing"]) == 0
+    assert not (folder / "verification").exists()
+    path = _worker_doc_review(root, folder, "P1", relative, monkeypatch)
+    recorded = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert recorded["status"] == "findings" and [item["id"] for item in recorded["findings"]] == ["D1", "D2"]
+    other = folder / "details/notes.md"
+    other.write_text("# Notes\n\nKeep the harvest notes.\n", encoding="utf-8")
+    other_rel = other.relative_to(root).as_posix()
+    assert mission_state.main([
+        "unit", "add", "P2", "--goal", "메모", "--files", json.dumps([other_rel]), "--done", "문서",
+        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+    ]) == 0
+    other_evidence = root / "other-review.txt"
+    other_evidence.write_text("other reviewed\n", encoding="utf-8")
+    other_source = root / "other-findings.json"
+    other_source.write_text(json.dumps({
+        "schema": 1, "resolvedIds": [], "suggestions": [],
+        "findings": [_finding("E9", "medium", evidence=f"{other_rel}:3")],
+    }), encoding="utf-8")
+    assert mission_state.main([
+        "review", "P2", "--evidence", str(other_evidence), "--reviewer", "reviewer",
+        "--kind", "unit", "--status", "findings", "--findings-input", str(other_source),
+    ]) == 0
+    other_review = json.loads((folder / "verification/P2.review.latest.json").read_text(encoding="utf-8"))["review"]
+    plan_doc.write_text("# Plan\n\nKeep the orchard count after harvest.\n", encoding="utf-8")
+    monkeypatch.setattr(health, "run", lambda *a, **k: {"status": "healthy"})
+    prepared, _, _ = controller.prepare({
+        "requestId": "follow-p1", "project": str(root.resolve()), "mission": folder.name, "unit": "P1",
+        "role": "reviewer-small", "ownerRuntime": "claude", "ownerSession": "s1",
+        "reviewKind": "unit", "useStoredBrief": True, "prompt": "review the plan",
+    })
+    prompt, binding = prepared["prompt"], prepared["reviewBinding"]
+    prior = json.loads(Path(binding["previousReview"]).read_text(encoding="utf-8"))
+    other_findings = json.loads(Path(other_review).read_text(encoding="utf-8"))
+    assert binding["followup"] and review_results.OUTPUT in prompt
+    assert prior["unit"] == "P1" and binding["previousReview"] in prompt
+    assert all(item["id"] in prompt for item in prior["findings"])
+    assert all(item["id"] not in prompt for item in other_findings["findings"])
+    assert other_review not in prompt and other_findings["unit"] == "P2"
+    assert mission_state.main(["unit", "set", "P2", "--status", "held"]) == 0
+    assert mission_state.main([
+        "ledger", "record", "P2", "--status", "blocked", "--grade", "needs-human",
+        "--evidence", "other unit",
+    ]) == 0
     code, receipt = verify_mission(root, folder)
     assert code == 0
-    assert mission_state.main([
-        "complete", "M1", "--receipt", str(receipt), "--done-evidence", "checked",
-    ]) != 0
-
+    assert mission_state.main(["complete", "M1", "--receipt", str(receipt), "--done-evidence", "checked"]) != 0
     low, _ = _review(root, receipt, "findings", [_finding("L1", "low")])
     assert low["status"] == "clean" and low["findings"] == [] and low["suggestions"]
-
     medium, medium_path = _review(root, receipt, "findings", [_finding("M1", "medium")])
     assert medium["status"] == "findings" and medium["findings"][0]["id"] == "M1"
     assert mission_state.main([
         "complete", "M1", "--receipt", str(receipt), "--review", medium_path, "--done-evidence", "checked",
     ]) != 0
-
     clean, path = _review(root, receipt, "findings", [_finding("L2", "low")], ["M1"])
     assert clean["status"] == "clean" and clean["resolvedIds"] == ["M1"]
     stored = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -161,15 +238,27 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
         "unit", "add", "M2", "--goal", "조사", "--files", "notes.txt", "--done", "기록",
         "--verify", "none", "--timebox", "30", "--forbid", "submit",
     ]) == 0
+    evidence = root / "doc-review.txt"
+    evidence.write_text("document reviewed\n", encoding="utf-8")
+    plan_doc.write_text("# Plan\n\nKeep the orchard count in fruit.txt.\n", encoding="utf-8")
+    resolved = root / "doc-resolved.json"
+    resolved.write_text(json.dumps({
+        "schema": 1, "findings": [], "resolvedIds": ["D1", "D2"], "suggestions": []}), encoding="utf-8")
+    assert mission_state.main([
+        "review", "P1", "--evidence", str(evidence), "--reviewer", "reviewer",
+        "--kind", "unit", "--status", "clean", "--findings-input", str(resolved)]) == 0
+    review_path = json.loads((folder / "verification/P1.review.latest.json").read_text(encoding="utf-8"))["review"]
+    plan_doc.write_text("# Plan\n\nKeep the orchard count in fruit.txt after harvest.\n", encoding="utf-8")
+    assert mission_state.main(["complete", "P1", "--review", review_path, "--done-evidence", "checked"]) != 0
+    plan_doc.write_text("# Plan\n\nKeep the orchard count in fruit.txt.\n", encoding="utf-8")
+    assert mission_state.main(["complete", "P1", "--review", review_path, "--done-evidence", "checked"]) == 0
     assert mission_state.main(["unit", "set", "M2", "--status", "held"]) == 0
     confirm = _draft(folder, "confirm-C", "확인 C", "Accept the orchard result.")
     capsys.readouterr()
     assert mission_state.main(["question", "publish", "--input", str(confirm)]) == 0
-    published = capsys.readouterr().out
-    assert "M2" in published
+    assert "M2" in capsys.readouterr().out
     assert mission_state.main(["question", "check"]) == 0
-    checked = capsys.readouterr().out
-    assert "M2" in checked
+    assert "M2" in capsys.readouterr().out
     assert mission_state.main(["context"]) == 0
     assert "M2" in capsys.readouterr().out
     assert mission_state.main([

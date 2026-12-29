@@ -30,6 +30,7 @@ from chef.verification.scope import (
     write_scope_diff,
 )
 
+
 def review_history(folder, unit):
     latest = Path(folder) / "verification" / f"{unit}.review.latest.json"
     if not latest.exists():
@@ -204,12 +205,21 @@ def record_review(
     *,
     require_structured=False,
     worker_job="",
+    inputs=None,
 ):
     if findings_count < -1 or fixed_count < -1:
         raise VerificationError("지적·해소 수는 0 이상 또는 미기록(-1)이어야 함")
-    receipt = read_json(receipt_path)
-    validate_receipt(project, folder, unit, receipt, settings=settings)
-    validate_latest(folder, unit, receipt_path)
+    if receipt_path:
+        receipt = read_json(receipt_path)
+        validate_receipt(project, folder, unit, receipt, settings=settings)
+        validate_latest(folder, unit, receipt_path)
+        receipt_name, receipt_hash = str(Path(receipt_path).resolve()), file_hash(receipt_path)
+        current, plan, runner = receipt["snapshot"], receipt["plan"], receipt["runner"]
+    elif inputs:
+        current = snapshot(project, inputs)
+        plan, runner, receipt_name, receipt_hash = {"inputs": list(inputs)}, "", "", ""
+    else:
+        raise VerificationError("통과한 같은 마일스톤의 검증 기록이 필요함")
     report = Path(evidence).resolve()
     if not report.is_file() or not reviewer.strip():
         raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
@@ -234,13 +244,13 @@ def record_review(
         "recordedAt": datetime.now(timezone.utc).isoformat(),
         "findingsCount": findings_count,
         "fixedCount": fixed_count,
-        "receipt": str(Path(receipt_path).resolve()),
-        "receiptHash": file_hash(receipt_path),
+        "receipt": receipt_name,
+        "receiptHash": receipt_hash,
         "evidence": str(report),
         "evidenceHash": file_hash(report),
-        "snapshot": receipt["snapshot"],
-        "planHash": digest(receipt["plan"]),
-        "runner": receipt["runner"],
+        "snapshot": current,
+        "planHash": digest(plan),
+        "runner": runner,
         "round": len(history) + 1,
         "previousReview": "",
         "previousReviewHash": "",
@@ -252,12 +262,25 @@ def record_review(
         review["previousReview"] = history[0][0]
         review["previousReviewHash"] = file_hash(history[0][0])
     if findings_input:
-        review.update(structured_findings(findings_input, history, status, findings_count, fixed_count,
-                                          require_structured=require_structured))
+        review.update(
+            structured_findings(
+                findings_input, history, status, findings_count, fixed_count,
+                require_structured=require_structured,
+            )
+        )
         if not review["findings"] and review["status"] != "clean":
             review["status"] = status = "clean"
-    fails, stamp = next((i for i, (_, item) in enumerate(history) if item.get("status") in PASSING_REVIEW_STATUSES), len(history)), history[0][1].get("recordedAt", "") if history else ""
-    if review["status"] not in PASSING_REVIEW_STATUSES and fails >= 3 and not any(answer.get("at", "") > stamp and any(update.get("status") == "answered" for update in answer.get("updates") or []) for path in (Path(folder) / "questions").glob("*.json") for answer in read_json(path).get("answers") or []):
+    fails = next(
+        (i for i, (_, item) in enumerate(history) if item.get("status") in PASSING_REVIEW_STATUSES),
+        len(history),
+    )
+    stamp = history[0][1].get("recordedAt", "") if history else ""
+    if review["status"] not in PASSING_REVIEW_STATUSES and fails >= 3 and not any(
+        answer.get("at", "") > stamp
+        and any(update.get("status") == "answered" for update in answer.get("updates") or [])
+        for path in (Path(folder) / "questions").glob("*.json")
+        for answer in read_json(path).get("answers") or []
+    ):
         raise VerificationError("리뷰 3회 실패 뒤에는 사용자 답변이 있어야 다시 검토할 수 있음")
     if review["round"] >= 3 and status not in PASSING_REVIEW_STATUSES:
         review["diagnostics"].append("리뷰 3회 이상: 남은 지적의 원인·해소 근거·범위를 진단한 뒤 질문할 것")
@@ -265,11 +288,12 @@ def record_review(
         review["diagnostics"].append("반복 지적: 원인과 이전 해소 근거를 다시 확인할 것")
     name = f"{unit}-review-{uuid.uuid4().hex}"
     directory = Path(folder) / "verification"
+    directory.mkdir(exist_ok=True)
     start_path, start = pending_review_start(folder, unit, history)
     if start:
-        if worker_job and start.get("snapshot") != receipt["snapshot"]:
+        if worker_job and start.get("snapshot") != current:
             raise VerificationError("리뷰 시작 기록이 워커 검증 입력과 다름: review-start 를 다시 기록할 것")
-        if start.get("inputs") != receipt["plan"].get("inputs"):
+        if start.get("inputs") != plan.get("inputs"):
             raise VerificationError(
                 "리뷰 시작 기록의 inputs 가 검증 계획과 다름: review-start 를 다시 기록할 것"
             )
@@ -279,7 +303,7 @@ def record_review(
             reviewStart=start_path,
             reviewStartHash=file_hash(start_path),
         )
-        changed = changed_files(start["snapshot"], receipt["snapshot"])
+        changed = changed_files(start["snapshot"], current)
         if changed:
             review["inputChangedDuringReview"] = changed
             review["diagnostics"].append(
@@ -287,7 +311,7 @@ def record_review(
                 "변경분은 다음 review-scope 범위에 들어가며 재리뷰 전에는 complete 할 수 없음"
             )
     else:
-        review["copies"] = copy_snapshot_files(project, receipt["snapshot"], copy_store(folder, unit))
+        review["copies"] = copy_snapshot_files(project, current, copy_store(folder, unit))
     if isinstance(findings_input, dict):
         source = directory / f"{unit}-findings-{uuid.uuid4().hex}.json"
         write_json(source, settle_low_findings(findings_input, history))
@@ -383,43 +407,7 @@ def pending_review_start(folder, unit, history):
     return str(path.resolve()), start
 
 
-def validate_review(folder, unit, receipt_path, review_path):
-    latest = read_json(Path(folder) / "verification" / f"{unit}.review.latest.json")
-    if Path(latest.get("review", "")).resolve() != Path(review_path).resolve():
-        raise VerificationError("마지막 리뷰 기록이 아님: 이후 리뷰 결과를 먼저 확인할 것")
-    review = read_json(review_path)
-    if (
-        review.get("schema") != 1
-        or review.get("unit") != unit
-        or review.get("status") not in PASSING_REVIEW_STATUSES
-    ):
-        raise VerificationError("같은 마일스톤의 clean 또는 closed-low 독립 리뷰가 필요함")
-    if review.get("receipt") != str(Path(receipt_path).resolve()) or review.get("receiptHash") != file_hash(
-        receipt_path
-    ):
-        raise VerificationError("리뷰 이후 검증 기록이 바뀜")
-    changed = changed_files(review.get("snapshot", {}), read_json(receipt_path).get("snapshot", {}))
-    if changed:
-        raise VerificationError(
-            f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것"
-        )
-    if review["status"] == "closed-low" and "findings" not in review:
-        raise VerificationError("closed-low 리뷰에 구조화된 지적 기록이 필요함")
-    evidence = Path(review.get("evidence", ""))
-    if not evidence.is_file() or file_hash(evidence) != review.get("evidenceHash"):
-        raise VerificationError("리뷰 근거가 없거나 바뀜")
-    if "findings" in review:
-        source = Path(review.get("findingsSource", ""))
-        if not source.is_file() or file_hash(source) != review.get("findingsSourceHash"):
-            raise VerificationError("리뷰 지적 원본이 없거나 바뀜")
-        if review["findings"] or review.get("findingsCount") != 0:
-            raise VerificationError(f"{review['status']} 리뷰에 미해소 지적이 있음")
-    history = review_history(folder, unit)
-    if (
-        review["status"] == "closed-low"
-        and len(history) > 1
-        and history[1][1].get("inputChangedDuringReview")
-    ):
-        raise VerificationError(
-            "직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것"
-        )
+def validate_review(folder, unit, receipt_path, review_path, current=None):
+    from chef.mission.unit_scope import validate_review as check
+
+    return check(folder, unit, receipt_path, review_path, current)
