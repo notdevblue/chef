@@ -778,17 +778,6 @@ def cmd_review_worker(_ctx, args):
 def cmd_review(ctx, args):
     row = verification_row(ctx, args.id)
     manual = (args.receipt, args.evidence, args.reviewer, args.kind, args.status)
-    if getattr(args, "apply_suggestions", False):
-        from chef.workers.review_results import apply_suggestions
-
-        if args.job is not None or not args.evidence or not args.reviewer:
-            raise StateError("apply-suggestions requires --evidence and --reviewer")
-        try:
-            path = apply_suggestions(ctx.project, ctx.folder, row, args.receipt or "", args.evidence,
-                                     args.reviewer, ctx.adapter.get("verify") or {})
-        except verification.VerificationError as error:
-            raise StateError(str(error)) from error
-        return [f"리뷰 {args.id} clean | {path}"]
     if args.job is not None:
         from chef.workers.review_results import record
         from chef.workers.store import Store
@@ -806,7 +795,7 @@ def cmd_review(ctx, args):
         return [f"리뷰 {args.id} {review['status']} {review['kind']} | {path}", *review["diagnostics"]]
     from chef.mission import unit_scope
 
-    documents = unit_scope.document_only(row["files"], ctx.project, ctx.folder)
+    documents = unit_scope.mission_only(row["files"], ctx.project, ctx.folder)
     if documents:
         unit_scope.require_document_checks(ctx.project, ctx.folder, row["files"])
     if args.session is not None or not all((args.evidence, args.reviewer, args.kind, args.status, documents or args.receipt)):

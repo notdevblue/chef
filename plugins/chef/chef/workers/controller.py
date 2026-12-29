@@ -104,7 +104,7 @@ def ownership(request, *, brief=False):
         role = role_name(request.get("role", ""))
         if role != "verifier" and role not in READ_ONLY and row["status"] != "doing":
             raise StateError("구현 파견은 doing 단위만 허용")
-        if role not in READ_ONLY and not unit_scope.confirm_draft_only(row["files"], project, Path(state) / active.id):
+        if role not in READ_ONLY and not unit_scope.mission_only(row["files"], project, Path(state) / active.id, True):
             require_mission_progress(Path(state) / active.id)
     except StateError as error:
         raise ValueError(str(error)) from error

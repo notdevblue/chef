@@ -23,7 +23,7 @@ def read_text(path):
 
 
 def write_text(path, text):
-    atomic_write_text(path, text, creation_mode=0o666)
+    atomic_write_text(path, text, create_parents=True, creation_mode=0o666)
 
 
 def read_table(path, header):

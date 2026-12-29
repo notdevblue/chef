@@ -22,8 +22,12 @@ def test_existing_legacy_file_lists_are_exact_and_all_or_nothing(tmp_path):
     details.mkdir(parents=True)
     (details / "plan.md").write_text("# Plan\n", encoding="utf-8")
     (mission / "confirm-B.md").write_text("# Confirm\n", encoding="utf-8")
-    assert unit_scope.document_only(json.dumps(["state/m1/details/plan.md", "state/m1/confirm-B.md"]), tmp_path, mission)
-    assert not unit_scope.document_only(json.dumps(files), tmp_path, mission)
+    (mission / "drafts").mkdir()
+    (mission / "drafts/confirm-A.json").write_text("{}", encoding="utf-8")
+    docs = json.dumps(["state/m1/details/plan.md", "state/m1/confirm-B.md"])
+    assert unit_scope.mission_only(docs, tmp_path, mission)
+    assert unit_scope.mission_only(json.dumps(["state/m1/drafts/confirm-A.json"]), tmp_path, mission, True)
+    assert not unit_scope.mission_only(json.dumps(files), tmp_path, mission)
 
 def test_redirected_directory_is_not_a_declared_scope(tmp_path):
     outside = tmp_path / "outside"

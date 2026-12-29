@@ -116,5 +116,7 @@ def test_review_scope_separates_baseline_exclusion(tmp_path, monkeypatch, capsys
     diff = Path(follow_req["reviewBinding"]["followupDiff"]["path"])
     prompt = assembled_prompt(follow_req, {**owner, "brief": brief}, follow, True)
     spec = (folder / "spec.md").read_text(encoding="utf-8")
+    first_prompt = assembled_prompt(first_req, {**owner, "brief": brief}, first, True)
     assert follow_req["reviewBinding"]["followup"] and diff.is_file() and "harvest" in diff.read_text(encoding="utf-8")
     assert "D1" in prompt and "계획" not in prompt and spec.strip() not in prompt
+    assert len(prompt) < len(first_prompt)

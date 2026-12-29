@@ -19,7 +19,7 @@ from chef.verification.contracts import (
 )
 from chef.verification.inputs import rooted_path
 from chef.verification.plan import snapshot
-from chef.verification.receipts import bound_receipt
+from chef.verification.receipts import validate_latest, validate_receipt
 from chef.verification.scope import (
     changed_files,
     prior_review,
@@ -103,9 +103,7 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     suggestions = source.get("suggestions", [])
     if not isinstance(findings, list) or not isinstance(resolved, list) or not isinstance(suggestions, list):
         raise VerificationError("findings·resolvedIds·suggestions 는 배열이어야 함")
-    if not all(isinstance(item, str) and item.strip() for item in resolved) or len(resolved) != len(
-        set(resolved)
-    ):
+    if not all(isinstance(item, str) and item.strip() for item in resolved) or len(resolved) != len(set(resolved)):
         raise VerificationError("resolvedIds 는 중복 없는 id 배열이어야 함")
     known, ever_resolved = {}, set()
     for _, review in reversed(history):
@@ -116,20 +114,14 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
         prior_open = {finding["id"]: finding for finding in history[0][1].get("findings", [])}
     ids = set()
     for finding in findings:
-        if (
-            not isinstance(finding, dict)
-            or not isinstance(finding.get("id"), str)
-            or not finding["id"].strip()
-        ):
+        if not isinstance(finding, dict) or not isinstance(finding.get("id"), str) or not finding["id"].strip():
             raise VerificationError("지적 id 가 필요함")
         identity = finding["id"]
         if identity in ids or identity in resolved:
             raise VerificationError("지적 id 중복 또는 해소·미해소 충돌")
         ids.add(identity)
         if finding.get("kind") not in ("defect", "rule_violation"):
-            raise VerificationError(
-                "지적 kind 는 defect 또는 rule_violation 이어야 함; 제안은 suggestions 사용"
-            )
+            raise VerificationError("지적 kind 는 defect 또는 rule_violation 이어야 함; 제안은 suggestions 사용")
         if "severity" in finding and finding["severity"] not in SEVERITIES:
             raise VerificationError("지적 severity 는 critical·high·medium·low 이어야 함")
         if require_structured:
@@ -153,9 +145,7 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
                 raise VerificationError("같은 지적 id 의 severity 를 낮출 수 없음")
             if origin == "unresolved" and (identity not in prior_open or related != identity):
                 raise VerificationError("unresolved 는 직전 미해소 지적이어야 함")
-            if origin == "regression" and (
-                identity in known or related not in ever_resolved or related in prior_open
-            ):
+            if origin == "regression" and (identity in known or related not in ever_resolved or related in prior_open):
                 raise VerificationError("regression 은 새 id 와 이전 해소 지적의 relatedId 가 필요함")
         else:
             raise VerificationError("지적 origin 은 new·unresolved·regression 이어야 함")
@@ -208,17 +198,22 @@ def record_review(
 ):
     if findings_count < -1 or fixed_count < -1:
         raise VerificationError("지적·해소 수는 0 이상 또는 미기록(-1)이어야 함")
-    receipt, receipt_name, receipt_hash = bound_receipt(project, folder, unit, receipt_path, settings, inputs)
+    if receipt_path:
+        receipt = read_json(receipt_path)
+        validate_receipt(project, folder, unit, receipt, settings=settings)
+        validate_latest(folder, unit, receipt_path)
+        receipt_name, receipt_hash = str(Path(receipt_path).resolve()), file_hash(receipt_path)
+        current, plan, runner = receipt["snapshot"], receipt["plan"], receipt["runner"]
+    elif inputs:
+        current, plan, runner, receipt_name, receipt_hash = snapshot(project, inputs), {"inputs": list(inputs)}, "", "", ""
+    else:
+        raise VerificationError("통과한 같은 마일스톤의 검증 기록이 필요함")
     report = Path(evidence).resolve()
     if not report.is_file() or not reviewer.strip():
         raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")
     history = review_history(folder, unit)
-    if not findings_input and (
-        status in PASSING_REVIEW_STATUSES
-        and findings_count > 0
-        or status == "findings"
-        and findings_count == 0
-    ):
+    if not findings_input and ((status in PASSING_REVIEW_STATUSES and findings_count > 0)
+                               or (status == "findings" and findings_count == 0)):
         raise VerificationError("리뷰 상태와 남은 지적 수가 다름")
     if status == "closed-low" and not findings_input:
         raise VerificationError("closed-low 는 직전 지적을 해소한 findings-input 이 필요함")
@@ -237,9 +232,9 @@ def record_review(
         "receiptHash": receipt_hash,
         "evidence": str(report),
         "evidenceHash": file_hash(report),
-        "snapshot": receipt["snapshot"],
-        "planHash": digest(receipt["plan"]),
-        "runner": receipt["runner"],
+        "snapshot": current,
+        "planHash": digest(plan),
+        "runner": runner,
         "round": len(history) + 1,
         "previousReview": "",
         "previousReviewHash": "",
@@ -266,27 +261,20 @@ def record_review(
     directory = Path(folder) / "verification"
     start_path, start = pending_review_start(folder, unit, history)
     if start:
-        if worker_job and start.get("snapshot") != receipt["snapshot"]:
+        if worker_job and start.get("snapshot") != current:
             raise VerificationError("리뷰 시작 기록이 워커 검증 입력과 다름: review-start 를 다시 기록할 것")
-        if start.get("inputs") != receipt["plan"].get("inputs"):
-            raise VerificationError(
-                "리뷰 시작 기록의 inputs 가 검증 계획과 다름: review-start 를 다시 기록할 것"
-            )
-        review.update(
-            snapshot=start["snapshot"],
-            copies=start["copies"],
-            reviewStart=start_path,
-            reviewStartHash=file_hash(start_path),
-        )
-        changed = changed_files(start["snapshot"], receipt["snapshot"])
+        if start.get("inputs") != plan.get("inputs"):
+            raise VerificationError("리뷰 시작 기록의 inputs 가 검증 계획과 다름: review-start 를 다시 기록할 것")
+        review.update(snapshot=start["snapshot"], copies=start["copies"], reviewStart=start_path,
+                      reviewStartHash=file_hash(start_path))
+        changed = changed_files(start["snapshot"], current)
         if changed:
             review["inputChangedDuringReview"] = changed
             review["diagnostics"].append(
                 f"리뷰 중 입력 변경 {len(changed)}개({', '.join(changed[:5])}): 리뷰는 시작 시점 기준으로 기록함; "
-                "변경분은 다음 review-scope 범위에 들어가며 재리뷰 전에는 complete 할 수 없음"
-            )
+                "변경분은 다음 review-scope 범위에 들어가며 재리뷰 전에는 complete 할 수 없음")
     else:
-        review["copies"] = copy_snapshot_files(project, receipt["snapshot"], copy_store(folder, unit))
+        review["copies"] = copy_snapshot_files(project, current, copy_store(folder, unit))
     if isinstance(findings_input, dict):
         source = directory / f"{unit}-findings-{uuid.uuid4().hex}.json"
         write_json(source, settle_low_findings(findings_input, history))
@@ -398,9 +386,7 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
         raise VerificationError("리뷰 이후 검증 기록이 바뀜")
     changed = changed_files(review.get("snapshot", {}), current or {})
     if changed:
-        raise VerificationError(
-            f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것"
-        )
+        raise VerificationError(f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것")
     if review["status"] == "closed-low" and "findings" not in review:
         raise VerificationError("closed-low 리뷰에 구조화된 지적 기록이 필요함")
     evidence = Path(review.get("evidence", ""))

@@ -195,8 +195,6 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
         "--findings-input", default="", help="지적 id·kind·origin(·severity)·resolvedIds JSON 파일 또는 stdin(-)"
     )
     review.add_argument("--resolved-id", action="append", default=[], help="diff에서 해소를 확인한 id (closed-low)")
-    review.add_argument("--apply-suggestions", action="store_true",
-                        help="record suggestion-only edits after a passing review")
     leaf(sub, "review-open", handlers.cmd_review_open).add_argument("id")
     start = leaf(sub, "review-start", handlers.cmd_review_start)
     start.add_argument("id")

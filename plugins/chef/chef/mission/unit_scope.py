@@ -21,18 +21,8 @@ def _entry(root, entry):
     return value, target
 
 
-def confirm_draft_only(cell, project, folder):
-    entries = files(project, cell)
-    root, drafts = Path(project).resolve(), Path(folder).resolve() / "drafts"
-    return bool(entries) and all(
-        (target := root / item).is_file() and target.parent == drafts
-        and re.fullmatch(r"confirm-[A-Za-z]\d*\.(json|md)", target.name)
-        for item in entries)
-
-
-def document_only(cell, project, folder):
-    entries = files(project, cell)
-    root, mission = Path(project).resolve(), Path(folder).resolve()
+def mission_only(cell, project, folder, drafts=False):
+    entries, root, mission = files(project, cell), Path(project).resolve(), Path(folder).resolve()
     if not entries:
         return False
     for item in entries:
@@ -40,9 +30,12 @@ def document_only(cell, project, folder):
         if not target.is_file() or not inside_real_root(mission, target):
             return False
         relative = target.relative_to(mission)
-        named = re.fullmatch(r"(?:confirm|ask)-.+\.(?:json|md)|(?:mission|spec|report)\.md", relative.name)
-        if not ((relative.parts[0] in ("details", "drafts") and target.suffix.lower() in {".md", ".json"})
-                or (len(relative.parts) == 1 and named)):
+        draft = len(relative.parts) == 2 and relative.parts[0] == "drafts" and re.fullmatch(
+            r"confirm-[A-Za-z]\d*\.(json|md)", relative.name)
+        document = ((relative.parts[0] in ("details", "drafts") and target.suffix.lower() in {".md", ".json"})
+                    or (len(relative.parts) == 1 and re.fullmatch(
+                        r"(?:confirm|ask)-.+\.(?:json|md)|(?:mission|spec|report)\.md", relative.name)))
+        if not (draft if drafts else document):
             return False
     return True
 
@@ -51,15 +44,14 @@ def require_document_checks(project, folder, cell):
     from chef.questions.check import check
     from chef.verification.contracts import VerificationError
 
-    if not document_only(cell, project, folder):
-        return
-    for item in files(project, cell):
-        try:
-            issues = check(Path(project) / item).get("issues") or []
-        except (OSError, ValueError, TypeError) as error:
-            raise VerificationError(f"document machine check failed: {error}") from error
-        if issues:
-            raise VerificationError("document machine check failed: " + "; ".join(issues[:3]))
+    if mission_only(cell, project, folder):
+        for item in files(project, cell):
+            try:
+                issues = check(Path(project) / item).get("issues") or []
+            except (OSError, ValueError, TypeError) as error:
+                raise VerificationError(f"document machine check failed: {error}") from error
+            if issues:
+                raise VerificationError("document machine check failed: " + "; ".join(issues[:3]))
 
 
 def files(project, cell):
