@@ -266,12 +266,11 @@ def worker_settings(adapter, request):
     selected = backends.bindings.request_adapter(adapter, request)
     result = backends.bindings.settings(selected, request["project"],
                                         runtimes=request.get("allowedRuntimes", backends.RUNTIMES))
-    result["observedNativeRoles"] = request.get("hostRoleSettings", {})
-    if "resolvedRoleDefinitions" in request:
-        result["resolvedRoleDefinitions"] = request["resolvedRoleDefinitions"]
-    result["nativeReloadRequired"] = request.get("nativeReloadRequired", False)
-    if "resolvedRoleSettings" in request:
-        result["resolvedRoleSettings"] = request["resolvedRoleSettings"]
+    result.update(observedNativeRoles=request.get("hostRoleSettings", {}),
+                  nativeReloadRequired=request.get("nativeReloadRequired", False))
+    for key in ("resolvedRoleDefinitions", "resolvedRoleSettings", "stage"):
+        if key in request:
+            result[key] = request[key]
     return result
 
 
