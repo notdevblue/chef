@@ -868,7 +868,7 @@ def complete_unit(ctx, args):
     if row["status"] not in ("doing", "done"):
         raise StateError("doing 마일스톤만 완료할 수 있음")
     require_text("--done-evidence", args.done_evidence)
-    from chef.workers.review_results import completion_gate
+    from chef.verification.reviews import completion_gate
 
     try:
         grade, snapshot, receipt_path = completion_gate(

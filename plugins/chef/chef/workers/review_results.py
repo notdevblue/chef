@@ -11,7 +11,6 @@ from chef.mission.contracts import EDITABLE_FIELDS, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit, write_text
 from chef.verification import execution, receipts, references, reviews
 from chef.verification.contracts import VerificationError, file_hash, read_json
-from chef.verification.plan import snapshot
 from chef.verification.scope import followup_diff
 
 REVIEW_ROLES = {"code-reviewer", "reviewer-small"}
@@ -34,10 +33,7 @@ def bind(project, folder, row, settings, kind, path=None):
     history = reviews.review_history(folder, row["id"])
     previous = history[0][0] if history else ""
     previous_hash = file_hash(previous) if previous else ""
-    if unit_scope.mission_only(row["files"], project, folder):
-        unit_scope.require_document_checks(project, folder, row["files"])
-        inputs = unit_scope.files(project, row["files"])
-        value = {"plan": {"inputs": inputs}, "snapshot": snapshot(project, inputs)}
+    if value := unit_scope.document_snapshot(project, folder, row["files"]):
         return {"kind": kind, "receipt": "", "receiptHash": "", "previousReview": previous,
                 "previousReviewHash": previous_hash, "planHash": "", "document": True}, value, history
     latest, _ = receipts.latest_receipt(folder, row["id"])
@@ -172,29 +168,6 @@ def record(project, folder, row, settings, runtime, session, key, store):
                                  f"{job['route']['runtime']}/{request['actualRole']}", binding["kind"], status,
                                  findings_input=value, settings=settings, require_structured=True, worker_job=key,
                                  inputs=inputs)
-
-
-def completion_gate(project, folder, row, receipt_path, review_path, settings):
-    documents = unit_scope.mission_only(row["files"], project, folder)
-    if documents:
-        unit_scope.require_document_checks(project, folder, row["files"])
-        current, grade, receipt_path = snapshot(project, unit_scope.files(project, row["files"])), "doc-only", ""
-    elif not receipt_path:
-        raise VerificationError("complete requires --receipt for a code unit")
-    else:
-        receipt = read_json(receipt_path)
-        receipts.validate_receipt(project, folder, row["id"], receipt, settings=settings)
-        receipts.validate_latest(folder, row["id"], receipt_path)
-        if receipt.get("plan", {}).get("unitBrief") != {name: row[name] for name in EDITABLE_FIELDS}:
-            raise VerificationError("검증 이후 브리프·완료 조건이 바뀜")
-        contract = unit_contracts.binding(folder, row)
-        if contract and receipt.get("plan", {}).get("unitContract") != contract:
-            raise VerificationError("검증 이후 unit contract version 이 바뀜; reverification needed")
-        if receipt.get("grade") not in (settings or {}).get("grades", []):
-            raise VerificationError("검증 등급이 현재 어댑터와 다름")
-        current, grade = receipt["snapshot"], receipt["grade"]
-    reviews.validate_review(folder, row["id"], receipt_path, review_path, current=current if documents else None)
-    return grade, current, receipt_path
 
 
 def record_owned(request, key, store):

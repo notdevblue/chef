@@ -54,6 +54,15 @@ def require_document_checks(project, folder, cell):
                 raise VerificationError("document machine check failed: " + "; ".join(issues[:3]))
 
 
+def document_snapshot(project, folder, cell):
+    if not mission_only(cell, project, folder):
+        return None
+    require_document_checks(project, folder, cell)
+    inputs = files(project, cell)
+    from chef.verification.plan import snapshot
+    return {"plan": {"inputs": inputs}, "snapshot": snapshot(project, inputs)}
+
+
 def files(project, cell):
     if not isinstance(cell, str):
         return []

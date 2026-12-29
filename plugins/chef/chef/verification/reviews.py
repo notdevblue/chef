@@ -17,6 +17,8 @@ from chef.verification.contracts import (
     read_json,
     write_json,
 )
+from chef.mission import unit_contracts, unit_scope
+from chef.mission.contracts import EDITABLE_FIELDS
 from chef.verification.inputs import rooted_path
 from chef.verification.plan import snapshot
 from chef.verification.receipts import validate_latest, validate_receipt
@@ -178,24 +180,9 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     return result
 
 
-def record_review(
-    project,
-    folder,
-    unit,
-    receipt_path,
-    evidence,
-    reviewer,
-    kind,
-    status,
-    findings_count=-1,
-    fixed_count=-1,
-    findings_input="",
-    settings=None,
-    *,
-    require_structured=False,
-    worker_job="",
-    inputs=None,
-):
+def record_review(project, folder, unit, receipt_path, evidence, reviewer, kind, status,
+                  findings_count=-1, fixed_count=-1, findings_input="", settings=None, *,
+                  require_structured=False, worker_job="", inputs=None):
     if findings_count < -1 or fixed_count < -1:
         raise VerificationError("지적·해소 수는 0 이상 또는 미기록(-1)이어야 함")
     if receipt_path:
@@ -219,27 +206,12 @@ def record_review(
         raise VerificationError("closed-low 는 직전 지적을 해소한 findings-input 이 필요함")
     if not findings_input and history and history[0][1].get("findings"):
         raise VerificationError("직전 구조화된 미해소 지적은 findings-input 으로 해소·이월해야 함")
-    review = {
-        "schema": 1,
-        "unit": unit,
-        "kind": kind,
-        "status": status,
-        "reviewer": reviewer,
-        "recordedAt": datetime.now(timezone.utc).isoformat(),
-        "findingsCount": findings_count,
-        "fixedCount": fixed_count,
-        "receipt": receipt_name,
-        "receiptHash": receipt_hash,
-        "evidence": str(report),
-        "evidenceHash": file_hash(report),
-        "snapshot": current,
-        "planHash": digest(plan),
-        "runner": runner,
-        "round": len(history) + 1,
-        "previousReview": "",
-        "previousReviewHash": "",
-        "diagnostics": [],
-    }
+    review = {"schema": 1, "unit": unit, "kind": kind, "status": status, "reviewer": reviewer,
+              "recordedAt": datetime.now(timezone.utc).isoformat(), "findingsCount": findings_count,
+              "fixedCount": fixed_count, "receipt": receipt_name, "receiptHash": receipt_hash,
+              "evidence": str(report), "evidenceHash": file_hash(report), "snapshot": current,
+              "planHash": digest(plan), "runner": runner, "round": len(history) + 1,
+              "previousReview": "", "previousReviewHash": "", "diagnostics": []}
     if worker_job:
         review["workerJob"] = worker_job
     if history:
@@ -342,15 +314,10 @@ def record_review_start(project, folder, unit, plan):
     directory = Path(folder) / "verification"
     directory.mkdir(exist_ok=True)
     name = f"{unit}-reviewstart-{uuid.uuid4().hex}"
-    start = {
-        "schema": 1,
-        "unit": unit,
-        "recordedAt": datetime.now(timezone.utc).isoformat(),
-        "inputs": plan["inputs"],
-        "snapshot": files,
-        "copies": copy_snapshot_files(project, files, copy_store(folder, unit)),
-        "previousReview": history[0][0] if history else "",
-    }
+    start = {"schema": 1, "unit": unit, "recordedAt": datetime.now(timezone.utc).isoformat(),
+             "inputs": plan["inputs"], "snapshot": files,
+             "copies": copy_snapshot_files(project, files, copy_store(folder, unit)),
+             "previousReview": history[0][0] if history else ""}
     path = directory / f"{name}.json"
     write_json(path, start)
     write_json(directory / f"{unit}.review-start.latest.json", {"reviewStart": str(path)})
@@ -401,3 +368,25 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
     history = review_history(folder, unit)
     if review["status"] == "closed-low" and len(history) > 1 and history[1][1].get("inputChangedDuringReview"):
         raise VerificationError("직전 리뷰 중 입력이 바뀌어 closed-low 로 닫을 수 없음: 변경분을 독립 재리뷰할 것")
+
+
+def completion_gate(project, folder, row, receipt_path, review_path, settings):
+    value = unit_scope.document_snapshot(project, folder, row["files"])
+    if value:
+        current, grade, receipt_path = value["snapshot"], "doc-only", ""
+    elif not receipt_path:
+        raise VerificationError("complete requires --receipt for a code unit")
+    else:
+        receipt = read_json(receipt_path)
+        validate_receipt(project, folder, row["id"], receipt, settings=settings)
+        validate_latest(folder, row["id"], receipt_path)
+        if receipt.get("plan", {}).get("unitBrief") != {name: row[name] for name in EDITABLE_FIELDS}:
+            raise VerificationError("검증 이후 브리프·완료 조건이 바뀜")
+        contract = unit_contracts.binding(folder, row)
+        if contract and receipt.get("plan", {}).get("unitContract") != contract:
+            raise VerificationError("검증 이후 unit contract version 이 바뀜; reverification needed")
+        if receipt.get("grade") not in (settings or {}).get("grades", []):
+            raise VerificationError("검증 등급이 현재 어댑터와 다름")
+        current, grade = receipt["snapshot"], receipt["grade"]
+    validate_review(folder, row["id"], receipt_path, review_path, current=current if value else None)
+    return grade, current, receipt_path
