@@ -8,7 +8,6 @@ from urllib.parse import quote
 
 import pytest
 from chef.dashboard import server as dashboard
-from chef.mission import state as mission_state
 from chef.slots import commands as slots
 
 from tests.integration.mission.test_question_record import publish
@@ -16,9 +15,8 @@ from tests.integration.mission.test_question_record import publish
 def directory_alias(link, target):
     if os.name == "nt":
         import _winapi
-        _winapi.CreateJunction(str(target), str(link))
-    else:
-        link.symlink_to(target, target_is_directory=True)
+        return _winapi.CreateJunction(str(target), str(link))
+    link.symlink_to(target, target_is_directory=True)
 
 class World:
     def __init__(self, tmp_path):
@@ -29,8 +27,7 @@ class World:
         adapter = {"schema": 1, "project": "FAKE", "paths": {"vcsRoot": ".", "stateDir": "_My/missions"},
                    "slots": {"enabled": True, "names": ["slot1", "slot2"], "client": "fake_{name}", "prepare": []}}
         (adapter_dir / "adapter.json").write_text(json.dumps(adapter), encoding="utf-8")
-        (adapter_dir / "local.json").write_text(
-            json.dumps({"slots": {"root": str(self.slot_root).replace("\\", "/")}}), encoding="utf-8")
+        (adapter_dir / "local.json").write_text(json.dumps({"slots": {"root": str(self.slot_root).replace("\\", "/")}}), encoding="utf-8")
         self.outside = tmp_path / "outside"
         self.outside.mkdir()
         (self.outside / "secret.md").write_text("비밀", encoding="utf-8")
@@ -44,8 +41,7 @@ class World:
         base = self.main if slot == "main" else self.slot_root / slot
         folder = base / "_My" / "missions" / mission_id
         folder.mkdir(parents=True)
-        (folder / "mission.md").write_text(
-            f"# 미션 {mission_id}\n\n상태: 진행\n현재 단계: impl\n확인 A: 승인\n\n## 목표\n\n목표\n", encoding="utf-8")
+        (folder / "mission.md").write_text(f"# 미션 {mission_id}\n\n상태: 진행\n현재 단계: impl\n확인 A: 승인\n\n## 목표\n\n목표\n", encoding="utf-8")
         for name, text in (files or {}).items():
             path = folder / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,26 +107,15 @@ def test_private_alias_is_not_served(world):
     detail = world.get("/mission?slot=main&id=run-1")[1]
     assert detail.index('class="work-section ask"><h2>내 결정') < detail.index("<h2>목표")
     closed = world.mission("slot1", "closed-1")
+    header = "id\tgoal\tfiles\tdone\tverify\ttimebox\tforbid\thuman\tafter\tunit\tstarted\tstatus\n"
     (closed / "mission.md").write_text("# 닫힌 미션\n\n상태: 닫힘\n현재 단계: impl\n\n## 목표\n\n목표\n", encoding="utf-8")
-    (closed / "units.tsv").write_text(
-        "id\tgoal\tfiles\tdone\tverify\ttimebox\tforbid\thuman\tafter\tunit\tstarted\tstatus\n"
-        "u1\tgoal\t-\tdone\t-\t-\t-\t-\t-\t-\t-\tdone\n",
-        encoding="utf-8",
-    )
-    question = closed / "ask-closed.md"
-    question.write_text("# 닫힌 질문\n", encoding="utf-8")
-    os.utime(closed / "mission.md", (1_700_000_000, 1_700_000_000))
-    os.utime(closed / "units.tsv", (1_700_000_100, 1_700_000_100))
-    os.utime(question, (1_700_000_200, 1_700_000_200))
+    (closed / "units.tsv").write_text(header + "u1\tgoal\t-\tdone\t-\t-\t-\t-\t-\t-\t-\tdone\n", encoding="utf-8")
+    (closed / "ask-closed.md").write_text("# 닫힌 질문\n", encoding="utf-8")
+    for path, stamp in ((closed / "mission.md", 1_700_000_000), (closed / "units.tsv", 1_700_000_100), (closed / "ask-closed.md", 1_700_000_200)):
+        os.utime(path, (stamp, stamp))
     found = next(item for location in dashboard.collect(world.config, overview=True) for item in location.missions if item.id == "closed-1")
-    assert found.state_updated == 1_700_000_100
     overview = world.get("/")[1]
-    assert "닫힌 미션" in overview and "remaining-more" not in overview
-    (world.slot_root / "slot1" / "_My" / "missions" / "aliases" / "units.tsv").write_text(
-        "id\tgoal\tfiles\tdone\tverify\ttimebox\tforbid\thuman\tafter\tunit\tstarted\tstatus\n"
-        "u1\t남은 일\t-\t아직\t-\t-\t-\t-\t-\t-\t-\ttodo\n",
-        encoding="utf-8",
-    )
+    (world.slot_root / "slot1/_My/missions/aliases/units.tsv").write_text(header + "u1\t남은 일\t-\t아직\t-\t-\t-\t-\t-\t-\t-\ttodo\n", encoding="utf-8")
     running = world.get("/")[1]
-    assert "남은 1개" in running and "remaining-more" not in running
-    assert "남은 작업" in world.get("/mission?slot=slot1&id=aliases")[1]
+    assert found.state_updated == 1_700_000_100 and "닫힌 미션" in overview and "remaining-more" not in overview + running
+    assert "남은 1개" in running and "남은 작업" in world.get("/mission?slot=slot1&id=aliases")[1]
