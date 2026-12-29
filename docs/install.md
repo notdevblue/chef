@@ -4,7 +4,7 @@ Start with the [runtime install commands](../README.md#install). Keep adapters o
 
 ## First dispatch
 
-Find the actual `<plugin-root>` using Claude's `claude plugin list --json` (`installPath`), Grok's enabled chef `path` from `grok plugin list --json` (the same path `grok inspect --json` must select), or the Codex installer. Codex also lists the version with `codex plugin list --marketplace chef-codex --json`, under `${CODEX_HOME:-~/.codex}/plugins/cache/chef-codex/chef/<version>`. Launchers can also read `bundle`, `entrypoint`, and `version` from `python "<plugin-root>/chef_cli.py" context --runtime <host> --json`. Those fields stay present when no project adapter is found. Do not walk the installed plugin tree to rediscover that path.
+Find the actual `<plugin-root>` using Claude's `claude plugin list --json` (`installPath`), Grok's enabled chef `path` from `grok plugin list --json` (the same path `grok inspect --json` must select), or the Codex installer. Codex also lists the version with `codex plugin list --marketplace chef-codex --json`, under `${CODEX_HOME:-~/.codex}/plugins/cache/chef-codex/chef/<version>`.
 
 1. In the project, run `python "<plugin-root>/chef_cli.py" onboard --runtime <host>` to see role, model, and host readiness. Complete host trust and [Codex role setup](#codex-roles-and-hooks) if needed.
 2. Run the adapter skill. Start a mission, register a unit, then `dispatch <unit> --role researcher` through the host. Repeat to collect. Compare the response with the file. For a managed rehearsal, use `onboard --runtime <host> --dispatch managed --mode native --project .` and the same dispatch with `--mode native`. `executionChecked: false` means a real dispatch is still unverified.

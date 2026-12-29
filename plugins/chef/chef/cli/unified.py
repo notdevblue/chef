@@ -14,9 +14,10 @@ SCRIPT = PLUGIN_ROOT / "chef_cli.py"
 TRANSITIONS = ("open", "resume", "close")
 MISSION_STATE = ("init", "active", "status", "context", "close-stale")
 STATE_GROUPS = (
-    "question", "document", "unit", "ledger", "decision", "plan", "verify", "preflight", "reference",
-    "inspect", "review", "review-open", "review-start", "review-scope", "review-run", "complete",
-    "brief", "handoff", "schema", "transcripts")
+    "question", "document", "unit", "ledger", "decision", "plan", "verify", "preflight",
+    "reference", "inspect", "review", "review-open", "review-start", "review-scope", "review-run",
+    "complete", "brief", "handoff", "schema", "transcripts",
+)
 GROUPS = {
     "dispatch": "chef.workers.dispatch",
     "onboard": "chef.cli.onboard",
@@ -42,7 +43,9 @@ UNSCOPED_STATE_COMMANDS = {
 
 
 def transition_args(argv):
-    return argv[1:] if len(argv) >= 2 and argv[0] == "mission" and argv[1] in TRANSITIONS else None
+    if len(argv) >= 2 and argv[0] == "mission" and argv[1] in TRANSITIONS:
+        return argv[1:]
+    return None
 
 
 def require_runtime(parser, argv, command=""):
@@ -82,13 +85,12 @@ def context(argv):
     result = {"schema": 1, "bundle": str(PLUGIN_ROOT), "entrypoint": str(SCRIPT),
               "runtime": args.runtime, "cwd": os.getcwd()}
     try:
-        source = PLUGIN_ROOT / ("hermes/plugin.yaml" if args.runtime == "hermes" else f".{args.runtime}-plugin/plugin.json")
-        text = source.read_text(encoding="utf-8")
-        result["version"] = (next(line.partition(":")[2].strip() for line in text.splitlines() if line.startswith("version:"))
-                             if args.runtime == "hermes" else json.loads(text)["version"])
-    except (OSError, ValueError, KeyError, StopIteration) as error:
-        result["error"] = str(error)
-    try:
+        if args.runtime == "hermes":
+            lines = (PLUGIN_ROOT / "hermes/plugin.yaml").read_text(encoding="utf-8").splitlines()
+            result["version"] = next(line.partition(":")[2].strip() for line in lines if line.startswith("version:"))
+        else:
+            manifest = PLUGIN_ROOT / f".{args.runtime}-plugin" / "plugin.json"
+            result["version"] = json.loads(manifest.read_text(encoding="utf-8"))["version"]
         located = configuration.locate(args.project, args.runtime)
         adapter = configuration.read_adapter(located.adapter_path, args.runtime, project=located.project)
         state_dir = guard.state_dir_of(located.project, adapter)
@@ -99,7 +101,7 @@ def context(argv):
         result.update(project=located.project, adapter=located.adapter_path, stateDir=state_dir,
                       active=active._asdict(), ownerMatches=owner_matches)
     except (errors.UsageError, guard.GuardOff, OSError, ValueError, KeyError, StopIteration) as error:
-        result.setdefault("error", str(error))
+        result["error"] = str(error)
     print(json.dumps(result, ensure_ascii=False))
     return 1 if "error" in result or result.get("active", {}).get("corrupt") else 0
 
@@ -111,7 +113,8 @@ def main(argv=None):
     parser.add_argument("args", nargs=argparse.REMAINDER)
     parser.epilog = "For options use chef <command> --help. Put the runtime after the command: chef context --runtime codex."
     if not argv:
-        parser.print_help(); return 0
+        parser.print_help()
+        return 0
     parsed = parser.parse_args(argv)
     command, args = parsed.command, parsed.args
     owns_config = command in ("config", "onboard") and not os.environ.get("CHEF_WORKER_CONTEXT")
@@ -170,5 +173,6 @@ def main(argv=None):
     mission = argparse.ArgumentParser(prog="chef mission", allow_abbrev=False)
     mission.add_argument("action", choices=("enter", "recover", *TRANSITIONS, *MISSION_STATE, "set"))
     if not args:
-        mission.print_help(); return 0
+        mission.print_help()
+        return 0
     mission.parse_args(args)
