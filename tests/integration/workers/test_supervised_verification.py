@@ -189,6 +189,7 @@ def test_child_rejects_plan_drift_and_model_phase(verification_job, monkeypatch)
     path = Path(data["owner"]["verification"]["path"])
     args = SimpleNamespace(id="M1", plan=str(path), force=False, coordinator=False)
     ctx = state.Context(adapter, str(folder.parent), folder.name, "codex", str(root))
+    assert verification.supervisor_plan(ctx, args)[1]["commands"]
     path.write_text('{}', encoding="utf-8")
     with pytest.raises(state.StateError, match="plan changed"):
         state.cmd_verify(ctx, args)

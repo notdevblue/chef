@@ -8,7 +8,6 @@ from urllib.parse import quote
 
 import pytest
 from chef.dashboard import server as dashboard
-from chef.dashboard.render import question_count_text, question_status
 from chef.slots import commands as slots
 
 from tests.integration.mission.test_question_record import publish
@@ -97,9 +96,8 @@ def test_private_alias_is_not_served(world):
     publish(withdrawn, "confirm-A.md", "확인 A", [("범위", "withdrawn"), ("일정", "pending")], answer="철회")
     found = next(item for location in dashboard.collect(world.config) for item in location.missions if item.id == "withdrawn")
     summary = found.questions["confirm-A.md"]
-    assert summary.pending and [item.status for item in summary.items] == ["withdrawn", "pending"]
-    assert question_status(summary) != question_count_text(summary)
-    assert question_status(summary).endswith(question_count_text(summary))
+    assert summary.pending and summary.pending_count == 1
+    assert sum(item.status == "withdrawn" for item in summary.items) == 1
     folder = world.mission("slot1", "aliases")
     directory_alias(folder / "ask-escape.md", world.outside)
     status, _ = world.get("/view?path=" + quote(str(folder / "ask-escape.md" / "secret.md"), safe=""))

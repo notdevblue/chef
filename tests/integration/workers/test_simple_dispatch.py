@@ -202,6 +202,8 @@ def test_plain_native_roles_need_no_worker_registration(project):
     assert not (user_config.path().parent / "dispatch").exists()
     publish(root / "state/sample", "confirm-A.md", "확인 A", [("범위", "pending")], answer="초안")
     assert not mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="read-pending")).deny
+    controller.ownership({"project": str(root), "ownerRuntime": "codex", "ownerSession": "owner",
+                          "mission": "sample", "unit": "R1", "role": "verifier"})
     denied = mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="write-pending"))
     assert denied.deny
     (root / "confirm-A.json").write_text("{}", encoding="utf-8")

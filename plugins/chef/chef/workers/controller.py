@@ -23,7 +23,7 @@ from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
 from chef.verification.contracts import VerificationError
-from chef.workers import admission, backends, policy, profiles, review_results, role_settings
+from chef.workers import admission, backends, identity, policy, profiles, review_results, role_settings
 from chef.workers.routing import candidate_key, check_conflicts, role_name
 from chef.workers.snapshots import collect_snapshots, input_snapshot, observed_snapshot, snapshot
 from chef.workers.store import Store, open_store, request_identity
@@ -512,7 +512,7 @@ def supervise(key, token, *, store=None):
     store.start(key, token, os.getpid())
     try:
         adapter, owner = ownership(request)
-        adapter = read_json(directory / "adapter.json") if (directory / "adapter.json").is_file() else adapter
+        adapter = identity.frozen_adapter(store.root, key, token, adapter)
         if digest(adapter) != request["adapterDigest"] or implementation_digest() != request["implementation"]:
             raise ValueError("worker configuration or implementation changed before launch")
         if input_snapshot(request["project"], request["inputPaths"]) != request["before"]:
