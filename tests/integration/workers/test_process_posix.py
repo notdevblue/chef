@@ -44,6 +44,14 @@ def alive(pid):
     stat = Path('/proc') / str(pid) / 'stat'
     return not stat.exists() or stat.read_text().rpartition(')')[2].split()[0] != 'Z'
 
+def kill_marker(marker):
+    try:
+        pid = marker.read_text().strip()
+        if pid.isdigit():
+            os.killpg(os.getpgid(int(pid)), signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        pass
+
 @unittest.skipIf(os.name != 'posix', 'POSIX nested process-group containment')
 class NestedProcessContainment(unittest.TestCase):
     def test_missing_darwin_identity_fails_before_creating_a_child(self):
@@ -83,10 +91,7 @@ class NestedProcessContainment(unittest.TestCase):
             finally:
                 # Only fixtures created by this test are considered for cleanup.
                 for marker in root.glob('*.pid'):
-                    try:
-                        os.killpg(os.getpgid(int(marker.read_text())), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    kill_marker(marker)
 
     def test_nested_timeout_and_grandchild_with_inherited_pipes(self):
         self.check_nested('timeout', 'inherited')
@@ -102,7 +107,9 @@ root=pathlib.Path(sys.argv[2])
 original=cli_process.subprocess.Popen
 def pending(*args,**kwargs):
     child=original(*args,**kwargs)
-    (root/'spawned.pid').write_text(str(child.pid))
+    tmp=root/'spawned.pid.tmp'
+    tmp.write_text(str(child.pid))
+    os.replace(tmp, root/'spawned.pid')
     time.sleep(30)
     return child
 cli_process.subprocess.Popen=pending
@@ -117,16 +124,11 @@ while not (root/'spawned.pid').exists() and time.monotonic()<deadline: time.slee
                     cli_process.run([sys.executable, '-B', '-c', provider, source, str(root)], '', cwd=root,
                                     env={**os.environ, 'HOME': str(root), 'TMPDIR': str(root),
                                          'PYTHONDONTWRITEBYTECODE': '1'}, timeout=10)
-                self.assertTrue((root/'spawned.pid').is_file())
+                self.assertTrue((root/'spawned.pid').read_text().strip().isdigit())
                 self.assertFalse(cli_process.cleanup_confirmed(caught.exception.details))
                 self.assertIn('container', caught.exception.details)
             finally:
-                marker = root/'spawned.pid'
-                if marker.exists():
-                    try:
-                        os.killpg(os.getpgid(int(marker.read_text())), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                kill_marker(root/'spawned.pid')
 
     def test_closing_subtree_rejects_new_spawn_and_reused_pid_is_never_signalled(self):
         with tempfile.TemporaryDirectory(prefix='chef-closing-') as temporary:

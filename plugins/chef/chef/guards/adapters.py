@@ -93,6 +93,7 @@ def project_may_use_in_place(project=None):
 
 
 def root_matches(folder, root):
+    folder, root = os.fspath(folder), os.fspath(root)
     if ntpath.splitdrive(root)[0]:
         folder = ntpath.normcase(ntpath.normpath(folder)).replace("\\", "/").rstrip("/")
         root = ntpath.normcase(ntpath.normpath(root)).replace("\\", "/").rstrip("/")
@@ -164,7 +165,11 @@ def find_adapter(payload):
         adapter_path = binding.get("adapterPath") or ""
         if not adapter_path and binding.get("adapter"):
             adapter_path = os.path.join(bound_registry.path, binding["adapter"], "adapter.json")
-        if adapter_path and os.path.isfile(adapter_path):
+        if adapter_path:
+            if not os.path.isfile(adapter_path):
+                raise AdapterNotFound(
+                    f"슬롯 binding adapterPath 없음: {adapter_path} — slots refresh 로 .chef/binding.json 을 다시 기록할 것"
+                )
             append_log({"registry_source": "slotBinding", "registry_dir": bound_registry.path,
                         "adapter_path": os.path.abspath(adapter_path)})
             return Located(bound_folder, os.path.abspath(adapter_path))

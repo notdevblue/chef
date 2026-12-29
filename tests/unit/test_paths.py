@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from chef.guards.adapters import root_matches
+from chef.guards.adapters import AdapterNotFound, find_adapter, root_matches
 from chef.guards.slot_binding import AdapterTie, select_entry, selection_warnings
 from chef.infrastructure.paths import inside_real_root, inside_root, normalize_path, same_path, volume_identity
 
@@ -22,6 +22,9 @@ def test_containment_resolves_aliases_before_authorizing(tmp_path):
     outside.mkdir()
     shortcut = directory / "shortcut"
     alias(shortcut, outside)
+    assert root_matches(directory, directory) and not root_matches(directory, outside)
+    assert root_matches(r"C:\Garden\Slot", "c:/garden/slot") and root_matches(r"C:\Garden\Slot1", r"c:\garden\*")
+    assert not root_matches(r"C:\Garden\Slot", r"D:\Garden\Slot")
     assert not inside_real_root(directory, shortcut / "future")
     assert inside_root(directory, shortcut / "future")
     assert not inside_real_root(directory, outside)
@@ -51,6 +54,15 @@ def test_containment_resolves_aliases_before_authorizing(tmp_path):
 
 def test_missing_path_is_not_current_directory(tmp_path):
     assert not same_path("", tmp_path)
+    slot = tmp_path / "north-slot"
+    (slot / ".chef").mkdir(parents=True)
+    missing = tmp_path / "registry" / "shared" / "adapter.json"
+    (slot / ".chef" / "binding.json").write_text(json.dumps({
+        "schema": 1, "registry": str(tmp_path / "registry"), "adapterPath": str(missing),
+    }), encoding="utf-8")
+    with pytest.raises(AdapterNotFound):
+        find_adapter({"cwd": str(slot), "han_runtime": "claude"})
+    assert not missing.exists()
 
 def test_volume_identity_is_one_key_for_both_windows_device_widths(monkeypatch):
     # Python 3.12 reports the 64-bit volume serial; 3.11 its low 32 bits.
