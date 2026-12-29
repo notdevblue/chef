@@ -79,7 +79,6 @@ from chef.dashboard.data import (
     inspect_question,
     load_mission,
     locations,
-    mission_folder_allowed,
     read_session,
     read_turn,
     recent_subagents,
@@ -202,7 +201,7 @@ def mission_folders(allowed, raw, real):
             folder = os.path.join(location.state_dir, mission_id)
             if not os.path.isdir(folder):
                 continue
-            if not mission_folder_allowed(location, mission_id):
+            if not dashboard_discovery.mission_folder_allowed(location.state_dir, mission_id):
                 raise mission_state.StateError("미션 폴더 경로가 잘못됨")
             found.add(os.path.abspath(folder))
     return found
