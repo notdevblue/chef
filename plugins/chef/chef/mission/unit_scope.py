@@ -21,7 +21,7 @@ def _entry(root, entry):
     return value, target
 
 
-def mission_only(cell, project, folder, drafts=False):
+def mission_only(cell, project, folder):
     entries, root, mission = files(project, cell), Path(project).resolve(), Path(folder).resolve()
     if not entries:
         return False
@@ -30,12 +30,10 @@ def mission_only(cell, project, folder, drafts=False):
         if not target.is_file() or not inside_real_root(mission, target):
             return False
         relative = target.relative_to(mission)
-        draft = len(relative.parts) == 2 and relative.parts[0] == "drafts" and re.fullmatch(
-            r"confirm-[A-Za-z]\d*\.(json|md)", relative.name)
         document = ((relative.parts[0] in ("details", "drafts") and target.suffix.lower() in {".md", ".json"})
                     or (len(relative.parts) == 1 and re.fullmatch(
                         r"(?:confirm|ask)-.+\.(?:json|md)|(?:mission|spec|report)\.md", relative.name)))
-        if not (draft if drafts else document):
+        if not document:
             return False
     return True
 

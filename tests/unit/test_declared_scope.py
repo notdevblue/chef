@@ -25,7 +25,7 @@ def test_existing_legacy_file_lists_are_exact_and_all_or_nothing(tmp_path):
     (mission / "drafts").mkdir()
     (mission / "drafts/confirm-A.json").write_text("{}", encoding="utf-8")
     assert unit_scope.mission_only(json.dumps(["state/m1/details/plan.md"]), tmp_path, mission)
-    assert unit_scope.mission_only(json.dumps(["state/m1/drafts/confirm-A.json"]), tmp_path, mission, True)
+    assert unit_scope.mission_only(json.dumps(["state/m1/drafts/confirm-A.json"]), tmp_path, mission)
     assert not unit_scope.mission_only(json.dumps(files), tmp_path, mission)
 
 def test_redirected_directory_is_not_a_declared_scope(tmp_path):

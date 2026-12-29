@@ -17,7 +17,6 @@ from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
 from chef.mission import spec as mission_spec, unit_contracts, unit_scope
-from chef.mission.documents import require_mission_progress
 from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
@@ -103,8 +102,6 @@ def ownership(request, *, brief=False):
         role = role_name(request.get("role", ""))
         if role != "verifier" and role not in READ_ONLY and row["status"] != "doing":
             raise StateError("구현 파견은 doing 단위만 허용")
-        if role not in READ_ONLY and not unit_scope.mission_only(row["files"], project, Path(state) / active.id, True):
-            require_mission_progress(Path(state) / active.id)
     except StateError as error:
         raise ValueError(str(error)) from error
     binding = unit_contracts.identity(row)
