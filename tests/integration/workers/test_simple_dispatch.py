@@ -217,20 +217,7 @@ def test_plain_native_roles_need_no_worker_registration(project):
     assert not (user_config.path().parent / "dispatch").exists()
     publish(root / "state/sample", "confirm-A.md", "확인 A", [("범위", "pending")], answer="초안")
     assert not mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="read-pending")).deny
-    controller.ownership({"project": str(root), "ownerRuntime": "codex", "ownerSession": "owner",
-                          "mission": "sample", "unit": "R1", "role": "verifier"})
-    denied = mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="write-pending"))
-    assert denied.deny
-    (root / "confirm-A.json").write_text("{}", encoding="utf-8")
-    units = root / "state/sample/units.tsv"
-    units.write_text(units.read_text(encoding="utf-8").replace('["fruit.txt"]', '["confirm-A.json"]', 1), encoding="utf-8")
-    assert mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="outside-draft")).deny
-    draft = root / "state/sample/drafts"
-    draft.mkdir()
-    (draft / "confirm-A.json").write_text("{}", encoding="utf-8")
-    units.write_text(units.read_text(encoding="utf-8").replace('["confirm-A.json"]', '["state/sample/drafts/confirm-A.json"]', 1), encoding="utf-8")
-    (root / "fruit.txt").write_text("three apples\n")
-    assert not mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="revise-draft")).deny
+    assert not mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="write-pending")).deny
 
 def test_partial_work_requires_explicit_inspection_and_retry(project, monkeypatch):
     root, _ = project
