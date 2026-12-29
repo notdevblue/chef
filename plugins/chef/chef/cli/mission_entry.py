@@ -400,11 +400,6 @@ def guard_location(payload, mode, mission):
         raise EntryError("mission entry registration or external source changed; run mission_entry.py again")
     located, adapter = load_location(data.get("project", ""), data.get("adapter", ""), runtime)
     check_route(selected, located.project)
-    discovered = find_location(cwd, runtime)
-    if path_key(discovered.project) != path_key(located.project) or path_key(
-        discovered.adapter_path
-    ) != path_key(located.adapter_path):
-        raise EntryError("mission entry route changed; run mission_entry.py again")
     if not inside(cwd, located.project) or data.get("adapterFingerprint") != adapter_fingerprint(located):
         raise EntryError("mission entry adapter changed; run mission_entry.py again")
     active = mission_guard.read_active(mission_guard.state_dir_of(located.project, adapter))
@@ -564,19 +559,15 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected, *, force_
     if result["action"] == "delegate":
         if previous_active.id:
             raise EntryError("an active mission in the current project cannot be delegated")
-        current = find_location(cwd, runtime)
-        if current.project:
-            current, current_adapter = load_location(current.project, current.adapter_path, runtime)
-            if is_slot(cwd, current, current_adapter, runtime):
-                raise EntryError("a slot entry cannot delegate again")
+        if located.project and is_slot(cwd, located, adapter, runtime):
+            raise EntryError("a slot entry cannot delegate again")
         return delegate(result, request, selected)
-    discovered = find_location(cwd, runtime)
-    if not discovered.project:
+    project = result.get("project") or located.project
+    adapter_path = result.get("adapter") or located.adapter_path
+    if not project or not adapter_path:
         raise EntryError(
             "no discoverable adapter after mission entry; register or create the adapter explicitly"
         )
-    project = result.get("project", discovered.project)
-    adapter_path = result.get("adapter", discovered.adapter_path)
     located, adapter = load_location(project, adapter_path, runtime)
     if previous_active.id and (
         path_key(previous_state) != path_key(mission_guard.state_dir_of(located.project, adapter))
@@ -587,11 +578,6 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected, *, force_
         check_route(selected, located.project)
     if not inside(cwd, located.project):
         raise EntryError("continue.project must contain the invocation working directory")
-    if discovered.project and (
-        path_key(discovered.project) != path_key(located.project)
-        or path_key(discovered.adapter_path) != path_key(located.adapter_path)
-    ):
-        raise EntryError("continue route disagrees with adapter discovery")
     active = mission_guard.read_active(mission_guard.state_dir_of(located.project, adapter))
     if active.corrupt:
         raise EntryError("ACTIVE is corrupt")

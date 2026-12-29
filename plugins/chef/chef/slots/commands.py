@@ -31,12 +31,9 @@ from chef.infrastructure.locking import (
     thread_lock_of,
 )
 from chef.infrastructure.paths import (
-    REQUEST_PATHS,
     inside_root,
     is_link,
     normalize,
-    request_realpath,
-    request_realpaths,
     same_path,
 )
 from chef.infrastructure.process import (
@@ -783,12 +780,7 @@ def _before_run_admitted(config, name, launch_mode, session_id, admitted):
         from chef.health import service as health
 
         try:
-            try:
-                selected = locate(config.slot_path(name), config.runtime)
-                adapter = read_adapter(selected.adapter_path, config.runtime, project=selected.project)
-            except UsageError:
-                adapter = config.adapter
-            checked = health.run(config.slot_path(name), config.runtime, adapter=adapter, repair=True,
+            checked = health.run(config.slot_path(name), config.runtime, adapter=config.adapter, repair=True,
                                  lock_context={"slotLockPath": config.slot_lock_path(name),
                                                "slotLockOwnerPid": os.getpid(), "slot": name,
                                                "managerProject": config.main}, admission_context=admitted)
@@ -989,17 +981,9 @@ def current_session_context(project, name, session_id, resume=False, dry_run=Fal
             active = active_of(config, name)
             if active.corrupt or (resume and (active.id != mission_id or active.session != session_id or active.runtime != "hermes")) or (not resume and active.id):
                 raise UsageError("beforeRun 중 미션 소유 상태가 바뀌어 현재 세션 진입을 중단함")
-        try:
-            slot_location = locate(config.slot_path(name), "hermes")
-            slot_adapter = read_adapter(slot_location.adapter_path, "hermes", project=slot_location.project)
-        except UsageError as exc:
-            slot = config.slot_path(name)
-            raise UsageError(
-                "Hermes 슬롯 어댑터를 찾지 못함: 슬롯 로컬 어댑터 또는 레지스트리 roots를 설정할 것"
-                f" (slot={slot}; {exc})"
-            ) from exc
-        if not same_path(slot_location.project, config.slot_path(name)) or not same_path(
-            mission_guard.state_dir_of(slot_location.project, slot_adapter), config.slot_state_dir(name)
+        slot = config.slot_path(name)
+        if not os.path.isdir(slot) or not same_path(
+            mission_guard.state_dir_of(slot, config.adapter), config.slot_state_dir(name)
         ):
             raise UsageError("슬롯의 어댑터와 stateDir이 현재 작업 대상에 일치하지 않음")
         return {

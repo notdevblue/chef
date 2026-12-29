@@ -3,7 +3,6 @@
 import fnmatch
 import glob
 import json
-import ntpath
 import os
 import sys
 from typing import NamedTuple
@@ -93,10 +92,8 @@ def project_may_use_in_place(project=None):
 
 
 def root_matches(folder, root):
-    if ntpath.splitdrive(root)[0]:
-        folder = ntpath.normcase(ntpath.normpath(folder)).replace("\\", "/").rstrip("/")
-        root = ntpath.normcase(ntpath.normpath(root)).replace("\\", "/").rstrip("/")
-    elif not glob.has_magic(root):
+    folder, root = os.fspath(folder), os.fspath(root)
+    if not glob.has_magic(root):
         return same_path(folder, root)
     folder_parts = normalize_path(folder).split("/")
     root_parts = normalize_path(root).split("/")
@@ -164,7 +161,9 @@ def find_adapter(payload):
         adapter_path = binding.get("adapterPath") or ""
         if not adapter_path and binding.get("adapter"):
             adapter_path = os.path.join(bound_registry.path, binding["adapter"], "adapter.json")
-        if adapter_path and os.path.isfile(adapter_path):
+        if adapter_path:
+            if not os.path.isfile(adapter_path):
+                raise AdapterNotFound(f"슬롯 binding adapterPath 없음: {adapter_path}")
             append_log({"registry_source": "slotBinding", "registry_dir": bound_registry.path,
                         "adapter_path": os.path.abspath(adapter_path)})
             return Located(bound_folder, os.path.abspath(adapter_path))

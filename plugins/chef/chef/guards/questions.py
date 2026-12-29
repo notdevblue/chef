@@ -228,20 +228,15 @@ def protected_tree(target, cwd, contexts, guard):
         mission_root = path.startswith(state + "/") and "/" not in path[len(state) + 1 :]
         if not ancestor and not mission_root:
             continue
-        if not os.path.isdir(state_dir):
-            continue
-        with os.scandir(state_dir) as missions:
-            for mission in missions:
-                if not mission.is_dir():
-                    continue
-                mission_path = question_path(mission.path)
-                if path != mission_path and not mission_path.startswith(path + "/"):
-                    continue
-                with os.scandir(mission.path) as children:
-                    if any(
-                        child.name.casefold() == "questions" or QUESTION_NAME.fullmatch(child.name)
-                        for child in children
-                    ):
+        folders = [filesystem_path] if mission_root else []
+        if ancestor and os.path.isdir(state_dir):
+            with os.scandir(state_dir) as missions:
+                folders.extend(mission.path for mission in missions if mission.is_dir() and (
+                    path == question_path(mission.path) or question_path(mission.path).startswith(path + "/")))
+        for folder in folders:
+            if os.path.isdir(folder):
+                with os.scandir(folder) as children:
+                    if any(child.name.casefold() == "questions" or QUESTION_NAME.fullmatch(child.name) for child in children):
                         return True
     return protected_path(target, cwd, contexts, guard)
 

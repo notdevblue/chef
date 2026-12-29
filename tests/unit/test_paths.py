@@ -22,6 +22,7 @@ def test_containment_resolves_aliases_before_authorizing(tmp_path):
     outside.mkdir()
     shortcut = directory / "shortcut"
     alias(shortcut, outside)
+    assert root_matches(directory, directory) and not root_matches(directory, outside)
     assert not inside_real_root(directory, shortcut / "future")
     assert inside_root(directory, shortcut / "future")
     assert not inside_real_root(directory, outside)

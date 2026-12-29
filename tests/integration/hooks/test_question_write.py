@@ -3,6 +3,7 @@ import json
 
 import pytest
 from chef.guards import mission as mission_guard
+from chef.guards import questions as question_write_guard
 
 from tests.support import isolate
 
@@ -42,6 +43,11 @@ def test_question_paths_are_denied_for_each_write_tool(project):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("old", encoding="utf-8")
             assert decide(project, tool, key, target).deny, (tool, target)
+    (project / "state/mission/questions").mkdir(parents=True, exist_ok=True)
+    (project / "state/mission/ask-1.md").write_text("q", encoding="utf-8")
+    payload = {"cwd": str(project), "session_id": "owner", "han_runtime": "claude"}
+    contexts = question_write_guard.mission_contexts(payload, [], mission_guard)
+    assert question_write_guard.protected_tree(str(project / "state/mission"), str(project), contexts, mission_guard)
 
 def test_ordinary_source_read_is_allowed(project):
     result = mission_guard.decide({
