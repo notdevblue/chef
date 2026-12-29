@@ -15,7 +15,7 @@ INDEX_LOCK = threading.Lock()
 def stamp(path, identity=False):
     try:
         info = os.stat(path)
-        key = (os.path.realpath(path), info.st_dev, info.st_ino, info.st_mode)
+        key = (info.st_dev, info.st_ino, info.st_mode)
         return key if identity else (*key, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
     except (FileNotFoundError, NotADirectoryError):
         return None
@@ -35,7 +35,7 @@ class Inputs:
 
     def unchanged(self):
         return all(stamp(*key) == value for key, value in self.paths.items()) and all(
-            os.path.normcase(os.path.realpath(path)) == target for path, target in self.state_dirs.items()
+            stamp(path) == target for path, target in self.state_dirs.items()
         )
 
 
@@ -73,7 +73,7 @@ class WorkspaceIndex:
                     for workspace in workspaces:
                         inputs.add(workspace.root, identity=True)
                         # Creating a mission store at its configured path does not change the layout.
-                        inputs.state_dirs[workspace.state_dir] = os.path.normcase(os.path.realpath(workspace.state_dir))
+                        inputs.state_dirs[workspace.state_dir] = stamp(workspace.state_dir)
                 if inputs.unchanged():
                     self.registry = registry
                     self.catalog = WorkspaceCatalog(
