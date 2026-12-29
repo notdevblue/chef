@@ -104,8 +104,12 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch
     started = time.time()
     expiries = [store.note_rate_limit(runtime, {"errorCode": "rate_limited"})["retryAfter"]
                 for runtime in ("claude", "grok")]
-    assert all(started + routing.RATE_LIMIT_COOLDOWN - 1 <= expiry <= time.time() + routing.RATE_LIMIT_COOLDOWN
-               for expiry in expiries)
+    assert all(started + 59 <= expiry <= time.time() + 61 for expiry in expiries)
+    store.note_rate_limit("claude", {"errorCode": "rate_limited"}, profile="ladder")
+    doubled = store.note_rate_limit("claude", {"errorCode": "rate_limited"}, profile="ladder")["retryAfter"]
+    assert started + 119 <= doubled <= time.time() + 121
+    quota_at = store.note_rate_limit("grok", {"errorCode": "rate_limited", "kind": "quota"}, profile="quota")["retryAfter"]
+    assert started + routing.RATE_LIMIT_COOLDOWN - 1 <= quota_at <= time.time() + routing.RATE_LIMIT_COOLDOWN
     delayed = store.note_rate_limit("claude", {"errorCode": "rate_limited", "retryAfter": 42}, profile="orchard")
     assert started + 41 <= delayed["retryAfter"] <= time.time() + 43
     parsed = backends.parse_result("codex", subprocess.CompletedProcess(
@@ -113,7 +117,10 @@ def test_route_keeps_account_priority_beside_role_priority(tmp_path, monkeypatch
             "code": "usage_limit_reached", "retry_after_seconds": 42}}), ""), "dev-small")
     bare = backends.parse_result("codex", subprocess.CompletedProcess(
         [], 1, json.dumps({"type": "turn.failed", "error": {"code": "usage_limit_reached"}}), ""), "dev-small")
-    assert parsed.get("retryAfter") == 42 and "retryAfter" not in bare
+    transient = backends.parse_result("codex", subprocess.CompletedProcess(
+        [], 1, json.dumps({"type": "turn.failed", "error": {"code": "rate_limit_exceeded"}}), ""), "dev-small")
+    assert parsed.get("retryAfter") == 42 and parsed.get("kind") == bare.get("kind") == "quota"
+    assert "retryAfter" not in bare and transient.get("kind") == "transient"
     missing = {"runtime": "codex", "available": False, "roles": ["dev-small"], "tools": [],
                "error": "codex CLI is not on PATH", "rolePriority": 100}
     with pytest.raises(role_settings.RoutingError) as mixed:

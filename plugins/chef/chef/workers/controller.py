@@ -567,7 +567,7 @@ def supervise(key, token, *, store=None):
                 atomic_write_json(execution, {"schema": 1, "status": "drained"}, durable=True)
                 if result.get("errorCode") == "rate_limited":
                     failure = {"runtime": runtime, "errorCode": "rate_limited", "beforeWork": False,
-                               "error": result.get("error", "worker reached the service rate limit")}
+                               "kind": result.get("kind"), "error": result.get("error", "worker reached the service rate limit")}
                     if result.get("retryAfter") is not None:
                         failure["retryAfter"] = result["retryAfter"]
                     store.note_rate_limit(runtime, failure, profile=record["route"].get("accountKey") or record["route"].get("profile"))

@@ -294,7 +294,7 @@ class Store:
             state = self._read()
             previous = state["serviceHealth"].get(key, {})
             failures = min(previous.get("failures", 0) + 1, 5)
-            row = {"reason": "rate_limited", "retryAfter": routing.rate_limit_until(evidence),
+            row = {"reason": "rate_limited", "retryAfter": routing.rate_limit_until(evidence, failures),
                    "observedAt": now(), "failures": failures, "evidence": copy.deepcopy(evidence)}
             state["serviceHealth"][key] = row
             self._write(state)
