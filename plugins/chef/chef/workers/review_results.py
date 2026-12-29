@@ -104,9 +104,8 @@ def record(project, folder, row, settings, runtime, session, key, store):
     if (not session or not same_path(request["project"], project)
             or any(request.get(field) != value for field, value in expected.items())):
         raise VerificationError("review job does not belong to this project, mission, unit and owner session")
-    adapter, owner = controller.ownership(request)
-    if (not same_path(Path(owner["state"]) / owner["mission"], folder)
-            or controller.digest(adapter) != request["adapterDigest"]):
+    _, owner = controller.ownership(request)
+    if not same_path(Path(owner["state"]) / owner["mission"], folder):
         raise VerificationError("review job adapter or mission state changed")
     binding = request.get("reviewBinding")
     result = job.get("result") or {}

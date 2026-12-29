@@ -310,7 +310,7 @@ def spec_update_needed(folder):
 
 
 def context_confirm_lines(folder):
-    lines = [f"{record['id']}.md 승인 {'승인' if confirm_approved(record) else record['approval']['status']} · 미답 {sum(item['status'] == 'pending' for item in record['items'])}" for record in confirm_records(folder)]
+    lines = [f"{record['id']}.md 승인 {'승인' if confirm_approved(record) else record['approval']['status']} · 미답 {sum(item['status'] == 'pending' for item in record['items'])} · 철회 {sum(item['status'] == 'withdrawn' for item in record['items'])}" for record in confirm_records(folder)]
     return lines + (held_summary(folder) if any(record["id"].startswith("confirm-C") for record in confirm_records(folder)) else [])
 
 
@@ -331,7 +331,12 @@ def require_confirm_match(folder, key, value):
 def require_mission_progress(folder, force=False):
     pending = [name for name in unanswered_questions(folder, {}) if CONFIRM_FILE.fullmatch(name)]
     if pending:
-        raise StateError("미답 확인 문서: " + ", ".join(pending))
+        details = []
+        for name in pending:
+            record = question_records.read_document(folder, name)
+            items = ",".join(item["id"] for item in record["items"] if item["status"] == "pending") or "-"
+            details.append(f"{name} items {items} approval {record['approval']['status']}")
+        raise StateError("미답 확인 문서: " + "; ".join(details) + f"; question answer {pending[0]} --input reply.json")
     if not force and any(confirm_approved(record) for record in confirm_records(folder)) and mission_spec.needs_update(folder):
         raise StateError("확인된 답을 반영한 spec.md 가 필요함")
 

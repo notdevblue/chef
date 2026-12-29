@@ -148,7 +148,7 @@ def question_count_text(summary):
 def question_status(summary):
     count_text = question_count_text(summary)
     if not summary.pending:
-        return f"답 있음 · {count_text}"
+        return f"{'철회 · ' if any(item.status == 'withdrawn' for item in summary.items) else ''}답 있음 · {count_text}"
     if not summary.total_known:
         return f"{count_text} · 상세 확인"
     if not summary.count_known or summary.pending_count:

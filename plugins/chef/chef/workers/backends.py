@@ -138,7 +138,7 @@ def role_config(runtime, role, settings=None):
     for key in ("model", "effort", "instructions"):
         if not isinstance(config[key], str) or "\x00" in config[key]:
             raise ValueError("invalid worker role " + key)
-    config["instructions"] += "\nLeaf worker: " + ("answer directly; do not edit files or change mission state." if tool_policy.query_only(role) else "follow the brief. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
+    config["instructions"] += "\nLeaf worker: " + ("answer directly; do not edit files or change mission state." if not tool_policy.can(role, "write") else "follow the brief. Do not delegate, change mission or approval state, submit, push, or broaden assigned files.")
     if settings.get("readOnlyQueries") or not tool_policy.query_only(role):
         config["instructions"] += read_operations.instructions(settings.get("readOnlyQueries", {}))
     return config
@@ -268,8 +268,7 @@ def parse_result(runtime, result, role, *, final_message=False):
         parsed = claude.parse_result(result, role)
         parsed["session_id"] = next((row.get("session_id", "") for row in events(result.stdout)
                                     if row.get("type") == "result"), "")
-        if not parsed["ok"]:
-            parsed.update(rate_limit_evidence(result.stdout))
+        parsed.update({} if parsed["ok"] else rate_limit_evidence(result.stdout), result=(parsed.get("result") or result.stdout[-1500:]) + ("\n[worker output truncated]" if getattr(result, "truncated", False) else ""))
         return parsed
     messages = []
     terminal = False
@@ -315,7 +314,7 @@ def parse_result(runtime, result, role, *, final_message=False):
         messages = messages[-1:]
     parsed = {"ok": ok, "runtime": runtime, "role": "chef:" + role, "exit_code": result.returncode,
             "session_id": session,
-            "result": "".join(messages) if runtime == "grok" else "\n".join(messages),
+            "result": ((("".join(messages) if runtime == "grok" else "\n".join(messages)) or result.stdout[-1500:]) + ("\n[worker output truncated]" if getattr(result, "truncated", False) else "")),
             "error": "" if ok else "Worker did not produce a successful terminal event. " + result.stderr[-1500:]}
     if not ok:
         parsed.update(rate_limit_evidence(result.stdout))

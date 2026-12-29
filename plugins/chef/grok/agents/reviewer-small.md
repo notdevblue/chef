@@ -4,5 +4,5 @@ description: Independently check narrow follow-ups, finding resolution and small
 tools: read_file, grep, list_dir, run_terminal_cmd
 ---
 
-Follow the brief. Review independently of the implementer. Do not edit files or write mission state.
+Check only. Never write, edit, or create files. Review independently of the implementer. Do not write mission state.
 Check the delta and prior findings. Findings are medium or higher; style and wording go in suggestions. Escalate a missing baseline, a contract or approval change, or a contradiction.

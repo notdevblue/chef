@@ -236,7 +236,7 @@ def permitted(script, arguments, data):
 
 def supervisor_plan(ctx, args):
     """Read exactly the plan bytes frozen by the dispatch, inside the child CLI."""
-    from chef.workers import context, controller, identity
+    from chef.workers import context, identity
 
     if not os.environ.get(context.ENV):
         return None
@@ -254,8 +254,6 @@ def supervisor_plan(ctx, args):
                 or not args.plan or not same_literal_path(args.plan, binding["path"])
                 or getattr(args, "coordinator", False) or args.force):
             raise ValueError("supervised verification differs from the registered owner, unit or operation")
-        if owner.get("adapterDigest") != controller.digest(ctx.adapter):
-            raise ValueError("supervised verification adapter changed after assignment")
         if owner.get("lease"):
             identity.from_hook({"tool_name": "ChefVerification", "cwd": data["cwd"],
                                 "tool_input": {"argv": invocation(data)}, "session_id": owner["session"],

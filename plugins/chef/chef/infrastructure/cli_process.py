@@ -264,9 +264,9 @@ def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, 
     def drain(stream, index):
         try:
             while chunk := stream.read1(8192):
-                room = MAX_OUTPUT - len(output[index])
-                output[index].extend(chunk[:max(0, room)])
-                if len(chunk) > room:
+                output[index].extend(chunk)
+                if len(output[index]) > MAX_OUTPUT:
+                    del output[index][:-MAX_OUTPUT]
                     truncated.set()
         finally:
             stream.close()
@@ -364,11 +364,11 @@ def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, 
                 except subprocess.TimeoutExpired:
                     pass
         stop()
-        if truncated.is_set():
-            raise RuntimeError("worker output exceeded size limit")
         captured = ([value.decode("utf-8", "replace") for value in output] if text
                     else [bytes(value) for value in output])
-        return subprocess.CompletedProcess(argv, process.returncode, *captured)
+        completed = subprocess.CompletedProcess(argv, process.returncode, *captured)
+        completed.truncated = truncated.is_set()
+        return completed
     finally:
         try:
             stop()

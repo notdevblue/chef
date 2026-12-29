@@ -100,6 +100,9 @@ def test_verified_owner_and_worker_are_distinct(live):
     data["role"] = record["request"]["role"] = "researcher"
     with pytest.raises(ValueError):
         edits.authorize(data, root, target, "two\n")
+    snapshot = Path(data["owner"]["lease"]["store"]) / "attempts" / data["owner"]["lease"]["key"] / data["owner"]["lease"]["token"] / "adapter.json"
+    snapshot.write_text("{}", encoding="utf-8")
+    identity.from_hook({**payload, "tool_name": "Read", "tool_input": {"file_path": str(root / "brief.json")}})
 
 
 @pytest.mark.parametrize("field,value", [("session_id", "other")])

@@ -116,6 +116,11 @@ def test_private_alias_is_not_served(world):
         f"slot2\t{world.outside.as_posix()}\tfake_slot2\t-\t-\tready\n", encoding="utf-8")
     labels = {location.label for location in dashboard.collect(world.config)}
     assert "slot1" in labels and "slot2" not in labels
+    withdrawn = world.mission("slot1", "withdrawn")
+    publish(withdrawn, "confirm-A.md", "확인 A", [("범위", "withdrawn")], answer="철회")
+    summary = dashboard.collect(world.config)
+    found = next(item for location in summary for item in location.missions if item.id == "withdrawn")
+    assert any(entry.status == "withdrawn" for entry in found.questions["confirm-A.md"].items)
     publish(world.mission("main", "run-1"), "ask-1.md", "질문", [("결정", "pending")])
     card = world.get("/")[1].split('data-slot="main"')[1].split("</article>")[0]
     assert card.index('<section class="ask"><h3>내 결정') < card.index("<h3>목표")

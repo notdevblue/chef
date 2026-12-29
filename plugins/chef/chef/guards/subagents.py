@@ -219,7 +219,7 @@ def mission_dispatch_denial(payload, located):
     except (mission_guard.GuardOff, OSError, ValueError, TypeError):
         return None
     from chef.workers.dispatch import command
-    return command(["dispatch", "<unit>", "--role", "<role>"], runtime)
+    return command(["dispatch", "UNIT", "--role", "ROLE"], runtime)
 
 
 def spawn_logicals(payload, located):
@@ -282,7 +282,7 @@ def foreign_model_denial(payload, located):
         return None
     from chef.workers.dispatch import command
     return "foreign_model", ("This model belongs to another runtime; omit it or run: "
-                             + command(["dispatch", "<unit>", "--role", "<role>"], runtime))
+                             + command(["dispatch", "UNIT", "--role", "ROLE"], runtime))
 
 
 def decide(payload):
@@ -316,9 +316,9 @@ def decide(payload):
             try:
                 role = projection.logical_role(runtime, token)
             except ValueError:
-                role = "<role>"
-            line = command(["dispatch", "<unit>", "--role", role], runtime)
-            outcome.deny = "Dispatch works outside a mission; run this instead of a plain subagent: " + line
+                role = "ROLE"
+            line = command(["dispatch", "UNIT", "--role", role], runtime)
+            outcome.deny = "This role is disabled on this runtime. Open a mission, add the unit, then run: " + line
         else:
             adapter = {}
             if located:

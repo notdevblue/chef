@@ -277,6 +277,23 @@ def writable_mission_nodes(state, mission, files, cwd):
     return skip
 
 
+def read_only_write_denial(payload, data):
+    if tool_policy.can(data["role"], "write"):
+        return ""
+    tool = str(payload.get("tool_name") or "")
+    inputs = payload.get("tool_input") or {}
+    command = inputs.get("command") if isinstance(inputs, dict) else ""
+    if tool not in SHELL_TOOLS or not isinstance(command, str) or not command:
+        return ""
+    from chef.guards.effects import mutation_paths
+
+    writes, trees = mutation_paths(command, tool, payload.get("cwd") or data["cwd"])
+    skip = {"/dev/null", "nul", "NUL"}
+    if any(path not in skip and not str(path).endswith("/dev/null") for path in (*writes, *trees)):
+        return "read-only worker cannot write files"
+    return ""
+
+
 def denial(payload):
     data = payload.get("han_worker")
     if not data:
@@ -288,7 +305,7 @@ def denial(payload):
     if data["phase"] != "work":
         return "worker context phase is invalid"
     if ambient_shell(payload, data):
-        return ""
+        return read_only_write_denial(payload, data)
     # A structured patch may use a native string payload. It is still a
     # structured edit and uses the same scoped target extraction.
     if not isinstance(inputs, dict) and not (tool in tool_policy.PATCH_NAMES and isinstance(inputs, str)):

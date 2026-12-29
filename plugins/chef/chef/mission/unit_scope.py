@@ -1,6 +1,7 @@
 """Read file paths from a unit brief without treating prose as write scope."""
 
 import json
+import re
 from pathlib import Path, PureWindowsPath
 
 from chef.infrastructure.paths import inside_real_root
@@ -18,6 +19,17 @@ def _entry(root, entry):
     if not inside_real_root(root, target) or target.resolve() != target:
         return None
     return value, target
+
+
+def confirm_draft_only(cell):
+    if not isinstance(cell, str) or not cell.strip() or cell.strip() == "-":
+        return False
+    try:
+        entries = json.loads(cell) if cell.startswith("[") else [part.strip() for part in cell.split(",")]
+    except ValueError:
+        return False
+    return bool(entries) and all(isinstance(item, str) and re.search(
+        r"(^|/)confirm-[A-Za-z]\d*\.(json|md)$", item.replace("\\", "/")) for item in entries)
 
 
 def files(project, cell):

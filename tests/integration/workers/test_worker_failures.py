@@ -1,6 +1,7 @@
 """Admission fails before launch when the request or the mode is invalid."""
 import json
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -186,3 +187,8 @@ def test_worker_admission_failure_2(tmp_path, capsys):
                         with pytest.raises(ValueError):
                             controller.ownership({**request, "role": "implement"})
                         controller.ownership({**request, "role": "verifier"})
+                        from chef.infrastructure.cli_process import run as run_cli
+                        overflow = run_cli([sys.executable, "-B", "-c",
+                                            "print('HEAD'); print('x'*(4*1024*1024)); print('TAIL-REPORT')"],
+                                           "", cwd=str(project.root), env=dict(os.environ), timeout=20)
+                        assert overflow.truncated and "TAIL-REPORT" in overflow.stdout and "HEAD" not in overflow.stdout

@@ -111,8 +111,12 @@ def _reservation(data):
             or request.get("verification") != owner.get("verification")):
         raise ValueError("worker scope differs from the frozen Chef reservation")
     adapter, live_owner = controller.ownership(request)
-    if controller.digest(adapter) != request["adapterDigest"] or not same_path(live_owner["state"], owner["state"]):
-        raise ValueError("worker authority or active owner changed")
+    if not same_path(live_owner["state"], owner["state"]):
+        raise ValueError("active owner changed")
+    snapshot = Path(lease["store"]) / "attempts" / lease["key"] / lease["token"] / "adapter.json"
+    frozen = json.loads(snapshot.read_text(encoding="utf-8")) if snapshot.is_file() else adapter
+    if controller.digest(frozen) != request["adapterDigest"]:
+        raise ValueError("adapter digest changed since dispatch")
     return request, lease["key"]
 
 

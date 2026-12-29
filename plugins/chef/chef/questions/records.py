@@ -293,9 +293,7 @@ def summarize_document(record):
     record = validate_document(record)
     items = []
     for item in record["items"]:
-        status = "answered"
-        if item["status"] == "pending":
-            status = "pending"
+        status = item["status"] if item["status"] in ("pending", "withdrawn") else "answered"
         items.append(QuestionItem(item["id"], item["title"], status))
     pending = any(item.status == "pending" for item in items) or record["approval"]["status"] == "pending"
     return QuestionSummary(f"{record['id']}.md", record["title"], items, pending, True, True)
@@ -474,9 +472,7 @@ def _render_document(record, *, legacy_layout=False, tabular_choices=False, lega
     number_items = all(not item["id"].isdecimal() and "heading" not in item for item in record["items"])
     summary = summarize_document(record)
     approval = record["approval"]
-    status = "답변 완료"
-    if summary.pending:
-        status = "답변 대기"
+    status = "답변 대기" if summary.pending else ("철회" if any(item.status == "withdrawn" for item in summary.items) else "답변 완료")
     sections = [
         f"# {record['title']}",
         f"문서: `{record['id']}` · 개정: {record['revision']}",

@@ -17,7 +17,7 @@ from chef.infrastructure.process import child_env, wait_pid
 from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, make_private_directory
 from chef.locations import PLUGIN_ROOT
-from chef.mission import spec as mission_spec, unit_contracts
+from chef.mission import spec as mission_spec, unit_contracts, unit_scope
 from chef.mission.documents import require_mission_progress
 from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
@@ -31,7 +31,7 @@ from chef.verification.execution import process_owner_alive, process_start
 
 RUNTIMES = ("claude", "codex", "grok")
 MODES = policy.MODES
-READ_ONLY = {"research", "researcher", "review", "reviewSmall", "audit", "code-reviewer", "reviewer-small"}
+READ_ONLY = {"research", "researcher", "review", "reviewSmall", "audit", "code-reviewer", "reviewer-small", "verify", "verifier"}
 ROLE_KEYS = {"researcher": "research", "dev-small": "implementSmall", "dev-medium": "implement",
              "verifier": "verify", "code-reviewer": "review", "reviewer-small": "reviewSmall"}
 ACTIVE_STATUSES = {"reserved", "running", "needs-inspection"}
@@ -102,10 +102,10 @@ def ownership(request, *, brief=False):
     try:
         row = require_unit(read_table(Path(state) / active.id / UNITS_FILE, UNIT_HEADER), request["unit"])
         role = role_name(request.get("role", ""))
-        if role not in READ_ONLY:
+        if role not in READ_ONLY and row["status"] != "doing":
+            raise StateError("구현 파견은 doing 단위만 허용")
+        if role not in READ_ONLY and not unit_scope.confirm_draft_only(row["files"]):
             require_mission_progress(Path(state) / active.id)
-            if role != "verifier" and row["status"] != "doing":
-                raise StateError("구현 파견은 doing 단위만 허용")
     except StateError as error:
         raise ValueError(str(error)) from error
     binding = unit_contracts.identity(row)
@@ -114,8 +114,6 @@ def ownership(request, *, brief=False):
     owner = {"runtime": runtime, "session": active.session, "mission": active.id,
              "state": state, "unitContract": binding}
     if adapter.get("taskContracts"):
-        from chef.mission import unit_scope
-
         owner["taskScopeFiles"] = unit_scope.files(project, row["files"])
     if brief:
         owner["brief"] = {field: row[field] for field in ("goal", "files", "done", "verify", "forbid", "human")}
@@ -157,8 +155,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     if reuse:
         brief = owner.pop("brief")
-        request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else (
-            "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
+        request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else ((("Check only. Never write, edit, or create files.\nWhat to verify:\n") if request["role"] in READ_ONLY else "") + "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
     else:
         request["prompt"] = extra
     mission_spec.attach(request, owner)
@@ -188,7 +185,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     request["inputPaths"] = project_paths(project, request.get("inputPaths", []), "inputPaths")
     request["inputKinds"] = {name: "directory" if Path(project, name).is_dir() else "file" for name in request["inputPaths"]}
     role = request["role"].removeprefix("chef:")
-    if role not in READ_ONLY and role != "verifier" and not request["files"]:
+    if role not in READ_ONLY and not request["files"]:
         raise ValueError("write workers require an explicit files scope")
     for key in ("requiredTools", "requiredCapabilities", "hostTools", "hostRoles"):
         request[key] = string_list(request.get(key, []), key)
@@ -412,7 +409,7 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
                 retry = False
             if not retry:
                 record, process = _reserve_dispatch(
-                    store, request, candidates, previous, owner, submission, source_intent, launch, admitted)
+                    store, request, candidates, previous, owner, submission, source_intent, launch, admitted, adapter)
     if existing is not None:
         return settle(store, existing)
     if retry:
@@ -420,8 +417,7 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     return settle(store, record, process)
 
 
-def _reserve_dispatch(store, request, candidates, previous, owner, submission, source_intent, launch, admitted):
-    """Publish a submission while the caller owns maintenance and admission."""
+def _reserve_dispatch(store, request, candidates, previous, owner, submission, source_intent, launch, admitted, adapter):
     check_conflicts(store, request)
     record = store.reserve(request, candidates, previous=previous,
                            independent=bool(request.get("independent", False)), admission_context=admitted)
@@ -430,6 +426,7 @@ def _reserve_dispatch(store, request, candidates, previous, owner, submission, s
     process = None
     if record.get("created"):
         atomic_write_json(directory / "request.json", request)
+        atomic_write_json(directory / "adapter.json", adapter)
         if native:
             atomic_write_json(directory / "native.json", {"mode": "native", "owner": owner})
         saved = {"key": record["key"], "intent": request["submissionIntent"]}
@@ -515,14 +512,15 @@ def supervise(key, token, *, store=None):
     store.start(key, token, os.getpid())
     try:
         adapter, owner = ownership(request)
+        adapter = read_json(directory / "adapter.json") if (directory / "adapter.json").is_file() else adapter
         if digest(adapter) != request["adapterDigest"] or implementation_digest() != request["implementation"]:
             raise ValueError("worker configuration or implementation changed before launch")
         if input_snapshot(request["project"], request["inputPaths"]) != request["before"]:
             raise ValueError("worker inputs changed before launch")
         if snapshot(request["project"], request["files"]) != request["beforeFiles"]:
             raise ValueError("worker output files changed before launch")
-        owner.update(files=request["files"], inputPaths=request["inputPaths"], verification=request.get("verification"))
-        owner.update(unit=request["unit"], adapterDigest=request["adapterDigest"],
+        owner.update(files=request["files"], inputPaths=request["inputPaths"], verification=request.get("verification"),
+                     unit=request["unit"], adapterDigest=request["adapterDigest"],
                      lease={"key": key, "token": token, "store": str(store.root)},
                      supervisedVerification=bool(request.get("managedExecution") and request.get("verification")))
         if request.get("reviewBinding"):
@@ -582,9 +580,9 @@ def supervise(key, token, *, store=None):
                         or snapshot(request["project"], request["files"]) != request["beforeFiles"]
                         or input_snapshot(request["project"], request["inputPaths"]) != request["before"]):
                     raise ValueError("rate-limited worker cannot safely reroute after changes or cancellation") from error
-                current_adapter, _ = ownership(request)
-                if digest(current_adapter) != request["adapterDigest"]:
-                    raise ValueError("worker adapter changed before rate-limit rerouting") from error
+                ownership(request)
+                if digest(adapter) != request["adapterDigest"]:
+                    raise ValueError("adapter digest changed since dispatch") from error
                 failure = {**error.evidence, "beforeWork": True}
                 if not isinstance(error, backends.AccountUnavailable):
                     store.note_rate_limit(runtime, failure, profile=record["route"].get("accountKey") or record["route"].get("profile"))
