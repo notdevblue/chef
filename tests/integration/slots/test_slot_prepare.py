@@ -173,3 +173,14 @@ def test_before_run_extension_owns_the_dispatch_admission_lease(project, monkeyp
     project["write"]([project["step"]("one", 0)], beforeRun=[project["step"]("extension", 0)])
     assert project["run"]("create", "x")[0] == slots.OK
     assert seen == [os.getpid()]
+    slot, adapter_path = project["slot_root"] / "x", project["root"] / ".claude/orchestrator/adapter.json"
+    (slot / ".chef").mkdir(exist_ok=True)
+    (slot / ".chef" / "binding.json").write_text(json.dumps({
+        "schema": 1, "registry": str(project["root"]), "adapterPath": str(adapter_path)}), encoding="utf-8")
+    located = slots.locate(str(project["root"]))
+    config = slots.Config(located, slots.read_adapter(located.adapter_path, project=located.project))
+    assert slots.recorded_slot_adapter(config, "x")["project"] == "FAKE"
+    (slot / ".chef" / "binding.json").write_text(json.dumps({
+        "schema": 1, "registry": str(project["root"]), "adapterPath": str(slot / "missing.json")}), encoding="utf-8")
+    with pytest.raises(slots.UsageError, match="slots refresh"):
+        slots.recorded_slot_adapter(config, "x")

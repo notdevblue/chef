@@ -17,32 +17,16 @@ from datetime import date, datetime
 
 from chef.cli.slots_parser import build_parser
 from chef.guards import mission as mission_guard
-from chef.guards.slot_binding import AdapterTie, entry_matches, record_slot_registry
+from chef.guards.slot_binding import AdapterTie, entry_matches, read_slot_binding, record_slot_registry
 from chef.infrastructure.configuration import locate, read_adapter
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.locking import (
-    LOCK_POLL_SECONDS,
-    LOCK_UNREADABLE_SECONDS,
-    THREAD_LOCKS,
-    THREAD_LOCKS_GUARD,
-    FileLock,
-    LockBusy,
-    process_alive,
-    thread_lock_of,
+    LOCK_POLL_SECONDS, LOCK_UNREADABLE_SECONDS, THREAD_LOCKS, THREAD_LOCKS_GUARD,
+    FileLock, LockBusy, process_alive, thread_lock_of,
 )
-from chef.infrastructure.paths import (
-    inside_root,
-    is_link,
-    normalize,
-    same_path,
-)
+from chef.infrastructure.paths import inside_root, is_link, normalize, same_path
 from chef.infrastructure.process import (
-    AGENT_SHELL_ENV,
-    AGENT_TOOL_ENV,
-    PARENT_SESSION_ENV,
-    child_env,
-    decode,
-    launch_env,
+    AGENT_SHELL_ENV, AGENT_TOOL_ENV, PARENT_SESSION_ENV, child_env, decode, launch_env,
 )
 from chef.infrastructure.vcs import (
     BASELINE_LINE,
@@ -755,6 +739,13 @@ def describe_launch(config, command):
     return ("wt: " if terminal_backend(config) == "wt" else f"{terminal_backend(config)}: ") + text
 
 
+def recorded_slot_adapter(config, name):
+    slot, path = config.slot_path(name), read_slot_binding(config.slot_path(name)).get("adapterPath") or ""
+    if path and not os.path.isfile(path):
+        raise UsageError(f"슬롯 {name} binding adapterPath 없음: {path} — slots refresh {name} 로 .chef/binding.json 을 다시 기록할 것")
+    return read_adapter(path, config.runtime, project=slot) if path else config.adapter
+
+
 def before_run_failure(config, name, launch_mode, session_id):
     from chef.workers import admission
 
@@ -780,7 +771,7 @@ def _before_run_admitted(config, name, launch_mode, session_id, admitted):
         from chef.health import service as health
 
         try:
-            checked = health.run(config.slot_path(name), config.runtime, adapter=config.adapter, repair=True,
+            checked = health.run(config.slot_path(name), config.runtime, adapter=recorded_slot_adapter(config, name), repair=True,
                                  lock_context={"slotLockPath": config.slot_lock_path(name),
                                                "slotLockOwnerPid": os.getpid(), "slot": name,
                                                "managerProject": config.main}, admission_context=admitted)
@@ -983,7 +974,7 @@ def current_session_context(project, name, session_id, resume=False, dry_run=Fal
                 raise UsageError("beforeRun 중 미션 소유 상태가 바뀌어 현재 세션 진입을 중단함")
         slot = config.slot_path(name)
         if not os.path.isdir(slot) or not same_path(
-            mission_guard.state_dir_of(slot, config.adapter), config.slot_state_dir(name)
+            mission_guard.state_dir_of(slot, recorded_slot_adapter(config, name)), config.slot_state_dir(name)
         ):
             raise UsageError("슬롯의 어댑터와 stateDir이 현재 작업 대상에 일치하지 않음")
         return {
