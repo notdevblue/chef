@@ -41,15 +41,7 @@ from chef.dashboard.data import (
     request_scoped,
 )
 from chef.dashboard.documents import document_visible, read_shared_text
-from chef.dashboard.models import (
-    ago,
-    attempt,
-    dated,
-    esc,
-    natural_key,
-    raw_url,
-    view_url,
-)
+from chef.dashboard.models import ago, attempt, dated, esc, labeled, natural_key, raw_url, view_url
 from chef.guards import mission as mission_guard
 from chef.mission import state as mission_state
 from chef.questions import summary as question_summary
@@ -175,7 +167,7 @@ def question_html(mission, name, compact=False, origin=""):
         items = [item for item in summary.items if item.status != "answered"]
     result = f'<div class="decision"><a class="decision-title" title="{question_name(mission, name)} · {esc(name)}" href="{view_url(os.path.join(mission.folder, name))}">{question_name(mission, name)} →</a>'
     if compact:
-        result += f'<span class="document-name">{esc(question_status(summary))}</span>'
+        result += labeled("span", "document-name", question_status(summary))
     else:
         result += f'<div class="counts">{esc(question_status(summary))}</div>'
     if compact and summary.pending:
@@ -358,11 +350,11 @@ def unit_fields_html(mission, row, key):
 
 def unit_heading_html(row, summarize_conditions):
     status = (
-        f'<span class="muted">· <span class="record-token">{esc(unit_status(row["status"]))}</span></span>'
+        f'<span class="muted">· {labeled("span", "record-token", unit_status(row["status"]))}</span>'
     )
     if summarize_conditions:
-        return f'<div class="unit-summary"><b class="record-token">{esc(row["id"])}</b><span class="unit-goal">{esc(row["goal"])}</span>{status}</div>'
-    return f"<b>{esc(row['id'])}</b> {esc(row['goal'])} {status}"
+        return f'<div class="unit-summary">{labeled("b", "record-token", row["id"])}<span class="unit-goal" title="{esc(row["goal"])}">{esc(row["goal"])}</span>{status}</div>'
+    return f"{labeled('b', 'record-token', row['id'])} {esc(row['goal'])} {status}"
 
 
 def unit_condition_summary(row, dependency_count):
@@ -546,7 +538,7 @@ def state_record_html(mission, file_name, row, number):
             ("로그 경로", record_text_html(row["transcript"], "로그 경로 미기록", key + "-transcript")),
         ]
     return (
-        f'<li><details class="record" data-key="{esc(key)}"><summary><span class="record-title">{esc(title)}</span>'
+        f'<li><details class="record" data-key="{esc(key)}"><summary>{labeled("span", "record-title", title)}'
         f'<span class="record-meta">{meta}</span><span class="muted">기록 상세 펼치기</span></summary>'
         f'<div class="record-body">{record_fields_html(fields)}</div></details></li>'
     )
@@ -578,7 +570,7 @@ def mission_row(mission, index):
         badges += tag(f"읽기 실패: {', '.join(mission.errors)}", "warn")
     if mission.question_issues:
         badges += tag(question_issue_badge([mission]), "warn")
-    body = f'<a class="name" href="{mission_url(mission)}">{esc(mission.title or mission.id)}</a> {badges}'
+    body = f'{labeled("a", "name", mission.title or mission.id, mission_url(mission))} {badges}'
     plan_state = "작업 계획 읽기 실패" if mission_state.UNITS_FILE in mission.errors else "작업 계획 미등록"
     body += (
         f'<div class="stage">{esc(mission.stage)} · 완료 {mission.counts["done"]}/{len(mission.units)} · 남음 {len(mission.remaining)}</div>'
@@ -606,7 +598,7 @@ def slot_section(location):
     running = [mission for mission in location.missions if mission.state == RUNNING]
     folded = [mission for mission in location.missions if mission.state != RUNNING]
     rows = "".join(mission_row(mission, number) for number, mission in enumerate(running, start=1))
-    out = f'<h3 class="sub" title="{esc(location.root)}">{esc(label_text(location.label))}</h3><div class="workspace-path">{esc(location.root)}</div><div>{meta}</div>'
+    out = f'{labeled("h3", "sub", label_text(location.label), title=location.root)}{labeled("div", "workspace-path", location.root)}<div>{meta}</div>'
     out += f'<div class="list">{rows}</div>' if rows else '<p class="muted">진행 중 미션 없음</p>'
     if folded:
         inner = "".join(mission_row(mission, number) for number, mission in enumerate(folded, start=1))
@@ -647,14 +639,14 @@ def stage_track(config, mission):
 
 def slot_card(config, location):
     running = [mission for mission in location.missions if mission.state == RUNNING]
-    head = f'<div class="card-top"><span class="slot" title="{esc(location.root)}">{esc(location.label == MAIN_LABEL and os.path.basename(location.root) or label_text(location.label))}</span>'
-    head += f'<span class="workspace-path" title="{esc(location.root)}">{esc(location.root)}</span>'
+    slot_name = location.label == MAIN_LABEL and os.path.basename(location.root) or label_text(location.label)
+    head = f'<div class="card-top">{labeled("span", "slot", slot_name)}{labeled("span", "workspace-path", location.root)}'
     if not running:
         state = "ACTIVE 손상" if location.active.corrupt else "비어 있음"
-        return f'<div class="card idle">{head}<span class="state">{state}</span></div><span class="counts">진행 중 미션 없음</span></div>'
+        return f'<div class="card idle" data-slot="{esc(location.key or location.label)}">{head}<span class="mission-name"></span><span class="state">{state}</span></div><span class="counts">진행 중 미션 없음</span></div>'
     mission = next((item for item in running if item.active), running[0])
     kind = "turn" if any(item.unanswered or item.question_issues for item in running) else ""
-    head += f'<a class="mission-name" title="{esc(mission.title or mission.id)}" href="{mission_url(mission)}">미션 상세 →</a>'
+    head += labeled("a", "mission-name", "미션 상세 →", mission_url(mission), mission.title or mission.id)
     state = stale_tag(mission.stale) if mission.active else tag("세션 없음", "warn")
     if location.active.corrupt:
         state += tag("ACTIVE 손상", "warn")
@@ -674,7 +666,7 @@ def slot_card(config, location):
     )
     goal_preview = next((line.strip() for line in mission.goal.splitlines() if line.strip()), "")
     goal = (
-        f'<details class="brief-details goal-details" data-key="goal-{esc(mission.key)}-{esc(mission.id)}"><summary class="goal"><span class="goal-preview">{esc(goal_preview)}</span><span class="goal-collapse">목표 접기</span></summary><p class="goal">{esc(mission.goal)}</p></details>'
+        f'<details class="brief-details goal-details" data-key="goal-{esc(mission.key)}-{esc(mission.id)}"><summary class="goal">{labeled("span", "goal-preview", goal_preview, title=mission.goal)}<span class="goal-collapse">목표 접기</span></summary><p class="goal">{esc(mission.goal)}</p></details>'
         if mission.goal
         else '<p class="muted">목표 기록 없음</p>'
     )
@@ -690,7 +682,7 @@ def slot_card(config, location):
     )
     issue_section = "<section><h3>기록 확인 필요</h3><div>" + issues + "</div></section>" if issues else ""
     others = "".join(
-        f'<a href="{mission_url(item)}">{esc(item.title or item.id)} →</a>'
+        labeled("a", "mission-name", f"{item.title or item.id} →", mission_url(item), item.title or item.id)
         for item in running
         if item is not mission
     )
@@ -730,7 +722,7 @@ def page(title, body, right="", script="", preview=False, embedded=False):
     mast, foot, theme = "", "", ""
     if not embedded:
         theme = THEME_SCRIPT
-        mast = f'<header class="mast"><div class="in"><h1>{esc(title)}</h1><div class="mast-r">{right}{THEME_TOGGLE}</div></div></header>{THEME_CONTROL_SCRIPT}'
+        mast = f'<header class="mast"><div class="in">{labeled("h1", "", title)}<div class="mast-r">{right}{THEME_TOGGLE}</div></div></header>{THEME_CONTROL_SCRIPT}'
         foot = '<footer class="foot"><div class="in"><span>chef missions</span><span>local · 127.0.0.1</span></div></footer>'
     if preview:
         body += DOCUMENT_VIEWER
@@ -775,20 +767,16 @@ def overview_page(config):
         )
     )
     idle = [location for location in visible if location not in occupied]
-    cards = [slot_card(config, location) for location in occupied]
+    cards = [slot_card(config, location) for location in occupied + idle]
     body = section_head(1, "미션 작업 공간")
     if getattr(config, "observatory_report", None):
         body += '<p><a href="/run-metrics">실행 통계 →</a></p>'
     body += "".join(f'<p class="warn">{esc(location.problem)}</p>' for location in found if location.problem)
     body += f'<div class="board">{"".join(cards)}</div>'
-    if idle:
-        body += (
-            '<div class="idle-board">' + "".join(slot_card(config, location) for location in idle) + "</div>"
-        )
     if waiting:
         rows = "".join(
             f'<a class="row link" href="{view_url(os.path.join(mission.folder, name))}"><span class="no">{number:02d}</span>'
-            f'<span>{question_name(mission, name)}<br><span class="document-name">{esc(name)}</span><span class="counts">{question_status(mission.questions[name])}</span></span><span class="meta">{esc(label_text(mission.slot))} · {esc(mission.id)}</span>'
+            f'<span>{question_name(mission, name)}<br>{labeled("span", "document-name", name)}<span class="counts">{question_status(mission.questions[name])}</span></span><span class="meta">{esc(label_text(mission.slot))} · {esc(mission.id)}</span>'
             f'<span class="arrow">→</span></a>'
             for number, (mission, name) in enumerate(waiting, start=1)
         )
@@ -836,7 +824,7 @@ def file_links(folder, names, mission_title=""):
     rows = "".join(
         (f'<a class="row link" href="{href}">' if href else '<div class="row">')
         + f'<span class="no">{number:02d}</span><span>{label}'
-        + (f'<br><span class="document-name">{esc(name)}</span>' if name else "")
+        + (f"<br>{labeled('span', 'document-name', name)}" if name else "")
         + '</span><span class="meta"></span>'
         + ('<span class="arrow">→</span></a>' if href else "<span></span></div>")
         for number, (href, label, name) in enumerate(entries, start=1)
