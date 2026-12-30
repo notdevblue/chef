@@ -61,6 +61,20 @@ def test_timeout_never_terminates_an_independent_process(tmp_path):
         with pytest.raises(subprocess.TimeoutExpired):
             native.run([sys.executable, "-c", "import time; time.sleep(30)"], cwd=tmp_path, timeout=0.1)
         assert other.poll() is None
+        calls = {"n": 0}
+
+        def counted():
+            calls["n"] += 1
+            return False
+
+        cli_process.run([sys.executable, "-c", "import time; time.sleep(2)"], "", cwd=tmp_path,
+                        env=dict(os.environ), cancelled=counted)
+        assert calls["n"] <= 6
+        started = time.monotonic()
+        with pytest.raises(cli_process.Cancelled):
+            cli_process.run([sys.executable, "-c", "import time; time.sleep(30)"], "", cwd=tmp_path,
+                            env=dict(os.environ), cancelled=lambda: time.monotonic() - started >= 0.3)
+        assert time.monotonic() - started < 4
     finally:
         other.kill()
         other.wait(timeout=5)

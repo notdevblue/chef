@@ -4,6 +4,7 @@ import os
 import select
 import shutil
 import sys
+import time
 
 from chef.infrastructure.errors import UsageError
 
@@ -122,10 +123,12 @@ def decode(data):
     return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
-def wait_pid(pid):
-    """Block until a live process exits. A process that is already gone returns."""
+def wait_pid(pid, timeout=None):
+    """Wait until pid exits or timeout seconds pass. True if gone; POSIX does not reap."""
     if type(pid) is not int or not 0 < pid <= 0x7FFFFFFF or pid == os.getpid():
-        return
+        return True
+    timeout = 0 if timeout is not None and timeout <= 0 else timeout
+    milliseconds = None if timeout is None else max(0, int(timeout * 1000))
     if os.name == "nt":
         import ctypes
         from ctypes import wintypes
@@ -136,27 +139,31 @@ def wait_pid(pid):
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         handle = kernel.OpenProcess(0x00100000, False, pid)
         if not handle:
-            return
+            return True
         try:
-            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+            return kernel.WaitForSingleObject(
+                handle, 0xFFFFFFFF if milliseconds is None else min(0xFFFFFFFE, milliseconds)) != 0x102
         finally:
             kernel.CloseHandle(handle)
-        return
     try:
         if sys.platform.startswith("linux") and hasattr(os, "pidfd_open"):
             fd = os.pidfd_open(pid)
             try:
                 watcher = select.poll()
                 watcher.register(fd, select.POLLIN)
-                watcher.poll()
+                return bool(watcher.poll(milliseconds))
             finally:
                 os.close(fd)
-            return
         queue = select.kqueue()
         try:
-            queue.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)], 1)
+            return bool(queue.control([select.kevent(
+                pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)], 1, timeout))
         finally:
             queue.close()
     except (AttributeError, OSError):
+        if timeout:
+            time.sleep(timeout)
+            return False
         if not (sys.platform.startswith("linux") and hasattr(os, "pidfd_open")) and not hasattr(select, "kqueue"):
             raise
+        return True

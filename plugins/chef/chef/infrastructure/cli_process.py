@@ -1,13 +1,13 @@
 """Bounded CLI execution with cancellation and owned process-tree cleanup."""
 
 import os
-import signal
 import shutil
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from chef.infrastructure.process import wait_pid
 
 MAX_OUTPUT = 4 * 1024 * 1024
 
@@ -43,11 +43,7 @@ def _process_start(process):
 
 
 def _group_cleanup_confirmed(details):
-    """Observe termination without signalling processes or trusting reused PIDs.
-
-    A persisted Windows PID list cannot replace the lost job-object proof, so
-    uncertain Windows cleanup is deliberately not cleared by this helper.
-    """
+    """Observe POSIX group exit without signalling. Windows PID lists cannot replace job-object proof."""
     if not isinstance(details, dict) or details.get("platform") != "posix" or os.name != "posix":
         return False
     group = details.get("pgid")
@@ -187,13 +183,7 @@ class WindowsJob:
 
 def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, complete=None,
         executable=None, allow_raw_command=False, text=True, merge_stderr=False):
-    """Return capped UTF-8 output only after contained descendants are terminated.
-
-    Only the trusted Windows slot runner opts into CreateProcess command-line
-    strings and its existing executable override. Worker/provider argv stays
-    literal and retains the shell-shim checks by default. A timeout bounds a
-    short helper. Worker execution omits it and waits until the process ends.
-    """
+    """Return capped UTF-8 output after contained descendants exit. Workers omit timeout and wait for the process."""
     if timeout is not None and timeout <= 0:
         raise ValueError("process timeout must be positive")
     if type(text) is not bool or type(merge_stderr) is not bool:
@@ -253,6 +243,7 @@ def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, 
     stream_threads = {}
     output = [bytearray(), bytearray()]
     truncated = threading.Event()
+    wake = threading.Event()
     stopped = False
     cleanup_failure = None
     details = {"reason": "process-cleanup-unconfirmed", "platform": os.name, "pid": process.pid,
@@ -268,8 +259,10 @@ def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, 
                 if len(output[index]) > MAX_OUTPUT:
                     del output[index][:-MAX_OUTPUT]
                     truncated.set()
+                wake.set()
         finally:
             stream.close()
+            wake.set()
 
     def feed():
         try:
@@ -348,21 +341,24 @@ def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, 
         threads.append(writer)
         stream_threads[process.stdin] = writer
         deadline = None if timeout is None else time.monotonic() + timeout
+        observed = 0
         while _running_without_reaping(process):
-            if complete and complete(bytes(output[0])):
-                break
+            if complete and (size := len(output[0])) != observed:
+                observed = size
+                if complete(bytes(output[0])):
+                    break
             if cancelled and cancelled():
                 raise Cancelled("worker cancelled or ownership lost")
-            if deadline is not None and time.monotonic() >= deadline:
+            remain = None if deadline is None else deadline - time.monotonic()
+            if remain is not None and remain <= 0:
                 raise subprocess.TimeoutExpired(argv, timeout)
-            if os.name != "nt" and (sys.platform == "darwin" or hasattr(os, "WNOWAIT")):
-                pause = 0.1 if deadline is None else min(0.1, max(0, deadline - time.monotonic()))
-                time.sleep(pause)
-            else:
-                try:
-                    process.wait(timeout=0.1)
-                except subprocess.TimeoutExpired:
-                    pass
+            pause = remain if not (cancelled or complete) else (1.0 if remain is None else min(1.0, remain))
+            if not complete:
+                wait_pid(process.pid, pause)
+                continue
+            wake.clear()
+            if len(output[0]) == observed and _running_without_reaping(process):
+                wake.wait(pause)
         stop()
         captured = ([value.decode("utf-8", "replace") for value in output] if text
                     else [bytes(value) for value in output])

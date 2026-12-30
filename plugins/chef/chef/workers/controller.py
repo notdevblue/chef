@@ -507,13 +507,7 @@ def supervise(key, token, *, store=None):
                 owner["resumeSession"] = request["resumeSession"]
 
         def cancelled():
-            if (directory / "cancel.json").exists():
-                return True
-            try:
-                ownership(request)
-            except (OSError, ValueError):
-                return True
-            return False
+            return (directory / "cancel.json").exists()
 
         def started(pid):
             atomic_write_json(directory / "child.json", {"pid": pid, "processStart": process_start(pid)})
