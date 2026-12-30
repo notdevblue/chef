@@ -22,11 +22,11 @@ from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
 from chef.verification.contracts import VerificationError
+from chef.verification.execution import process_owner_alive, process_start
 from chef.workers import admission, backends, identity, policy, profiles, review_results, role_settings
 from chef.workers.routing import candidate_key, check_conflicts, role_name
 from chef.workers.snapshots import collect_snapshots, input_snapshot, observed_snapshot, snapshot
-from chef.workers.store import Store, open_store, request_identity
-from chef.verification.execution import process_owner_alive, process_start
+from chef.workers.store import Store, open_store
 
 RUNTIMES = ("claude", "codex", "grok")
 MODES = policy.MODES
@@ -75,18 +75,6 @@ def project_paths(project, values, label):
         result.append(relative.as_posix())
     return list(dict.fromkeys(result))
 
-
-def cancel_or_ownership_lost(directory, request, checked):
-    if (Path(directory) / "cancel.json").exists():
-        return True
-    if time.monotonic() - checked[0] < 30:
-        return False
-    checked[0] = time.monotonic()
-    try:
-        ownership(request)
-    except (OSError, ValueError):
-        return True
-    return False
 
 def ownership(request, *, brief=False):
     runtime = request.get("ownerRuntime")
@@ -268,10 +256,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     return request, adapter, owner
 
 
-def effective_roles(adapter, request):
-    return backends.bindings.request_adapter(adapter, request).get("roles", {})
-
-
 def worker_settings(adapter, request):
     selected = backends.bindings.request_adapter(adapter, request)
     result = backends.bindings.settings(selected, request["project"],
@@ -291,7 +275,7 @@ def available_candidates(adapter, request, owner):
     if "accountProfiles" in request:
         selected_settings["resolvedProfiles"] = {name: row for name, row in request["accountProfiles"].items()
                                                if name in request["allowedProfiles"]}
-    candidates = backends.candidates({**adapter, "workers": selected_settings, "roles": effective_roles(adapter, request)},
+    candidates = backends.candidates({**adapter, "workers": selected_settings, "roles": backends.bindings.request_adapter(adapter, request).get("roles", {})},
                                     request["project"], request["role"],
                                     native=native_runtime, host_tools=request["hostTools"],
                                     allowed_runtimes=allowed,
@@ -519,9 +503,17 @@ def supervise(key, token, *, store=None):
                     and previous["route"].get("accountKey") == record["route"].get("accountKey")):
                 owner["resumeSession"] = request["resumeSession"]
 
-        checked = [time.monotonic()]
+        last = [time.monotonic()]
         def cancelled():
-            return cancel_or_ownership_lost(directory, request, checked)
+            if (directory / "cancel.json").exists():
+                return True
+            if time.monotonic() - last[0] >= 30:
+                last[0] = time.monotonic()
+                try:
+                    ownership(request)
+                except (OSError, ValueError):
+                    return True
+            return False
 
         def started(pid):
             atomic_write_json(directory / "child.json", {"pid": pid, "processStart": process_start(pid)})
