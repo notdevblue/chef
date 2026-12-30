@@ -93,6 +93,13 @@ def esc(value):
     return html.escape(str(value), quote=True)
 
 
+def labeled(tag, css, text, href="", title=""):
+    shown = esc(text)
+    extra = f' href="{href}"' if href else ""
+    cls = f' class="{css}"' if css else ""
+    return f'<{tag}{cls} title="{esc(title or text)}"{extra}>{shown}</{tag}>'
+
+
 def view_url(path, anchor=""):
     return (
         "/view?path="
