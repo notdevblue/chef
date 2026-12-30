@@ -141,8 +141,7 @@ def wait_pid(pid, timeout=None):
         if not handle:
             return True
         try:
-            return kernel.WaitForSingleObject(
-                handle, 0xFFFFFFFF if milliseconds is None else min(0xFFFFFFFE, milliseconds)) != 0x102
+            return kernel.WaitForSingleObject(handle, 0xFFFFFFFF if milliseconds is None else min(0xFFFFFFFE, milliseconds)) != 0x102
         finally:
             kernel.CloseHandle(handle)
     try:
@@ -156,8 +155,7 @@ def wait_pid(pid, timeout=None):
                 os.close(fd)
         queue = select.kqueue()
         try:
-            return bool(queue.control([select.kevent(
-                pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)], 1, timeout))
+            return bool(queue.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT, select.KQ_NOTE_EXIT)], 1, timeout))
         finally:
             queue.close()
     except (AttributeError, OSError):

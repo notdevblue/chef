@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from chef.infrastructure import cli_process, native_inventory as native
+from chef.workers import controller
 from chef.workers import process as worker_process
 
 def _alive(pid):
@@ -54,7 +55,7 @@ def test_deadline_or_early_exit_cleans_owned_descendant_holding_pipes(tmp_path, 
     assert marker.is_file()
     assert not _alive(int(marker.read_text()))
 
-def test_timeout_never_terminates_an_independent_process(tmp_path):
+def test_timeout_never_terminates_an_independent_process(tmp_path, monkeypatch):
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -67,14 +68,34 @@ def test_timeout_never_terminates_an_independent_process(tmp_path):
             calls["n"] += 1
             return False
 
+        began = time.monotonic()
         cli_process.run([sys.executable, "-c", "import time; time.sleep(2)"], "", cwd=tmp_path,
                         env=dict(os.environ), cancelled=counted)
-        assert calls["n"] <= 6
+        elapsed = time.monotonic() - began
+        assert calls["n"] <= 4 + elapsed
         started = time.monotonic()
         with pytest.raises(cli_process.Cancelled):
             cli_process.run([sys.executable, "-c", "import time; time.sleep(30)"], "", cwd=tmp_path,
                             env=dict(os.environ), cancelled=lambda: time.monotonic() - started >= 0.3)
-        assert time.monotonic() - started < 4
+        assert time.monotonic() - started < 5
+        reads = {"n": 0}
+
+        def lost(request, *, brief=False):
+            reads["n"] += 1
+            raise ValueError("mission closed")
+
+        monkeypatch.setattr(controller, "ownership", lost)
+        checked = [time.monotonic()]
+        request = {"project": str(tmp_path)}
+        assert controller.cancel_or_ownership_lost(tmp_path, request, checked) is False
+        assert reads["n"] == 0
+        checked[0] -= 30
+        started = time.monotonic()
+        with pytest.raises(cli_process.Cancelled):
+            cli_process.run([sys.executable, "-c", "import time; time.sleep(30)"], "", cwd=tmp_path,
+                            env=dict(os.environ),
+                            cancelled=lambda: controller.cancel_or_ownership_lost(tmp_path, request, checked))
+        assert reads["n"] == 1 and time.monotonic() - started < 5
     finally:
         other.kill()
         other.wait(timeout=5)

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from chef.guards import mission
@@ -74,6 +75,18 @@ def project_paths(project, values, label):
         result.append(relative.as_posix())
     return list(dict.fromkeys(result))
 
+
+def cancel_or_ownership_lost(directory, request, checked):
+    if (Path(directory) / "cancel.json").exists():
+        return True
+    if time.monotonic() - checked[0] < 30:
+        return False
+    checked[0] = time.monotonic()
+    try:
+        ownership(request)
+    except (OSError, ValueError):
+        return True
+    return False
 
 def ownership(request, *, brief=False):
     runtime = request.get("ownerRuntime")
@@ -506,8 +519,9 @@ def supervise(key, token, *, store=None):
                     and previous["route"].get("accountKey") == record["route"].get("accountKey")):
                 owner["resumeSession"] = request["resumeSession"]
 
+        checked = [time.monotonic()]
         def cancelled():
-            return (directory / "cancel.json").exists()
+            return cancel_or_ownership_lost(directory, request, checked)
 
         def started(pid):
             atomic_write_json(directory / "child.json", {"pid": pid, "processStart": process_start(pid)})
