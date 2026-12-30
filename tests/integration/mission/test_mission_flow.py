@@ -7,6 +7,7 @@ from chef.guards.contracts import MARKER, Outcome
 from chef.infrastructure import configuration
 from chef.health import service as health
 from chef.mission import state as mission_state
+from chef.verification.contracts import VerificationError
 from chef.verification.reviews import validate_review
 from chef.workers import controller, review_results
 
@@ -235,8 +236,40 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
         "ledger", "record", "P2", "--status", "blocked", "--grade", "needs-human",
         "--evidence", "other unit",
     ]) == 0
+    monkeypatch.setattr(health, "run", lambda *a, **k: {"status": "healthy"})
+    bound, _, _ = controller.prepare({
+        "requestId": "review-m1", "project": str(root.resolve()), "mission": folder.name, "unit": "M1",
+        "role": "code-reviewer", "ownerRuntime": "claude", "ownerSession": "s1",
+        "reviewKind": "unit", "useStoredBrief": True, "prompt": "review the unit",
+    })
+    assert bound["reviewBinding"]["receipt"] == "" and "src.py" in bound["inputPaths"]
+    evidence = root / "early-review.txt"
+    evidence.write_text("reviewed without a receipt\n", encoding="utf-8")
+    early = root / "early-findings.json"
+    early.write_text(json.dumps({
+        "schema": 1, "findings": [], "resolvedIds": [], "suggestions": [],
+    }), encoding="utf-8")
+    assert mission_state.main([
+        "review", "M1", "--evidence", str(evidence), "--reviewer", "reviewer",
+        "--kind", "unit", "--status", "clean", "--findings-input", str(early),
+    ]) == 0
+    early_review = json.loads((folder / "verification/M1.review.latest.json").read_text(encoding="utf-8"))["review"]
+    assert mission_state.main([
+        "complete", "M1", "--review", early_review, "--done-evidence", "checked",
+    ]) != 0
     code, receipt = verify_mission(root, folder)
     assert code == 0
+    (root / "src.py").write_text("value = 2\n", encoding="utf-8")
+    try:
+        controller.prepare({
+            "requestId": "stale-m1", "project": str(root.resolve()), "mission": folder.name, "unit": "M1",
+            "role": "code-reviewer", "ownerRuntime": "claude", "ownerSession": "s1",
+            "reviewKind": "integration", "useStoredBrief": True, "prompt": "review the unit",
+        })
+        raise AssertionError("stale receipt bound a review")
+    except VerificationError:
+        pass
+    (root / "src.py").write_text("value = 1\n", encoding="utf-8")
     assert mission_state.main(["complete", "M1", "--receipt", str(receipt), "--done-evidence", "checked"]) != 0
     low, _ = _review(root, receipt, "findings", [_finding("L1", "low")])
     assert low["status"] == "clean" and low["findings"] == [] and low["suggestions"]

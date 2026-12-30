@@ -201,11 +201,9 @@ def record_review(
         validate_latest(folder, unit, receipt_path)
         receipt_name, receipt_hash = str(Path(receipt_path).resolve()), file_hash(receipt_path)
         current, plan, runner = receipt["snapshot"], receipt["plan"], receipt["runner"]
-    elif inputs:
-        current = snapshot(project, inputs)
-        plan, runner, receipt_name, receipt_hash = {"inputs": list(inputs)}, "", "", ""
     else:
-        raise VerificationError("통과한 같은 마일스톤의 검증 기록이 필요함")
+        current = snapshot(project, list(inputs or []))
+        plan, runner, receipt_name, receipt_hash = {"inputs": list(inputs or [])}, "", "", ""
     report = Path(evidence).resolve()
     if not report.is_file() or not reviewer.strip():
         raise VerificationError("독립 리뷰어 이름과 실제 리뷰 결과 파일이 필요함")

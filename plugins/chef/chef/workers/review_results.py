@@ -33,12 +33,15 @@ def bind(project, folder, row, settings, kind, path=None):
     history = reviews.review_history(folder, row["id"])
     previous = history[0][0] if history else ""
     previous_hash = file_hash(previous) if previous else ""
-    if value := unit_scope.document_snapshot(project, folder, row["files"]):
+    document = unit_scope.mission_only(row["files"], project, folder)
+    latest = "" if document else receipts.latest_receipt(folder, row["id"])[0]
+    if document or not (path or latest):
+        value = unit_scope.document_snapshot(project, folder, row["files"])
+        if not value:
+            raise VerificationError("review needs the current unit files")
         return {"kind": kind, "receipt": "", "receiptHash": "", "previousReview": previous,
-                "previousReviewHash": previous_hash, "planHash": "", "document": True}, value, history
-    latest, _ = receipts.latest_receipt(folder, row["id"])
-    if not latest:
-        raise VerificationError("run verify successfully before dispatching a review")
+                "previousReviewHash": previous_hash, "planHash": "",
+                **({"document": True} if document else {})}, value, history
     path = (Path(project) / path).resolve() if path else Path(latest).resolve()
     directory = Path(folder) / "verification"
     if not inside_real_root(folder, directory) or not inside_real_root(directory, path):
@@ -134,7 +137,7 @@ def record(project, folder, row, settings, runtime, session, key, store):
         raise VerificationError("a successful bound read-only review job is required")
     if controller.input_snapshot(project, request["inputPaths"]) != request["before"]:
         raise VerificationError("review job inputs changed since dispatch")
-    current, _, history = bind(project, folder, row, settings, binding["kind"], binding["receipt"] or None)
+    current, receipt, history = bind(project, folder, row, settings, binding["kind"], binding["receipt"] or None)
     if history and history[0][1].get("workerJob") == key and history[0][1].get("receiptHash") == current["receiptHash"]:
         return history[0][0]
     if current != {name: value for name, value in binding.items() if name not in ("followup", "followupDiff")}:
@@ -152,7 +155,7 @@ def record(project, folder, row, settings, runtime, session, key, store):
         write_text(proof, report)
     if proof.read_bytes() != report.encode("utf-8"):
         raise VerificationError("stored worker report changed")
-    inputs = unit_scope.files(project, row["files"]) if binding.get("document") else None
+    inputs = None if binding["receipt"] else receipt["plan"]["inputs"]
     return reviews.record_review(project, folder, row["id"], binding["receipt"], proof,
                                  f"{job['route']['runtime']}/{request['actualRole']}", binding["kind"], status,
                                  findings_input=value, settings=settings, require_structured=True, worker_job=key,

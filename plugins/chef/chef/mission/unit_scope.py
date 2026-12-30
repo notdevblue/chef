@@ -39,21 +39,19 @@ def mission_only(cell, project, folder):
 
 
 def document_snapshot(project, folder, cell):
-    if not mission_only(cell, project, folder):
-        return None
     from chef.questions.check import check
     from chef.verification.contracts import VerificationError
     from chef.verification.plan import snapshot
 
-    inputs = files(project, cell)
-    for item in inputs:
+    inputs, document = files(project, cell), mission_only(cell, project, folder)
+    for item in inputs if document else ():
         try:
             issues = check(Path(project) / item).get("issues") or []
         except (OSError, ValueError, TypeError) as error:
             raise VerificationError(f"document machine check failed: {error}") from error
         if issues:
             raise VerificationError("document machine check failed: " + "; ".join(issues[:3]))
-    return {"plan": {"inputs": inputs}, "snapshot": snapshot(project, inputs)}
+    return {"plan": {"inputs": inputs}, "snapshot": snapshot(project, inputs)} if inputs else None
 
 
 def completion_gate(project, folder, row, receipt_path, review_path, settings):
@@ -61,7 +59,7 @@ def completion_gate(project, folder, row, receipt_path, review_path, settings):
     from chef.mission import unit_contracts
     from chef.verification.contracts import VerificationError, read_json
     from chef.verification.receipts import validate_latest, validate_receipt
-    value = document_snapshot(project, folder, row["files"])
+    value = document_snapshot(project, folder, row["files"]) if mission_only(row["files"], project, folder) else None
     if value:
         current, grade, receipt_path = value["snapshot"], "doc-only", ""
     elif not receipt_path:
@@ -98,10 +96,10 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
     ):
         raise VerificationError("같은 마일스톤의 clean 또는 closed-low 독립 리뷰가 필요함")
     if receipt_path:
-        if (review.get("receipt") != str(Path(receipt_path).resolve())
+        current = read_json(receipt_path).get("snapshot", {})
+        if review.get("receipt") and (review.get("receipt") != str(Path(receipt_path).resolve())
                 or review.get("receiptHash") != file_hash(receipt_path)):
             raise VerificationError("리뷰 이후 검증 기록이 바뀜")
-        current = read_json(receipt_path).get("snapshot", {})
     elif review.get("receipt"):
         raise VerificationError("리뷰 이후 검증 기록이 바뀜")
     changed = changed_files(review.get("snapshot", {}), current or {})
