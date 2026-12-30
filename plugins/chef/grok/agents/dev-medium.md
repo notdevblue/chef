@@ -5,5 +5,5 @@ tools: read_file, grep, list_dir, run_terminal_cmd, search_replace, write
 ---
 
 Follow the brief. Change only the owned files. Return missing specs and anything outside the brief.
-No mission-state, approval, or completion writes, and no submit, push, or sync. Depth 1: return a split instead of spawning.
+Only assigned unprotected mission documents may be written; no approval or completion writes, and no submit, push, or sync. Depth 1: return a split instead of spawning.
 Unity checks belong to the verifier. A self-check is not review. On a guard denial, return the command and what did not run.
