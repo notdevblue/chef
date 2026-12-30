@@ -22,11 +22,11 @@ from chef.mission.contracts import StateError, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.roles import contracts
 from chef.verification.contracts import VerificationError
-from chef.verification.execution import process_owner_alive, process_start
 from chef.workers import admission, backends, identity, policy, profiles, review_results, role_settings
 from chef.workers.routing import candidate_key, check_conflicts, role_name
 from chef.workers.snapshots import collect_snapshots, input_snapshot, observed_snapshot, snapshot
-from chef.workers.store import Store, open_store
+from chef.workers.store import Store, open_store, request_identity
+from chef.verification.execution import process_owner_alive, process_start
 
 RUNTIMES = ("claude", "codex", "grok")
 MODES = policy.MODES
@@ -143,7 +143,8 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     project = request.get("project")
     if not isinstance(project, str) or not Path(project).is_absolute():
         raise ValueError("project must be an absolute directory")
-    request["project"] = os.path.realpath(project)
+    project = os.path.realpath(project)
+    request["project"] = project
     requested_role = request["role"].removeprefix("chef:")
     request["role"] = role_name(request["role"])
     adapter, owner = ownership(request, brief=True) if reuse else ownership(request)
@@ -180,7 +181,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     request["stage"] = stage
     from chef.workers.verification import bind
     request["verification"] = bind(request, owner)
-    project = request["project"]
     request["files"] = project_paths(project, request.get("files", []), "files")
     request["inputPaths"] = project_paths(project, request.get("inputPaths", []), "inputPaths")
     request["inputKinds"] = {name: "directory" if Path(project, name).is_dir() else "file" for name in request["inputPaths"]}
@@ -236,7 +236,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
         request["accountProfiles"] = resolved["profiles"]
         request["allowedProfiles"] = resolved["allowedProfiles"]
         request["routingPolicy"]["allowedProfiles"] = resolved["allowedProfiles"]
-    request["unitContract"] = owner["unitContract"]
     request["explicitRolePreferences"] = {target: True for target in request["allowedRuntimes"]}
     request["resolvedRoleSettings"] = role_table
     request["before"] = input_snapshot(project, request["inputPaths"])
@@ -275,12 +274,12 @@ def available_candidates(adapter, request, owner):
     if "accountProfiles" in request:
         selected_settings["resolvedProfiles"] = {name: row for name, row in request["accountProfiles"].items()
                                                if name in request["allowedProfiles"]}
-    candidates = backends.candidates({**adapter, "workers": selected_settings, "roles": backends.bindings.request_adapter(adapter, request).get("roles", {})},
+    roles = backends.bindings.request_adapter(adapter, request).get("roles", {})
+    candidates = backends.candidates({**adapter, "workers": selected_settings, "roles": roles},
                                     request["project"], request["role"],
                                     native=native_runtime, host_tools=request["hostTools"],
                                     allowed_runtimes=allowed,
                                     bound_verification=bool(request.get("managedExecution") and request.get("verification")))
-    candidates = [candidate for candidate in candidates if candidate["runtime"] in allowed]
     for candidate in candidates:
         row = request.get("resolvedRoleSettings", {}).get(candidate["runtime"], {})
         if type(row.get("priority")) is int:
@@ -504,6 +503,7 @@ def supervise(key, token, *, store=None):
                 owner["resumeSession"] = request["resumeSession"]
 
         last = [time.monotonic()]
+
         def cancelled():
             if (directory / "cancel.json").exists():
                 return True
