@@ -795,8 +795,8 @@ def cmd_review(ctx, args):
         return [f"리뷰 {args.id} {review['status']} {review['kind']} | {path}", *review["diagnostics"]]
     from chef.mission import unit_scope
 
-    bound = unit_scope.document_snapshot(ctx.project, ctx.folder, row["files"])
-    if args.session is not None or not all((args.evidence, args.reviewer, args.kind, args.status, bound or args.receipt)):
+    snapshot = None if args.receipt else unit_scope.document_snapshot(ctx.project, ctx.folder, row["files"])
+    if args.session is not None or not all((args.evidence, args.reviewer, args.kind, args.status, snapshot or args.receipt)):
         raise StateError("manual review requires --evidence, --reviewer, --kind and --status")
     findings = args.findings_input
     if getattr(args, "resolved_id", []):
@@ -816,7 +816,7 @@ def cmd_review(ctx, args):
     path = verification.record_review(
         ctx.project, ctx.folder, args.id, args.receipt or "", args.evidence, args.reviewer, args.kind, args.status,
         args.findings_count, args.fixed_count, findings, settings=ctx.adapter.get("verify") or {},
-        require_structured=unified, inputs=None if args.receipt else (bound or {}).get("plan", {}).get("inputs"))
+        require_structured=unified, inputs=snapshot["plan"]["inputs"] if snapshot else None)
     review = verification.read_json(path)
     return [f"리뷰 {args.id} {review['status']} {args.kind} | {path}", *review.get("diagnostics", [])]
 

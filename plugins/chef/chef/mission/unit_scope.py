@@ -96,10 +96,10 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
     ):
         raise VerificationError("같은 마일스톤의 clean 또는 closed-low 독립 리뷰가 필요함")
     if receipt_path:
-        if (review.get("receipt") != str(Path(receipt_path).resolve())
+        current = read_json(receipt_path).get("snapshot", {})
+        if review.get("receipt") and (review.get("receipt") != str(Path(receipt_path).resolve())
                 or review.get("receiptHash") != file_hash(receipt_path)):
             raise VerificationError("리뷰 이후 검증 기록이 바뀜")
-        current = read_json(receipt_path).get("snapshot", {})
     elif review.get("receipt"):
         raise VerificationError("리뷰 이후 검증 기록이 바뀜")
     changed = changed_files(review.get("snapshot", {}), current or {})

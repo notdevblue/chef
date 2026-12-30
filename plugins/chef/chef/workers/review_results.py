@@ -33,9 +33,11 @@ def bind(project, folder, row, settings, kind, path=None):
     history = reviews.review_history(folder, row["id"])
     previous = history[0][0] if history else ""
     previous_hash = file_hash(previous) if previous else ""
-    latest, _ = ("", {}) if (document := unit_scope.mission_only(row["files"], project, folder)) else receipts.latest_receipt(folder, row["id"])
+    document = unit_scope.mission_only(row["files"], project, folder)
+    latest = "" if document else receipts.latest_receipt(folder, row["id"])[0]
     if document or not (path or latest):
-        if not (value := unit_scope.document_snapshot(project, folder, row["files"])):
+        value = unit_scope.document_snapshot(project, folder, row["files"])
+        if not value:
             raise VerificationError("review needs the current unit files")
         return {"kind": kind, "receipt": "", "receiptHash": "", "previousReview": previous,
                 "previousReviewHash": previous_hash, "planHash": "",
