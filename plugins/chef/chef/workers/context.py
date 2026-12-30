@@ -239,13 +239,11 @@ def mission_control_file(folder, path):
     if not parts or parts[0] == "..":
         return True
     name = parts[-1]
-    if (len(parts) == 1 or parts[0] in CONTROL_DIRS or name.startswith("allow-once")
-            or name.endswith((".lock", ".gate"))
-            or (name.endswith(".json") and parts[0] in ("details", "ref"))
-            or (parts[0] == "details" and len(parts) > 2 and parts[1] in CONTROL_DETAILS)
-            or (name.endswith(".md") and name.startswith(("confirm-", "ask-")))):
-        return True
-    return False
+    return (len(parts) == 1 or parts[0] in CONTROL_DIRS
+            or (parts[0] == "details" and len(parts) > 1 and parts[1] in CONTROL_DETAILS)
+            or name.startswith("allow-once") or name.endswith((".lock", ".gate"))
+            or (name.endswith(".json") and (parts[0] == "ref" or name.startswith("dispatch-inspection-")))
+            or (name.startswith(("confirm-", "ask-")) and name.endswith((".json", ".md"))))
 
 
 def worker_state_denial(path, state, mission, files, cwd):

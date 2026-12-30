@@ -309,7 +309,7 @@ def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scope
     edit["tool_input"]["file_path"] = "assigned.txt"
     assert context.denial(context.normalize(edit, "codex")) == "" and not calls
     assigned = "state/garden/drafts/q1.json"
-    data["owner"]["files"] = [assigned, "state/garden/details/notes.md"]
+    data["owner"]["files"] = [assigned, "state/garden/details/notes.md", "state/garden/details/x.json"]
     for path in data["owner"]["files"]:
         edit["tool_input"]["file_path"] = path
         assert context.denial(context.normalize(edit, "codex")) == ""
@@ -321,7 +321,8 @@ def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scope
     assert context.denial(context.normalize(edit, "codex"))
     protected = ["state/ACTIVE", "state/garden/mission.md", "state/garden/decisions.tsv", "state/garden/spec.md",
                  "state/garden/units.tsv", "state/garden/questions/q1.json", "state/garden/workers/job.json",
-                 "state/garden/contracts/M1.json", "state/garden/briefs/M1.md", "state/garden/details/x.json",
+                 "state/garden/contracts/M1.json", "state/garden/briefs/M1.md", "state/garden/details/confirm-A.json",
+                 "state/garden/details/history/x.json", "state/garden/details/dispatch-inspection-1.json",
                  "state/garden/ref/x.json", "state/other/drafts/q1.json"]
     data["owner"]["files"] = protected
     for path in protected:
