@@ -40,6 +40,7 @@ def test_containment_resolves_aliases_before_authorizing(tmp_path):
     assert worker_state_denial(cwd / draft, state, mission, [draft], cwd) == ""
     assert worker_state_denial(cwd / "state/garden/details/notes.md", state, mission, ["state/garden/details/notes.md"], cwd) == ""
     assert worker_state_denial(cwd / "state/garden/details/x.json", state, mission, ["state/garden/details/x.json"], cwd) == ""
+    assert worker_state_denial(cwd / "state/garden/drafts/confirm-A.json", state, mission, ["state/garden/drafts/confirm-A.json"], cwd) == ""
     assert worker_state_denial(cwd / "state/garden/drafts/other.json", state, mission, [draft], cwd)
     assert worker_state_denial(cwd / draft, state, mission, [], cwd)
     for name in ("state/ACTIVE", "state/garden/mission.md", "state/garden/units.tsv", "state/garden/questions/q.json",

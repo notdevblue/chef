@@ -309,7 +309,8 @@ def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scope
     edit["tool_input"]["file_path"] = "assigned.txt"
     assert context.denial(context.normalize(edit, "codex")) == "" and not calls
     assigned = "state/garden/drafts/q1.json"
-    data["owner"]["files"] = [assigned, "state/garden/details/notes.md", "state/garden/details/x.json"]
+    data["owner"]["files"] = [assigned, "state/garden/details/notes.md", "state/garden/details/x.json",
+                              "state/garden/drafts/confirm-A.json"]
     for path in data["owner"]["files"]:
         edit["tool_input"]["file_path"] = path
         assert context.denial(context.normalize(edit, "codex")) == ""

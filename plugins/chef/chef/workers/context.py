@@ -243,7 +243,7 @@ def mission_control_file(folder, path):
             or (parts[0] == "details" and len(parts) > 1 and parts[1] in CONTROL_DETAILS)
             or name.startswith("allow-once") or name.endswith((".lock", ".gate"))
             or (name.endswith(".json") and (parts[0] == "ref" or name.startswith("dispatch-inspection-")))
-            or (name.startswith(("confirm-", "ask-")) and name.endswith((".json", ".md"))))
+            or (name.startswith(("confirm-", "ask-")) and (name.endswith(".md") or (name.endswith(".json") and parts[0] != "drafts"))))
 
 
 def worker_state_denial(path, state, mission, files, cwd):
