@@ -1,13 +1,15 @@
 """A real host hook admits short commands; protocol files remain Chef-owned."""
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from chef.guards import mission, subagents
 from chef.guards.commands import readonly
-from chef.infrastructure import user_config
+from chef.infrastructure import cli_process, user_config
 from chef.mission.contracts import UNIT_HEADER
 from chef.workers import controller, dispatch
 from chef.workers.store import Store
@@ -259,7 +261,12 @@ def test_reconcile_records_inspection_when_mission_state_is_outside_the_project(
 
 def test_unaccepted_readonly_work_can_retry_and_accepted_writes_need_inspection(project, monkeypatch):
     root, _ = project
-    held = {}
+    started, env, held = time.monotonic(), dict(os.environ), {}
+    assert cli_process.run([sys.executable, "-c", "pass"], "", cwd=root, env=env, timeout=2).returncode == 0
+    with pytest.raises(cli_process.Cancelled):
+        cli_process.run([sys.executable, "-c", "import time; time.sleep(30)"], "", cwd=root, env=env,
+                        cancelled=lambda: True)
+    assert time.monotonic() - started < 2
 
     def launch(store, job, directory):
         held["store"] = store
@@ -277,8 +284,25 @@ def test_unaccepted_readonly_work_can_retry_and_accepted_writes_need_inspection(
     adapter["workers"] = {"readOnlySources": []}
     adapter_path.write_text(json.dumps(adapter), encoding="utf-8")
     (root / ".grok").mkdir()
+    clock, calls, real = [0.0], [], controller.ownership
+    monkeypatch.setattr(controller.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(controller, "ownership", lambda request, **kw: calls.append(clock[0]) or real(request, **kw))
 
-    def reject(*args, **kwargs):
+    def reject(*args, cancelled, **kwargs):
+        seen = len(calls)
+        assert cancelled() is False and len(calls) == seen
+        clock[0] = 29.9
+        assert cancelled() is False and len(calls) == seen
+        clock[0] = 30.0
+        assert cancelled() is False and len(calls) == seen + 1
+        monkeypatch.setattr(controller, "ownership", lambda *a, **k: (_ for _ in ()).throw(ValueError("lost")))
+        clock[0] = 60.0
+        assert cancelled() is True
+        cancel = controller.attempt_directory(held["store"], reserved) / "cancel.json"
+        cancel.write_text("{}", encoding="utf-8")
+        assert cancelled() is True
+        cancel.unlink()
+        monkeypatch.setattr(controller, "ownership", real)
         (root / ".grok/session.json").write_text("{}", encoding="utf-8")
         raise ValueError("session was not accepted")
 

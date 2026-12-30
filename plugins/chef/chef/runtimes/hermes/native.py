@@ -23,7 +23,7 @@ from pathlib import Path
 from chef.guards import mission, questions
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
-from chef.infrastructure.process import child_env
+from chef.infrastructure.process import child_env, wait_pid
 from chef.roles import tool_policy
 from chef.runtimes.hermes import research, workers
 from chef.workers.context import worker_state_denial
@@ -324,8 +324,7 @@ class NativeJob(research.ResearchJob):
             raise ValueError("provide a bounded command and timeout of 1..300 seconds")
         self.guard("Bash", {"command": command}, task_id)
         deadline = time.monotonic() + timeout
-        # Disk-backed capture bounds memory even for a noisy compiler. The
-        # polling loop also caps the files and observes cancellation/ownership.
+        # Disk-backed capture bounds memory; the wait loop caps files and observes ownership.
         with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
             from chef.infrastructure import cli_containment, cli_process
 
@@ -375,7 +374,7 @@ class NativeJob(research.ResearchJob):
                         raise ValueError("worker command timed out")
                     if not cli_process._running_without_reaping(process):
                         break
-                    time.sleep(min(.1, remaining))
+                    wait_pid(process.pid, min(1.0, remaining))
             finally:
                 with self.process_lock:
                     _cleanup_steps(self, lambda: self.stop_process(process))
