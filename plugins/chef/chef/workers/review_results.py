@@ -111,7 +111,9 @@ def payload(result):
             raise VerificationError("reviewer must return a structured JSON result") from error
     if (not isinstance(value, dict) or type(value.get("schema")) is not int or value["schema"] != 1
             or not isinstance(value.get("report"), str) or not value["report"].strip()
-            or not all(isinstance(value.get(field), list) for field in ("findings", "resolvedIds", "suggestions"))):
+            or len(value["report"]) > 2000
+            or not all(isinstance(value.get(field), list) for field in ("findings", "resolvedIds", "suggestions"))
+            or len(value["findings"]) > 8):
         raise VerificationError("review result requires schema, report and findings/resolvedIds/suggestions arrays")
     return {field: value[field] for field in ("schema", "report", "findings", "resolvedIds", "suggestions")}
 

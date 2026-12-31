@@ -597,7 +597,7 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected, *, force_
         "schema": 1,
         "action": "continue",
         "project": located.project,
-        "adapter": located.adapter_path,
+        "adapter": located.adapter_path, "premise": __import__("chef.mission.spec", fromlist=["premise_path"]).premise_path(located.project, runtime, adapter),
     }
     if selected:
         response["receipt"] = write_receipt(

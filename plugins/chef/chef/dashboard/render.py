@@ -63,7 +63,7 @@ def tag(text, kind="", title=""):
 def question_name(mission, name):
     summary = mission.questions.get(name)
     return (
-        esc(question_label(name, summary)) + (" · 뼈대" if name in mission.skeletons else "")
+        esc(question_label(name, summary))
         if summary
         else ""
     )
@@ -911,7 +911,7 @@ def mission_page(config, slot, mission_id):
         body += f'<details data-key="completed"><summary>완료 작업 {len(completed)}개</summary>{work_list(mission, completed, key_prefix="completed", summarize_conditions=True)}</details>'
     if mission.now and "report.md" in shared:
         body += f'<details data-key="recent-report"><summary>최근 보고 · {esc(dated(mission.report_updated))}</summary><p class="counts">보고 당시 요약</p><div class="now">{esc(mission.now)}</div></details>'
-    questions = sorted((name for name in mission.questions if name in names), key=natural_key)
+    questions = sorted((name for name in mission.unanswered if name in names), key=natural_key)
     archived = [name for name in mission.archived_questions if name in names]
     excluded = set(questions) | set(mission.question_issues) | set(archived)
     docs = sorted(

@@ -1,6 +1,6 @@
 # <What should we decide?>
 
-Give the decision and purpose in one sentence. In the structured question source, include only choices that affect scope or behavior. Name the recommendation, reason, and consequence of each real alternative.
+Give the decision and purpose in one sentence. Include only choices that affect scope or behavior. A small mission or bug fix may be a one-line approval with no items.
 
 ## Scope
 

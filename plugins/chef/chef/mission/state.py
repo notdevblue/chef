@@ -509,11 +509,11 @@ def cmd_context(ctx, args):
                 for name in question_records.document_names(ctx.folder)]]),
             "unitSource": ctx.path(UNITS_FILE),
             **mission_spec.context_json(ctx.folder, decisions),
-            "semanticApproval": "read_original_sources",
+            "semanticApproval": "read_original_sources", "premiseSource": mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter),
         }, ensure_ascii=False)]
     lines.extend(mission_spec.context_lines(ctx.folder, decisions))
     lines.extend(context_confirm_lines(ctx.folder))
-    lines.append(f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
+    lines.append(f"전제: {mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter)}" if mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter) else f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
     lines.append(f"전체 판정·결정·질문 원본: {ctx.folder} (관련 단위·번호만 조회)")
     return lines
 

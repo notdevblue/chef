@@ -3,104 +3,21 @@
   "id": "confirm-A",
   "revision": 1,
   "title": "Approve the palette settings design?",
-  "intro": "Confirm the fields and validation for palette settings.",
-  "items": [
-    {
-      "id": "color",
-      "title": "Palette choice",
-      "body": "Compare how the choices look.",
-      "options": [
-        {
-          "id": "blue",
-          "label": "Recommended: Blue",
-          "description": "Cool tones",
-          "impact": "Quiet emphasis"
-        },
-        {
-          "id": "amber",
-          "label": "Alternative: Amber",
-          "description": "Warm tones",
-          "impact": "Strong emphasis"
-        }
-      ],
-      "status": "pending",
-      "answer": ""
-    }
-  ],
+  "intro": "Confirm the palette field.",
+  "items": [],
   "body": "",
   "blocks": [
-    {
-      "id": "scope",
-      "type": "paragraph",
-      "title": "Scope",
-      "sentences": [
-        "Applies only to the sample display."
-      ]
-    },
     {
       "id": "palette",
       "type": "schema-table",
       "title": "Palette fields",
       "target": {"kind": "db", "name": "Palette", "state": "proposed"},
       "fields": [
-        {
-          "name": "Id",
-          "type": "string",
-          "key": "primary",
-          "description": "Palette ID"
-        },
-        {
-          "name": "Label",
-          "type": "string",
-          "description": "Display name"
-        }
-      ]
-    },
-    {
-      "id": "preview",
-      "type": "list",
-      "title": "Preview",
-      "items": [
-        {"id": "blue", "label": "Blue", "text": "Quiet"},
-        {"id": "amber", "label": "Amber", "text": "Emphasis"}
-      ]
-    },
-    {
-      "id": "validation",
-      "type": "rules",
-      "title": "Save validation",
-      "items": [
-        {
-          "id": "unique",
-          "label": "Duplicate ID",
-          "when": "Another row already has this ID.",
-          "result": "Reject the save."
-        }
-      ]
-    },
-    {
-      "id": "save",
-      "type": "steps",
-      "title": "Save sequence",
-      "items": [
-        {
-          "id": "load",
-          "label": "Read",
-          "text": "Read the current palette."
-        },
-        {
-          "id": "write",
-          "label": "Write",
-          "text": "Save the new palette.",
-          "failure": "Keep the previous palette."
-        }
+        {"name": "Id", "type": "string", "key": "primary", "description": "Palette ID"}
       ]
     }
   ],
-  "approval": {
-    "status": "pending",
-    "reason": "Confirm the complete palette design."
-  },
+  "approval": {"status": "pending", "reason": "Confirm the palette field."},
   "answers": [],
   "presentation": "decision"
 }

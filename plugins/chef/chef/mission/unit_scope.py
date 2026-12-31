@@ -76,11 +76,11 @@ def completion_gate(project, folder, row, receipt_path, review_path, settings):
         if receipt.get("grade") not in (settings or {}).get("grades", []):
             raise VerificationError("검증 등급이 현재 어댑터와 다름")
         current, grade = receipt["snapshot"], receipt["grade"]
-    validate_review(folder, row["id"], receipt_path, review_path, current=current if value else None)
+    validate_review(folder, row["id"], receipt_path, review_path, current=current if value else None, project=project)
     return grade, current, receipt_path
 
 
-def validate_review(folder, unit, receipt_path, review_path, current=None):
+def validate_review(folder, unit, receipt_path, review_path, current=None, project=""):
     from chef.verification.contracts import PASSING_REVIEW_STATUSES, VerificationError, file_hash, read_json
     from chef.verification.reviews import review_history
     from chef.verification.scope import changed_files
@@ -103,6 +103,22 @@ def validate_review(folder, unit, receipt_path, review_path, current=None):
     elif review.get("receipt"):
         raise VerificationError("리뷰 이후 검증 기록이 바뀜")
     changed = changed_files(review.get("snapshot", {}), current or {})
+    if changed and not receipt_path and project:
+        from chef.questions.check import answer_only_bytes
+        from chef.verification.scope import read_copy
+        copies = review.get("copies") or {}
+        kept = []
+        for name in changed:
+            expected = (review.get("snapshot") or {}).get(name)
+            try:
+                old = read_copy(copies, expected)
+                fresh = (Path(project) / name).read_bytes()
+            except (OSError, VerificationError, KeyError, TypeError):
+                kept.append(name)
+                continue
+            if not (name.endswith((".md", ".json")) and answer_only_bytes(folder, name, old, fresh)):
+                kept.append(name)
+        changed = kept
     if changed:
         raise VerificationError(
             f"리뷰 이후 바뀐 파일이 있음({len(changed)}개): {', '.join(changed[:10])}; 변경분을 재리뷰할 것"

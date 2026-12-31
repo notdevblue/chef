@@ -73,12 +73,6 @@ def check(name, path, content, folder, project, adapter):
         sections, explicit, section_errors = document_sections.read(text, kind)
         if kinds or explicit:
             errors.extend(section_errors)
-            for expected in document_sections.SECTIONS[kind]:
-                bodies = sections.get(expected, [])
-                if len(bodies) != 1:
-                    errors.append(f"expected one section: {expected}")
-                elif not bodies[0]:
-                    errors.append(f"empty section: {expected}")
     prose = re.sub(r"(?ms)^ *(```+|~~~+).*?^ *\1[ \t]*$", "", text)
     if re.search(r"<\s*table\b", prose, re.IGNORECASE):
         errors.append("use Markdown for comparison tables or generated documents for schema definitions")

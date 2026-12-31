@@ -26,6 +26,20 @@ def needs_update(folder):
     return found[1].strip() == template
 
 
+def premise_path(project, runtime, adapter):
+    from chef.infrastructure import configuration
+    try:
+        located = configuration.locate(project, runtime)
+    except (OSError, ValueError):
+        return ""
+    named = adapter.get("premise") if isinstance(adapter, dict) else ""
+    folder = os.path.dirname(located.adapter_path)
+    path = named if isinstance(named, str) and named.strip() else "adapter.md"
+    if not os.path.isabs(path):
+        path = os.path.join(folder, path)
+    return path if os.path.isfile(path) else ""
+
+
 def sources(folder, values):
     found = load(folder)
     if not found or found[0] in values:

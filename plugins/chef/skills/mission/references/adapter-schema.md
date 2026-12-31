@@ -1,6 +1,6 @@
 # Adapter reference
 
-`adapter.json` is machine policy. `adapter.md` is the procedure. Start from the [fictional Comet adapter](../../../../../adapters/example/adapter.md). Personal paths stay in ignored `local.json`.
+`adapter.json` is machine policy. `adapter.md` is the procedure. Start from the [fictional Comet adapter](../../../../../adapters/example/adapter.md). Personal paths stay in ignored `local.json`. Mission context and enter return the premise path: `premise` in the adapter, otherwise `adapter.md` beside it.
 
 ## Merge and discovery
 

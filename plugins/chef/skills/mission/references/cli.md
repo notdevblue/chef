@@ -12,7 +12,7 @@ Questions use [question records](question-records.md). `config show` prints mode
 
 ### Schema tables
 
-A new Confirm A uses one `schema-table` per table. Prose covers relationships.
+Use one `schema-table` per table under approval. Prose covers relationships.
 
 ```json
 {"id": "book", "type": "schema-table", "title": "Book columns", "target": {"kind": "db", "name": "Book", "state": "existing"}, "fields": [{"name": "Id", "type": "int", "key": "primary"}]}

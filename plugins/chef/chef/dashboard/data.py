@@ -22,7 +22,6 @@ from chef.dashboard.contracts import (
     QUESTION_RECORD_HEADER,
     READ_ERRORS,
     RUNNING,
-    SKELETON_HEADING,
     SUBAGENT_FILE,
     SUBAGENT_STALE_SECONDS,
     TASK_NOTIFICATION,
@@ -356,8 +355,6 @@ def load_mission(location, mission_id, *, overview=False, checked=False):
             mission.question_issues[name] = issue
             continue
         mission.questions[name] = summary
-        if name.startswith("confirm-") and SKELETON_HEADING.search(text):
-            mission.skeletons.append(name)
     mission.unanswered = [name for name, summary in mission.questions.items() if summary.pending]
     sources = ["mission.md", mission_state.UNITS_FILE]
     sources.extend(automatic)

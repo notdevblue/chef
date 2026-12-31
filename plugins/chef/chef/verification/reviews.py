@@ -99,6 +99,8 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
     suggestions = source.get("suggestions", [])
     if not isinstance(findings, list) or not isinstance(resolved, list) or not isinstance(suggestions, list):
         raise VerificationError("findings·resolvedIds·suggestions 는 배열이어야 함")
+    if len(findings) > 8:
+        raise VerificationError("findings는 8개까지")
     if not all(isinstance(item, str) and item.strip() for item in resolved) or len(resolved) != len(
         set(resolved)
     ):

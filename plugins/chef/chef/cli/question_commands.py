@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -60,11 +59,7 @@ def cmd_question_patch(ctx, args):
     """Apply bounded changes to a draft and print JSON; never publish or execute code."""
     if args.input == args.changes == "-":
         raise StateError("patch can read only one of --input and --changes from standard input")
-    record = question_records.patch_document(
-        read_input(args.input),
-        read_input(args.changes),
-        editorial=args.editorial,
-    )
+    record = question_records.patch_document(read_input(args.input), read_input(args.changes))
     for message in readability.messages(record):
         print(message, file=sys.stderr)
     return [json.dumps(record, ensure_ascii=False, indent=2)]
@@ -77,7 +72,6 @@ def cmd_question_preflight(ctx, args):
         ctx.folder,
         read_input(args.input),
         getattr(args, "expect_revision", ""),
-        editorial=args.editorial,
     )
     checks = question_schema_checks(ctx, args, record)
     messages = [
@@ -103,7 +97,6 @@ def cmd_question_publish(ctx, args):
         ctx.folder,
         draft,
         getattr(args, "expect_revision", ""),
-        editorial=args.editorial,
     )
     if CONFIRM_FILE.fullmatch(f"{record['id']}.md"):
         sync_confirm_headers(ctx.folder)
@@ -120,9 +113,6 @@ def question_schema_checks(ctx, args, record):
     name = f"{record['id']}.md"
     settings = ctx.adapter.get("documents", {})
     require_typed = bool(isinstance(settings, dict) and settings.get("requireSchemaTables"))
-    require_typed = require_typed or (
-        getattr(args, "unified", False) and bool(re.fullmatch(r"confirm-A[0-9]*", record["id"]))
-    )
     previous = None
     if require_typed and question_records.source_path(ctx.folder, name).is_file():
         previous = question_records.read_document(ctx.folder, name)
