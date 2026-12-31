@@ -29,11 +29,7 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 | `workers.readOnlySources` | Absolute files or directories. A directory grant covers descendants except mission or slot state and `.git` at the grant root or in the requested path. A legacy `{path: sha256}` map is read as paths only; hashes are ignored and `health`/`doctor` warn. |
 | `mission.staleHours` | Warning only. Default 24. |
 
-`taskContracts.<kind>` may set roles, path globs, tools, grades, `readOnlySources` path lists, and `requiredDocs`. Those paths merge with `workers.readOnlySources`. An unmatched scope is split, not widened. Read-only units do not gain writes.
-
-`requiredDocs` is an object on `taskContracts.<kind>`: each key maps to a path list. `*` applies to every unit of that kind. A unit `docs` value names one other key and receives `*` plus that key. With no `docs` value, the unit receives every key. Relative paths resolve from the adapter directory, then the project. Chef reads the files, including paths outside the workspace, and inlines them in the fixed prompt block. `requiredDocsCap` is the character cap for those docs plus the unit spec excerpt; the default is 24000. `health` and `doctor` warn when a kind exceeds the cap. Dispatch fails with the doc list instead of cutting the text. Missing files fail closed. Golden examples belong in this list.
-
-The fixed block also lists scope files, read-only sources, role limits, and verify grades or coordinator commands. It inlines the spec section or table row for the unit, plus a shared constraints section, and keeps the spec path. If the spec has no unit section or row, only the path is included.
+`taskContracts.<kind>` may set roles, path globs, tools, grades, `readOnlySources`, and `requiredDocs` (`*` and unit `docs` to paths). Chef inlines docs and unit spec; cap 24000. Paths merge with `workers.readOnlySources`. Unmatched scope is split, not widened. Read-only units do not gain writes.
 
 `verify.backend` is `mcp`, `cli`, or `dotnet`. `verify.coordinatorChecks` pins narrow read-only commands; anything else stays with the verifier. See [verification](verification-workflow.md). `chef schema` prints the effective contract.
 

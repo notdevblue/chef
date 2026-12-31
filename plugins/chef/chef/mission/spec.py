@@ -61,10 +61,16 @@ def add_project_input(request, path):
     request["inputPaths"] = paths
 
 
-def resolve_doc(path, project, adapter_dir):
-    roots = ("",) if os.path.isabs(path) else (adapter_dir, project)
-    found = [os.path.normpath(os.path.join(root, path) if root else path) for root in roots]
-    return next((item for item in found if os.path.isfile(item)), found[0])
+def resolve_docs(paths, project, adapter_dir, *, missing_ok=False):
+    resolved, missing = [], []
+    for declared in paths:
+        roots = ("",) if os.path.isabs(declared) else (adapter_dir, project)
+        found = [os.path.normpath(os.path.join(root, declared) if root else declared) for root in roots]
+        path = next((item for item in found if os.path.isfile(item)), found[0])
+        (resolved if os.path.isfile(path) else missing).append(path)
+    if missing and not missing_ok:
+        raise ValueError("required doc is missing: " + missing[0])
+    return resolved, missing
 
 
 def spec_excerpt(text, unit):
@@ -100,52 +106,34 @@ def spec_excerpt(text, unit):
 def task_delta(role, brief, extra):
     if role == "researcher":
         return extra.strip() or brief.get("goal", "")
-    fields = ("goal", "done", "verify", "forbid", "human")
+    fields = ("goal", "done", "human")
     body = "\n".join(f"{field}: {brief[field]}" for field in fields
                      if brief.get(field) and brief[field] != NONE_CELL)
     return body + (("\n\n" + extra.strip()) if extra.strip() else "")
 
 
-def resolved_docs(adapter, request, owner):
-    paths = selected_doc_paths(adapter, request)
-    if not paths:
-        return []
-    project = request["project"]
-    adapter_dir = os.path.dirname(configuration.locate(project, owner["runtime"]).adapter_path)
-    resolved = []
-    for declared in paths:
-        path = resolve_doc(declared, project, adapter_dir)
-        if not os.path.isfile(path):
-            raise ValueError("required doc is missing: " + path)
-        resolved.append(path)
-    return resolved
-
-
-def doc_cap_rows(adapter, project, runtime, adapter_dir=None):
+def adapter_dir(project, runtime, fallback=None):
     try:
-        cap = doc_cap(adapter)
-        contracts = task_contracts(adapter)
-        if adapter_dir is None:
-            try:
-                adapter_dir = os.path.dirname(configuration.locate(project, runtime).adapter_path)
-            except (OSError, ValueError, RuntimeError, UsageError):
-                adapter_dir = project
+        return os.path.dirname(configuration.locate(project, runtime).adapter_path)
+    except (OSError, ValueError, RuntimeError, UsageError):
+        if fallback is None:
+            raise
+        return fallback
+
+
+def doc_cap_rows(adapter, project, runtime, directory=None):
+    try:
+        cap, contracts = doc_cap(adapter), task_contracts(adapter)
+        directory = directory or adapter_dir(project, runtime, project)
     except (OSError, ValueError) as error:
         return [("WARN", str(error))]
     rows = []
     for kind, contract in contracts.items():
-        groups = contract.get("requiredDocs") or {}
-        paths = list(dict.fromkeys(path for group in groups.values() for path in group))
-        total, missing = 0, []
-        for declared in paths:
-            path = resolve_doc(declared, project, adapter_dir)
-            if os.path.isfile(path):
-                total += len(read_text(path))
-            else:
-                missing.append(path)
+        paths = selected_doc_paths(adapter, {"taskContract": contract})
+        resolved, missing = resolve_docs(paths, project, directory, missing_ok=True)
         if missing:
             rows.append(("WARN", "taskContracts." + kind + " required docs missing: " + ", ".join(missing)))
-        if total > cap:
+        if sum(len(read_text(path)) for path in resolved) > cap:
             rows.append(("WARN", "taskContracts." + kind + " required docs exceed requiredDocsCap "
                          + str(cap) + ": " + ", ".join(paths)))
     return rows
@@ -155,7 +143,8 @@ def assemble(request, owner, adapter):
     project, unit = request["project"], request["unit"]
     request["docKey"] = request.get("docKey") or owner.get("docKey") or ""
     blocks = []
-    docs = resolved_docs(adapter, request, owner)
+    docs, _missing = resolve_docs(
+        selected_doc_paths(adapter, request), project, adapter_dir(project, owner["runtime"]))
     spec = load(os.path.join(owner["state"], owner["mission"]))
     excerpt = spec_excerpt(spec[1], unit) if spec else ""
     used = sum(len(read_text(path)) for path in docs) + len(excerpt)
@@ -195,6 +184,9 @@ def assemble(request, owner, adapter):
     grades = list(dict.fromkeys([*(contract.get("verifyGrades") or []), *(verify.get("grades") or [])]))
     if grades:
         blocks.append("Verify grades: " + ", ".join(str(grade) for grade in grades))
+    if request.get("verificationPlan") and not request.get("managedExecution"):
+        blocks.append("Run the bound plan with chef verify " + unit + " --runtime " + owner["runtime"]
+                      + ' --plan "' + request["verificationPlan"] + '". Return the resulting receipt path.')
     for item in verify.get("coordinatorChecks") or []:
         if not isinstance(item, dict) or not item.get("grade"):
             continue

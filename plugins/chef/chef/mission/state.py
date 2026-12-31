@@ -522,7 +522,7 @@ def verification_grades(ctx):
 def cmd_plan_template(ctx, args):
     row = verification_row(ctx, args.id)
     plan = managed_plans.template(ctx.project, row, verification_grades(ctx), args.grade)
-    print(f"등록 전 명령·환경·필요한 결과 판정을 채울 것. 단위 검증 기준: {row['verify']}", file=sys.stderr)
+    print("등록 전 명령·환경·필요한 결과 판정을 채울 것.", file=sys.stderr)
     return [json.dumps(plan, ensure_ascii=False, indent=2)]
 
 

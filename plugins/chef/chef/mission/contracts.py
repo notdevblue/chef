@@ -47,9 +47,7 @@ UNIT_HEADER = (
     "goal",
     "files",
     "done",
-    "verify",
     "timebox",
-    "forbid",
     "human",
     "after",
     "unit",
@@ -79,7 +77,7 @@ SYSTEM_DOCUMENTS = {
 }
 
 
-BRIEF_FIELDS = ("goal", "files", "done", "verify", "timebox", "forbid")
+BRIEF_FIELDS = ("goal", "files", "done", "timebox")
 
 
 EDITABLE_FIELDS = BRIEF_FIELDS + ("human", "after", "docs")

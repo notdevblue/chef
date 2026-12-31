@@ -111,14 +111,6 @@ def task_contracts(adapter):
 DOC_CAP = 24000
 
 
-def doc_list(value, label):
-    if (not isinstance(value, list) or len(value) != len(set(value))
-            or any(not isinstance(item, str) or not item.strip() or any(char in item for char in "\x00\r\n")
-                   for item in value)):
-        raise ValueError(label + " must be an array of unique nonempty path strings")
-    return list(value)
-
-
 def doc_groups(value, label):
     if not isinstance(value, dict) or not value:
         raise ValueError(label + " must be an object of doc keys to path lists")
@@ -126,7 +118,11 @@ def doc_groups(value, label):
     for key, paths in value.items():
         if key != "*" and (not isinstance(key, str) or not NAME.fullmatch(key)):
             raise ValueError(label + " keys must be * or nonempty identifiers")
-        groups[key] = doc_list(paths, label + "." + key)
+        if (not isinstance(paths, list) or len(paths) != len(set(paths))
+                or any(not isinstance(item, str) or not item.strip() or any(char in item for char in "\x00\r\n")
+                       for item in paths)):
+            raise ValueError(label + "." + key + " must be an array of unique nonempty path strings")
+        groups[key] = list(paths)
     return groups
 
 

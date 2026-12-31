@@ -110,12 +110,12 @@ def ownership(request, *, brief=False):
     if request.get("unitContract") and request["unitContract"] != binding:
         raise ValueError("worker unit brief changed")
     owner = {"runtime": runtime, "session": active.session, "mission": active.id,
-             "state": state, "unitContract": binding}
-    owner["docKey"] = row.get("docs", "")
+             "state": state, "unitContract": binding, "docKey": row.get("docs", ""),
+             "files": row["files"]}
     if adapter.get("taskContracts"):
         owner["taskScopeFiles"] = unit_scope.files(project, row["files"])
     if brief:
-        owner["brief"] = {field: row[field] for field in ("goal", "files", "done", "verify", "forbid", "human")}
+        owner["brief"] = {field: row[field] for field in ("goal", "done", "human")}
     return adapter, owner
 
 

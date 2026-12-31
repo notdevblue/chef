@@ -156,7 +156,7 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     relative = plan_doc.relative_to(root).as_posix()
     assert mission_state.main([
         "unit", "add", "P1", "--goal", "계획", "--files", json.dumps([relative]), "--done", "문서",
-        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+        "--timebox", "30",
     ]) == 0
     assert mission_state.main(["unit", "set", "P1", "--status", "doing"]) == 0
     assert not (folder / "verification").exists()
@@ -187,7 +187,7 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     other_rel = other.relative_to(root).as_posix()
     assert mission_state.main([
         "unit", "add", "P2", "--goal", "메모", "--files", json.dumps([other_rel]), "--done", "문서",
-        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+        "--timebox", "30",
     ]) == 0
     other_evidence = root / "other-review.txt"
     other_evidence.write_text("other reviewed\n", encoding="utf-8")
@@ -275,7 +275,7 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     ]) == 0
     assert mission_state.main([
         "unit", "add", "M2", "--goal", "조사", "--files", "notes.txt", "--done", "기록",
-        "--verify", "none", "--timebox", "30", "--forbid", "submit",
+        "--timebox", "30",
     ]) == 0
     evidence = root / "doc-review.txt"
     evidence.write_text("document reviewed\n", encoding="utf-8")
@@ -314,7 +314,7 @@ def test_complete_without_review_is_rejected(tmp_path, monkeypatch, capsys):
     assert mission_state.main(["question", "check"]) == 0
     assert "research only" in capsys.readouterr().out
     assert mission_state.main(["unit", "add", "M3", "--goal", "남음", "--files", "todo.txt", "--done", "기록",
-                               "--verify", "none", "--timebox", "30", "--forbid", "submit"]) == 0
+                               "--timebox", "30"]) == 0
     assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0
     assert mission_state.main(["unit", "set", "M3", "--status", "held"]) == 0
     assert mission_state.main(["mission", "set", "--state", "닫힘"]) != 0

@@ -55,7 +55,7 @@ def open_mission(tmp_path, monkeypatch):
     assert mission_state.main(["init"]) == 0
     assert mission_state.main([
         "unit", "add", "M1", "--goal", "계약", "--files", "src.py", "--done", "동작 보존",
-        "--verify", "verify", "--timebox", "60", "--forbid", "submit",
+        "--timebox", "60",
     ]) == 0
     assert mission_state.main(["unit", "set", "M1", "--status", "doing"]) == 0
     (root / "src.py").write_text("value = 1\n", encoding="utf-8")

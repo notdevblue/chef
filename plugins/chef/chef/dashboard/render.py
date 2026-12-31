@@ -337,9 +337,7 @@ def unit_fields_html(mission, row, key):
         ("진행 상태", esc(unit_status(row["status"], include_token=True))),
         ("작업 범위 파일", record_text_html(row["files"], "작업 범위 파일 미등록", key + "-files")),
         ("완료 조건", record_text_html(row["done"], "완료 조건 미기록", key + "-done")),
-        ("검증 계획", record_text_html(row["verify"], "검증 계획 미기록", key + "-verify")),
         ("시간 한도", esc(timebox)),
-        ("금지·제약", record_text_html(row["forbid"], "금지·제약 미기록", key + "-forbid")),
         ("사람 확인 사항", record_text_html(row["human"], "사람 확인 사항 미기록", key + "-human")),
         ("선행 작업", after),
         ("변경 단위 (CL·브랜치)", record_text_html(row["unit"], "변경 단위 미등록", key + "-unit")),
@@ -363,8 +361,6 @@ def unit_condition_summary(row, dependency_count):
         labels.append(f"선행 작업 {dependency_count}개")
     if row["human"] not in ("", "-"):
         labels.append("사람 확인")
-    if row["forbid"] not in ("", "-"):
-        labels.append("금지·제약")
     return " · ".join(labels)
 
 
@@ -374,9 +370,6 @@ def unit_html(mission, row, compact=False, brief=False, key_prefix="work", summa
     if row["human"] not in ("", "-"):
         conditions.append(f"사람 확인: {row['human']}")
         short_conditions.append("사람 확인")
-    if row["forbid"] not in ("", "-"):
-        conditions.append(f"금지: {row['forbid']}")
-        short_conditions.append("금지 조건")
     content = unit_heading_html(row, summarize_conditions)
     if row["status"] == "doing" and mission_state.is_overdue(row):
         content += f' <span class="warn">시간 한도 {esc(mission_state.ratio_of(row))}</span>'

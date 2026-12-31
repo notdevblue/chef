@@ -9,7 +9,10 @@ from chef.mission.contracts import (
     HEADER_FIELD, LEDGER_FILE, LEDGER_HEADER, NONE_CELL, StateError, UNIT_HEADER, UNITS_FILE,
 )
 
-LEGACY_UNIT_HEADER = UNIT_HEADER[:-1]
+LEGACY_UNIT_HEADERS = (
+    ("id", "goal", "files", "done", "verify", "timebox", "forbid", "human", "after", "unit", "started", "status"),
+    ("id", "goal", "files", "done", "verify", "timebox", "forbid", "human", "after", "unit", "started", "status", "docs"),
+)
 
 
 def clean(value):
@@ -31,7 +34,7 @@ def write_text(path, text):
 def read_table(path, header):
     lines = read_text(path).split("\n")
     found = tuple(lines[0].rstrip().split("\t"))
-    legacy = header == UNIT_HEADER and found == LEGACY_UNIT_HEADER
+    legacy = header == UNIT_HEADER and found in LEGACY_UNIT_HEADERS
     if found != header and not legacy:
         raise StateError(f"{os.path.basename(path)} 헤더가 다름 (기대: {' '.join(header)}): {path}")
     rows = []
@@ -46,7 +49,7 @@ def read_table(path, header):
             )
         row = dict(zip(found, cells))
         if legacy:
-            row["docs"] = ""
+            row = {name: row.get(name, "") for name in UNIT_HEADER}
         rows.append(row)
     return rows
 
