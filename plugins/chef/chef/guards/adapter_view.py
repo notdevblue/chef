@@ -90,19 +90,34 @@ def _expand_query(query, tokens):
     return query
 
 
+def _slot_fields(adapter):
+    workers = adapter.get("workers") if isinstance(adapter.get("workers"), dict) else {}
+    health = adapter.get("health") if isinstance(adapter.get("health"), dict) else {}
+    guard = adapter.get("guard") if isinstance(adapter.get("guard"), dict) else {}
+    return ((workers.get("readOnlyQueries"), "workers.readOnlyQueries"),
+            (workers.get("guardCommand"), "workers.guardCommand"),
+            (workers.get("roleDefinitions"), "workers.roleDefinitions"),
+            (health.get("providers"), "health.providers"),
+            (guard.get("missionPolicyCommand"), "guard.missionPolicyCommand"))
+
+
+def unresolved_placeholder_rows(adapter, project):
+    """Warn about the same unbound placeholders dispatch refuses to load."""
+    if not project or not isinstance(adapter, dict) or slot_identity(project):
+        return []
+    rows = []
+    for value, key in _slot_fields(adapter):
+        for field, name in _placeholder_issues(value, key):
+            rows.append(("WARN", f"{field} still contains unresolved placeholder {{{name}}}"))
+    return rows
+
+
 def expand_slot_fields(adapter, project):
     """Expand slot tokens in the shared command and path fields."""
     found = slot_identity(project)
     if found is None or not isinstance(adapter, dict):
         if project and isinstance(adapter, dict):
-            workers = adapter.get("workers") if isinstance(adapter.get("workers"), dict) else {}
-            health = adapter.get("health") if isinstance(adapter.get("health"), dict) else {}
-            guard = adapter.get("guard") if isinstance(adapter.get("guard"), dict) else {}
-            for value, key in ((workers.get("readOnlyQueries"), "workers.readOnlyQueries"),
-                               (workers.get("guardCommand"), "workers.guardCommand"),
-                               (workers.get("roleDefinitions"), "workers.roleDefinitions"),
-                               (health.get("providers"), "health.providers"),
-                               (guard.get("missionPolicyCommand"), "guard.missionPolicyCommand")):
+            for value, key in _slot_fields(adapter):
                 _unresolved(value, key)
         return adapter
     folder, _name = found
@@ -136,19 +151,25 @@ def expand_slot_fields(adapter, project):
     return adapter
 
 
-def _unresolved(value, key):
+def _placeholder_issues(value, key):
     if isinstance(value, dict):
         for name, item in value.items():
             child = f"{key}.{name}" if key else str(name)
-            _unresolved(name, child)
-            _unresolved(item, child)
+            yield from _placeholder_issues(name, child)
+            yield from _placeholder_issues(item, child)
     elif isinstance(value, list):
         for index, item in enumerate(value):
-            _unresolved(item, f"{key}[{index}]")
+            yield from _placeholder_issues(item, f"{key}[{index}]")
     elif isinstance(value, str):
         try:
             expand_tokens(value, {})
         except MissingToken as error:
-            from chef.guards.adapters import GuardOff
-            raise GuardOff(f"{key} still contains unresolved placeholder {{{error.names[0]}}}") from error
+            yield key, error.names[0]
+
+
+def _unresolved(value, key):
+    found = next(_placeholder_issues(value, key), None)
+    if found:
+        from chef.guards.adapters import GuardOff
+        raise GuardOff(f"{found[0]} still contains unresolved placeholder {{{found[1]}}}")
 

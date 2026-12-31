@@ -155,8 +155,47 @@ def test_required_docs_are_inlined_and_over_cap_dispatch_fails(tmp_path, monkeyp
         controller.dispatch(request(capped, "researcher", "docs-cap"), store=capped_store, launch=lambda *args: None)
     except ValueError as error:
         assert str(long_doc) in str(error)
+        from chef.workers.cli import error_payload
+        payload = error_payload(error)
+        assert payload.get("errorCode") and payload.get("next")
     else:
         raise AssertionError("over-cap required docs must fail dispatch")
+
+
+def test_health_caps_required_docs_by_dispatch_selection(tmp_path, monkeypatch):
+    outside = tmp_path / "guides"
+    outside.mkdir()
+    shared = outside / "shared.md"
+    shared.write_text("S" * 10, encoding="utf-8")
+    north = outside / "north.md"
+    north.write_text("N" * 10, encoding="utf-8")
+    south = outside / "south.md"
+    south.write_text("U" * 80, encoding="utf-8")
+    (tmp_path / "orchard" / "tests").mkdir(parents=True)
+    (tmp_path / "orchard" / "tests/test_crates.py").write_text("def test_crates():\n    assert True\n", encoding="utf-8")
+    root, store = make_project(
+        tmp_path, monkeypatch, docs={"*": [str(shared)], "north": [str(north)], "south": [str(south)]},
+        cap=50, files='["tests/test_crates.py"]', unit_file="tests/test_crates.py")
+    units = root / "state/sample/units.tsv"
+    units.write_text(units.read_text(encoding="utf-8").replace("\tdoing\t\n", "\tdoing\tnorth\n"), encoding="utf-8")
+    health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-north"),
+               workers_root=store.machine.root)
+    reader = controller.dispatch(request(root, "researcher", "docs-north"), store=store, launch=lambda *args: None)
+    prompt = store.get(reader["key"])["request"]["prompt"]
+    assert "S" * 10 in prompt and "N" * 10 in prompt and "U" * 80 not in prompt
+    warned = health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-combo"),
+                        workers_root=store.machine.root)
+    texts = [row.get("text", "") for row in warned.get("checks", []) if row.get("level") == "WARN"]
+    assert any(str(south) in text and ("south" in text or str(shared) in text) for text in texts)
+    units.write_text(units.read_text(encoding="utf-8").replace("\tdoing\tnorth\n", "\tdoing\t\n"), encoding="utf-8")
+    try:
+        controller.dispatch(request(root, "researcher", "docs-all"), store=store, launch=lambda *args: None)
+    except ValueError as error:
+        from chef.workers.cli import error_payload
+        payload = error_payload(error)
+        assert payload.get("errorCode") and payload.get("next")
+    else:
+        raise AssertionError("no-docs selection must fail when every declared key is inlined")
 
 
 def test_plain_new_file_scope_binds_the_researcher_contract_and_brief(tmp_path, monkeypatch):
