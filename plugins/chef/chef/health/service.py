@@ -17,6 +17,7 @@ from chef.infrastructure.paths import same_literal_path, same_path
 from chef.infrastructure.python import running_executable
 from chef.roles import bindings
 from chef.health.compile import compile_roles, hot_roles
+from chef.mission import spec as mission_spec
 from chef.workers import admission, policy, preflight, role_settings
 
 
@@ -317,6 +318,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
                                  request=request, prepared=prepared, stage=stage) if runtime in bindings.RUNTIMES else []
         rows.extend({"level": level, "text": text} for level, text in preflight.read_only_source_rows(adapter.get("workers", {})))
+        rows.extend({"level": level, "text": text} for level, text in mission_spec.doc_cap_rows(adapter, project, runtime))
         result["checks"] = rows
         if not materialize:
             result["status"] = "conflict" if any(row["level"] == "FAIL" for row in rows) else "healthy"

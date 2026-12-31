@@ -111,6 +111,7 @@ def ownership(request, *, brief=False):
         raise ValueError("worker unit brief changed")
     owner = {"runtime": runtime, "session": active.session, "mission": active.id,
              "state": state, "unitContract": binding}
+    owner["docKey"] = row.get("docs", "")
     if adapter.get("taskContracts"):
         owner["taskScopeFiles"] = unit_scope.files(project, row["files"])
     if brief:
@@ -153,13 +154,9 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     request["unitContract"] = owner["unitContract"]
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     followup = request.get("reviewBinding", {}).get("followup")
-    if reuse and not followup:
-        brief = owner.pop("brief")
-        request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else ((("Check only. Never write, edit, or create files.\nWhat to verify:\n") if request["role"] in READ_ONLY else "") + "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
-    else:
-        owner.pop("brief", None)
-        request["prompt"] = extra
-    mission_spec.attach(request, owner, adapter, followup)
+    brief = owner.pop("brief", {})
+    request["prompt"] = mission_spec.task_delta(request["role"], brief, extra) if reuse and not followup else extra
+    mission_spec.assemble(request, owner, adapter)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")

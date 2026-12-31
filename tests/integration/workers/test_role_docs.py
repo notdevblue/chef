@@ -20,7 +20,7 @@ def write_role(path, marker):
     return path
 
 
-def make_project(tmp_path, monkeypatch, *, docs=None, files='["orchard.txt"]', unit_file="orchard.txt"):
+def make_project(tmp_path, monkeypatch, *, docs=None, files='["orchard.txt"]', unit_file="orchard.txt", cap=None):
     isolate(monkeypatch, tmp_path)
     monkeypatch.setattr(user_config, "path", lambda: tmp_path / "home/config.json")
     monkeypatch.setenv("CHEF_WORKERS_HOME", str(tmp_path / "workers"))
@@ -44,12 +44,13 @@ def make_project(tmp_path, monkeypatch, *, docs=None, files='["orchard.txt"]', u
         "workers": {"roleDefinitions": {"codex": {
             "orchard-reader": str(reader), "orchard-reviewer": str(reviewer),
         }}},
+        **({"requiredDocsCap": cap} if cap is not None else {}),
     }
     (adapter_dir / "adapter.json").write_text(json.dumps(payload), encoding="utf-8")
     (folder / "mission.md").write_text("# Fictional orchard mission", encoding="utf-8")
     (folder / "spec.md").write_text("# Spec\n\nCount ripe apples.\n", encoding="utf-8")
     row = dict.fromkeys(UNIT_HEADER, "sample")
-    row.update(id="R1", files=files, goal="Read the fruit count", timebox="10", status="doing")
+    row.update(id="R1", files=files, goal="Read the fruit count", timebox="10", status="doing", docs="")
     (folder / "units.tsv").write_text(
         "\t".join(UNIT_HEADER) + "\n" + "\t".join(row[key] for key in UNIT_HEADER) + "\n", encoding="utf-8")
     (root / "orchard.txt").write_text("three apples\n", encoding="utf-8")
@@ -106,33 +107,53 @@ def test_read_only_dispatch_compiles_the_unit_task_role_definition(tmp_path, mon
     assert frozen_text(store, again, "code-reviewer")[0].count("ORCHARD-REVIEW-RULE") == 1
 
 
-def test_required_docs_are_inlined_and_truncated_with_the_path(tmp_path, monkeypatch):
+def test_required_docs_are_inlined_and_over_cap_dispatch_fails(tmp_path, monkeypatch):
     outside = tmp_path / "guides"
     outside.mkdir()
     guide = outside / "grove.md"
     guide.write_text("Keep every crate label on the north wall.\n", encoding="utf-8")
+    north = outside / "north.md"
+    north.write_text("North crates stay labeled.\n", encoding="utf-8")
     long_doc = outside / "long.md"
     long_doc.write_text("RULE " + ("orchard " * 4000), encoding="utf-8")
     (tmp_path / "orchard" / "tests").mkdir(parents=True)
     (tmp_path / "orchard" / "tests/test_crates.py").write_text("def test_crates():\n    assert True\n", encoding="utf-8")
     root, store = make_project(
-        tmp_path, monkeypatch, docs=[str(guide), str(long_doc)],
+        tmp_path, monkeypatch, docs={"*": [str(guide)], "north": [str(north)]},
         files='["tests/test_crates.py"]', unit_file="tests/test_crates.py")
+    units = root / "state/sample/units.tsv"
+    units.write_text(units.read_text(encoding="utf-8").replace("\tdoing\t\n", "\tdoing\tnorth\n"), encoding="utf-8")
+    (root / "state/sample/spec.md").write_text(
+        "# Spec\n\n## Shared constraints\n\nCount only labeled crates.\n\n"
+        "## R1\n\nRead the crate test.\n\n## R2\n\nIgnore the south wall.\n",
+        encoding="utf-8")
     health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-docs"),
                workers_root=store.machine.root)
     reader = controller.dispatch(request(root, "researcher", "docs-1"), store=store, launch=lambda *args: None)
     prompt = store.get(reader["key"])["request"]["prompt"]
     brief_at = prompt.find("Inspect the assigned fictional file.")
     assert prompt.find("Keep every crate label on the north wall.") < brief_at
-    assert str(long_doc) in prompt and "truncated required doc" in prompt
-    (root / "state/sample/units.tsv").write_text(
-        (root / "state/sample/units.tsv").read_text(encoding="utf-8").replace(
-            '["tests/test_crates.py"]', '["state/sample/spec.md"]'),
-        encoding="utf-8")
+    assert prompt.find("North crates stay labeled.") < brief_at
+    assert "Read the crate test." in prompt and "Count only labeled crates." in prompt
+    assert "Ignore the south wall." not in prompt
+    assert str(root / "state/sample/spec.md") in prompt
+    units.write_text(units.read_text(encoding="utf-8").replace(
+        '["tests/test_crates.py"]', '["state/sample/spec.md"]'), encoding="utf-8")
     review = controller.dispatch(request(root, "code-reviewer", "docs-2"), store=store, launch=lambda *args: None)
     review_prompt = store.get(review["key"])["request"]["prompt"]
     assert review_prompt.find("Keep every crate label on the north wall.") < review_prompt.find("Inspect the assigned fictional file.")
-    assert str(guide) in review_prompt
     text, saved = frozen_text(store, review, "code-reviewer")
     assert saved["actualRole"] == "orchard-reviewer"
     assert "ORCHARD-REVIEW-RULE" in text
+    capped, capped_store = make_project(
+        tmp_path / "cap", monkeypatch, docs={"*": [str(long_doc)]}, cap=100,
+        files='["tests/test_crates.py"]', unit_file="tests/test_crates.py")
+    warned = health.run(str(capped), "codex", repair=True, request=request(capped, "researcher", "warm-cap"),
+                        workers_root=capped_store.machine.root)
+    assert any(row.get("level") == "WARN" and str(long_doc) in row.get("text", "") for row in warned.get("checks", []))
+    try:
+        controller.dispatch(request(capped, "researcher", "docs-cap"), store=capped_store, launch=lambda *args: None)
+    except ValueError as error:
+        assert str(long_doc) in str(error)
+    else:
+        raise AssertionError("over-cap required docs must fail dispatch")

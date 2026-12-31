@@ -161,7 +161,7 @@ def cmd_unit_add(ctx, args):
     path = ctx.path(UNITS_FILE)
     rows = read_table(path, UNIT_HEADER)
     if getattr(args, "input", None):
-        if args.id or any(getattr(args, name) for name in BRIEF_FIELDS) or args.human != NONE_CELL or args.after != NONE_CELL:
+        if args.id or any(getattr(args, name) for name in BRIEF_FIELDS) or args.human != NONE_CELL or args.after != NONE_CELL or args.docs:
             raise StateError("--input cannot be combined with unit id or brief flags")
         if args.input == "-":
             try:
@@ -172,7 +172,7 @@ def cmd_unit_add(ctx, args):
             items = unit_input.load(args.input)
     else:
         items = [{"id": args.id or "", **{name: getattr(args, name) for name in BRIEF_FIELDS},
-                  "human": args.human, "after": args.after}]
+                  "human": args.human, "after": args.after, "docs": args.docs}]
     additions = unit_input.prepare(items, rows)
     if not getattr(args, "dry_run", False):
         write_table(path, UNIT_HEADER, rows + additions)

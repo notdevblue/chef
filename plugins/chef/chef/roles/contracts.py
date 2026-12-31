@@ -103,9 +103,12 @@ def task_contracts(adapter):
             if key in contract:
                 strings(contract[key], "taskContracts." + name + "." + key)
         if "requiredDocs" in contract:
-            doc_list(contract["requiredDocs"], "taskContracts." + name + ".requiredDocs")
+            contract["requiredDocs"] = doc_groups(contract["requiredDocs"], "taskContracts." + name + ".requiredDocs")
         result[name] = contract
     return result
+
+
+DOC_CAP = 24000
 
 
 def doc_list(value, label):
@@ -116,11 +119,34 @@ def doc_list(value, label):
     return list(value)
 
 
+def doc_groups(value, label):
+    if not isinstance(value, dict) or not value:
+        raise ValueError(label + " must be an object of doc keys to path lists")
+    groups = {}
+    for key, paths in value.items():
+        if key != "*" and (not isinstance(key, str) or not NAME.fullmatch(key)):
+            raise ValueError(label + " keys must be * or nonempty identifiers")
+        groups[key] = doc_list(paths, label + "." + key)
+    return groups
+
+
+def doc_cap(adapter):
+    value = adapter.get("requiredDocsCap", DOC_CAP) if isinstance(adapter, dict) else DOC_CAP
+    if type(value) is not int or value < 1:
+        raise ValueError("requiredDocsCap must be a positive integer")
+    return value
+
+
 def selected_doc_paths(adapter, request):
-    declared = adapter.get("requiredDocs") if isinstance(adapter, dict) else None
     contract = request.get("taskContract") if isinstance(request.get("taskContract"), dict) else {}
-    return list(dict.fromkeys([*([] if declared is None else doc_list(declared, "requiredDocs")),
-                               *(contract.get("requiredDocs") or [])]))
+    groups = contract.get("requiredDocs") or {}
+    if not groups:
+        return []
+    key = request.get("docKey") or ""
+    if key and key not in groups:
+        raise ValueError("doc key is not declared in the task contract: " + key)
+    chosen = groups if not key else {name: groups[name] for name in ("*", key) if name in groups}
+    return list(dict.fromkeys(path for paths in chosen.values() for path in paths))
 
 
 def apply_requirements(adapter, requirements=None):
@@ -131,8 +157,10 @@ def apply_requirements(adapter, requirements=None):
     Unrelated verification settings and optional grades are preserved.
     """
     contracts = task_contracts(adapter)
-    if isinstance(adapter, dict) and adapter.get("requiredDocs") is not None:
-        doc_list(adapter["requiredDocs"], "requiredDocs")
+    if isinstance(adapter, dict) and "requiredDocs" in adapter:
+        raise ValueError("requiredDocs belongs on taskContracts.<kind>, grouped by doc key")
+    if isinstance(adapter, dict):
+        doc_cap(adapter)
     combined = combine_requirements([adapter.get("requirements", {}), *(requirements or [])])
     required = list(dict.fromkeys([*combined.get("verifyGrades", []),
                                   *(grade for contract in contracts.values() for grade in contract.get("verifyGrades", []))]))

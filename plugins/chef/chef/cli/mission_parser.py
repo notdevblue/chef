@@ -221,6 +221,7 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
         add.add_argument(f"--{name}", default="")
     add.add_argument("--human", default=NONE_CELL)
     add.add_argument("--after", default=NONE_CELL)
+    add.add_argument("--docs", default="", help="doc key that narrows taskContracts requiredDocs")
     unit_set = leaf(unit, "set", handlers.cmd_unit_set)
     unit_set.add_argument("id")
     unit_set.add_argument("--status", choices=UNIT_STATUSES)

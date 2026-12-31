@@ -1,13 +1,15 @@
 """Living confirmed spec for one mission."""
 
 import os
+import re
 from pathlib import Path
 
 from chef.infrastructure import configuration
+from chef.infrastructure.errors import UsageError
 from chef.infrastructure.paths import inside_real_root
-from chef.mission.contracts import DECISIONS_FILE, SPEC_FILE, TEMPLATES_DIR
+from chef.mission.contracts import DECISIONS_FILE, NONE_CELL, SPEC_FILE, TEMPLATES_DIR
 from chef.mission.storage import read_text
-from chef.roles.contracts import selected_doc_paths
+from chef.roles.contracts import doc_cap, selected_doc_paths, task_contracts
 
 
 def load(folder):
@@ -48,9 +50,6 @@ def sources(folder, values):
     return [*values, found[0]]
 
 
-DOC_CAP = 24000
-
-
 def add_project_input(request, path):
     project, real = request["project"], os.path.realpath(path)
     if not inside_real_root(project, real):
@@ -68,46 +67,154 @@ def resolve_doc(path, project, adapter_dir):
     return next((item for item in found if os.path.isfile(item)), found[0])
 
 
-def inline_required_docs(request, owner, adapter):
+def spec_excerpt(text, unit):
+    sections = re.split(r"(?m)(?=^#{1,6} )", text)
+    token = re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(unit) + r"(?![A-Za-z0-9_-])")
+    shared = re.compile(r"(?i)^(constraints|shared constraints|shared|공통|제약)\b")
+    picked, unit_hit = [], False
+    for section in sections:
+        heading = section.split("\n", 1)[0]
+        if heading.startswith("#") and token.search(heading):
+            picked.append(section.strip())
+            unit_hit = True
+        elif heading.startswith("#") and shared.search(heading.lstrip("# ").strip()):
+            picked.append(section.strip())
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 2 or cells[0] not in {"id", "unit"}:
+            continue
+        column = cells.index("id") if "id" in cells else cells.index("unit")
+        for row in lines[index + 1:]:
+            values = [cell.strip() for cell in row.strip().strip("|").split("|")]
+            if len(values) <= column or set(values[column]) <= {"-", ":"}:
+                continue
+            if values[column] == unit:
+                picked.extend((line.strip(), row.strip()))
+                unit_hit = True
+                break
+        break
+    return "\n\n".join(picked) if unit_hit else ""
+
+
+def task_delta(role, brief, extra):
+    if role == "researcher":
+        return extra.strip() or brief.get("goal", "")
+    fields = ("goal", "done", "verify", "forbid", "human")
+    body = "\n".join(f"{field}: {brief[field]}" for field in fields
+                     if brief.get(field) and brief[field] != NONE_CELL)
+    return body + (("\n\n" + extra.strip()) if extra.strip() else "")
+
+
+def resolved_docs(adapter, request, owner):
     paths = selected_doc_paths(adapter, request)
     if not paths:
-        return
-    project, remaining = request["project"], DOC_CAP
+        return []
+    project = request["project"]
     adapter_dir = os.path.dirname(configuration.locate(project, owner["runtime"]).adapter_path)
-    blocks = ["Required project docs (inlined; follow these rules):",
-              "Inlined project rules take precedence over existing code precedent and must be followed."]
-    if request.get("role") in {"code-reviewer", "reviewer-small"}:
-        blocks.append("Check the change against these required docs. Cite the doc path on each rule_violation finding.")
+    resolved = []
     for declared in paths:
-        resolved = resolve_doc(declared, project, adapter_dir)
-        if not os.path.isfile(resolved):
-            raise ValueError("required doc is missing: " + resolved)
-        text, note = read_text(resolved), "[truncated required doc: " + resolved + "]"
-        if remaining <= 0 or len(text) > remaining:
-            if remaining > 0:
-                blocks.extend(("--- " + resolved + " ---", text[:remaining]))
-            blocks.append(note)
-            remaining = 0
+        path = resolve_doc(declared, project, adapter_dir)
+        if not os.path.isfile(path):
+            raise ValueError("required doc is missing: " + path)
+        resolved.append(path)
+    return resolved
+
+
+def doc_cap_rows(adapter, project, runtime, adapter_dir=None):
+    try:
+        cap = doc_cap(adapter)
+        contracts = task_contracts(adapter)
+        if adapter_dir is None:
+            try:
+                adapter_dir = os.path.dirname(configuration.locate(project, runtime).adapter_path)
+            except (OSError, ValueError, RuntimeError, UsageError):
+                adapter_dir = project
+    except (OSError, ValueError) as error:
+        return [("WARN", str(error))]
+    rows = []
+    for kind, contract in contracts.items():
+        groups = contract.get("requiredDocs") or {}
+        paths = list(dict.fromkeys(path for group in groups.values() for path in group))
+        total, missing = 0, []
+        for declared in paths:
+            path = resolve_doc(declared, project, adapter_dir)
+            if os.path.isfile(path):
+                total += len(read_text(path))
+            else:
+                missing.append(path)
+        if missing:
+            rows.append(("WARN", "taskContracts." + kind + " required docs missing: " + ", ".join(missing)))
+        if total > cap:
+            rows.append(("WARN", "taskContracts." + kind + " required docs exceed requiredDocsCap "
+                         + str(cap) + ": " + ", ".join(paths)))
+    return rows
+
+
+def assemble(request, owner, adapter):
+    project, unit = request["project"], request["unit"]
+    request["docKey"] = request.get("docKey") or owner.get("docKey") or ""
+    blocks = []
+    docs = resolved_docs(adapter, request, owner)
+    spec = load(os.path.join(owner["state"], owner["mission"]))
+    excerpt = spec_excerpt(spec[1], unit) if spec else ""
+    used = sum(len(read_text(path)) for path in docs) + len(excerpt)
+    cap = doc_cap(adapter)
+    if used > cap:
+        names = [*docs, *([spec[0]] if excerpt else [])]
+        raise ValueError("required docs exceed requiredDocsCap " + str(cap) + ": " + ", ".join(names))
+    if docs:
+        blocks.append("Required project docs (inlined; follow these rules):")
+        blocks.append("Inlined project rules take precedence over existing code precedent and must be followed.")
+        if request.get("role") in {"code-reviewer", "reviewer-small"}:
+            blocks.append("Check the change against these required docs. Cite the doc path on each rule_violation finding.")
+        for path in docs:
+            blocks.extend(("--- " + path + " ---", read_text(path).rstrip()))
+            add_project_input(request, path)
+    files = request.get("files") or owner.get("taskScopeFiles") or []
+    if files:
+        blocks.append("Scope files: " + ", ".join(files))
+    sources = []
+    workers = adapter.get("workers") if isinstance(adapter.get("workers"), dict) else {}
+    raw_sources = workers.get("readOnlySources") or []
+    if isinstance(raw_sources, dict):
+        raw_sources = list(raw_sources)
+    contract = request.get("taskContract") if isinstance(request.get("taskContract"), dict) else {}
+    sources = [*(raw_sources if isinstance(raw_sources, list) else []), *(contract.get("readOnlySources") or [])]
+    if sources:
+        blocks.append("Read-only sources: " + ", ".join(sources))
+    limits = ["Do not edit files or change mission state."] if request.get("role") in {
+        "researcher", "verifier", "code-reviewer", "reviewer-small"} else [
+        "Do not submit, push, or broaden assigned files."]
+    if contract.get("excludedPaths"):
+        limits.append("Excluded paths: " + ", ".join(contract["excludedPaths"]))
+    if (adapter.get("rolePolicy") or {}).get("noDelegation"):
+        limits.append("Do not delegate.")
+    blocks.append("Limits: " + " ".join(limits))
+    verify = adapter.get("verify") if isinstance(adapter.get("verify"), dict) else {}
+    grades = list(dict.fromkeys([*(contract.get("verifyGrades") or []), *(verify.get("grades") or [])]))
+    if grades:
+        blocks.append("Verify grades: " + ", ".join(str(grade) for grade in grades))
+    for item in verify.get("coordinatorChecks") or []:
+        if not isinstance(item, dict) or not item.get("grade"):
+            continue
+        commands = []
+        for command in item.get("commands") or []:
+            argv = command.get("argv") if isinstance(command, dict) else None
+            if isinstance(argv, list):
+                commands.append(" ".join(str(part) for part in argv))
+        if commands:
+            blocks.append("Verify " + str(item["grade"]) + ": " + "; ".join(commands))
+    if spec:
+        add_project_input(request, spec[0])
+        if excerpt:
+            blocks.extend(("Spec for " + unit + ":", excerpt, "Spec path: " + spec[0]))
         else:
-            blocks.extend(("--- " + resolved + " ---", text.rstrip()))
-            remaining -= len(text)
-        add_project_input(request, resolved)
+            blocks.append("Spec path: " + spec[0])
     prompt = request.get("prompt") or ""
-    if blocks[0] not in prompt:
+    if blocks:
         body = "\n".join(blocks)
         request["prompt"] = f"{body}\n\n{prompt.lstrip()}" if prompt.strip() else f"{body}\n"
-
-
-def attach(request, owner, adapter, followup=False):
-    found = None if followup else load(os.path.join(owner["state"], owner["mission"]))
-    if found:
-        path, _text = found
-        add_project_input(request, path)
-        if request.get("role") != "researcher":
-            prompt, pointer = request.get("prompt") or "", f"Confirmed spec: {path}"
-            if pointer not in prompt:
-                request["prompt"] = f"{prompt.rstrip()}\n\n{pointer}\n" if prompt.strip() else f"{pointer}\n"
-    inline_required_docs(request, owner, adapter)
 
 
 def context_json(folder, decisions):

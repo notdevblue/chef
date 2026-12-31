@@ -55,6 +55,7 @@ UNIT_HEADER = (
     "unit",
     "started",
     "status",
+    "docs",
 )
 
 
@@ -81,7 +82,7 @@ SYSTEM_DOCUMENTS = {
 BRIEF_FIELDS = ("goal", "files", "done", "verify", "timebox", "forbid")
 
 
-EDITABLE_FIELDS = BRIEF_FIELDS + ("human", "after")
+EDITABLE_FIELDS = BRIEF_FIELDS + ("human", "after", "docs")
 
 
 UNIT_STATUSES = ("todo", "doing", "done", "held")
