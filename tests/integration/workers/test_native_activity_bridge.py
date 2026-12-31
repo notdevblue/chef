@@ -8,7 +8,7 @@ import pytest
 from chef.health import service
 from chef.workers import admission
 
-OWNER = {"runtime": "hermes", "session": "example-session", "mission": "example-mission"}
+OWNER = {"runtime": "codex", "session": "example-session", "mission": "example-mission"}
 
 @pytest.fixture
 def projects(tmp_path, monkeypatch):
@@ -34,8 +34,8 @@ def test_native_activity_blocks_only_its_project_repair(projects, monkeypatch):
         assert admission.activity_busy(first)
         assert service.busy(first)
         assert not service.busy(second)
-        assert service.provider(provider, str(first), "hermes", repair=True, context={})["status"] == "busy"
-        assert service.provider(provider, str(second), "hermes", repair=True, context={})["status"] == "repaired"
+        assert service.provider(provider, str(first), "codex", repair=True, context={})["status"] == "busy"
+        assert service.provider(provider, str(second), "codex", repair=True, context={})["status"] == "repaired"
     assert not admission.activity_busy(first)
     assert not service.busy(first)
     assert (str(first), "repair") not in calls

@@ -145,7 +145,7 @@ def project_denial(payload, data, *, supervisor=False):
         return "invalid managed worker project policy command"
     owner = data["owner"]
     request = {key: value for key, value in payload.items()
-               if key not in ("han_worker", "han_hermes_worker", "chef_supervisor_edit")}
+               if key not in ("han_worker", "chef_supervisor_edit")}
     if owner.get("lease"):
         from chef.workers import identity
 
@@ -368,7 +368,7 @@ def denial(payload):
         if not inside_real_root(data["cwd"], path):
             return "worker write escaped its workspace"
         relative = Path(os.path.relpath(path, data["cwd"]))
-        if any(part.casefold() in (".git", ".chef", ".claude", ".codex", ".grok", ".hermes")
+        if any(part.casefold() in (".git", ".chef", ".claude", ".codex", ".grok")
                for part in relative.parts):
             return "worker cannot change executable policy or repository metadata"
         owner = data["owner"]

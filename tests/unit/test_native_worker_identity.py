@@ -100,7 +100,6 @@ def test_real_native_shapes_bind_owner_and_worker(scratch, monkeypatch, runtime,
     assert (actor["ownerSession"], actor["runtime"], actor["workerSession"], actor["agentId"], actor["nativeRole"]) == (
         OWNER, runtime, worker_session, ACTOR, ROLE)
     assert matches_native_hook(actor, hook, runtime=runtime)
-    assert not matches_native_hook(actor, hook, runtime="hermes")
     assert not matches_native_hook(actor, {**hook, "cwd": str(scratch)}, runtime=runtime)
     assert not matches_native_hook(actor, {**hook, "agent_type": "review-only"}, runtime=runtime)
     assert not matches_native_hook(actor, {**hook, "transcript_path": str(scratch / "other.jsonl")}, runtime=runtime)

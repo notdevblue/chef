@@ -139,27 +139,5 @@ def check_worker_roles(report, name, adapter, roots, runtime):
                 checked = health.run(root, runtime, adapter=adapter, materialize=False, providers=False)
                 for row in checked["checks"]:
                     report.add(row["level"], "worker-roles", f"{name}: {row['text']}")
-        elif runtime == "hermes":
-            from chef.runtimes.hermes import contracts, workers
-
-            backend = workers.backend_for(adapter)
-            settings = adapter.get("workers", {})
-            for level, text in read_only_source_rows(settings):
-                report.add(level, "worker-roles", f"{name}: {text}")
-            if backend == "hermes":
-                if "roleContracts" in settings and not isinstance(settings["roleContracts"], dict):
-                    raise ValueError("workers.roleContracts must be an object")
-                contracts.PathGrants(settings.get("readOnlySources"))
-            if backend == "hermes" and (settings.get("roleContracts") or settings.get("readOnlySources")):
-                existing = [root for root in expand_roots(roots) if os.path.isdir(root)]
-                if not existing:
-                    raise ValueError("Hermes project contracts need an existing workspace for preflight")
-                for root in existing:
-                    contracts.preflight(settings, root, workers.permitted_roles(adapter, backend))
-                    report.add("OK", "worker-roles", f"{name}: Hermes project contracts: {root}; running host not checked")
-            else:
-                if backend == "codex":
-                    workers.extra_arguments(adapter)
-                report.add("OK", "worker-roles", f"{name}: Hermes {backend}: native project contracts not selected; execution not checked")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         report.add("FAIL", "worker-roles", f"{name}: {error}")

@@ -172,7 +172,7 @@ Codex는 전역 행 그대로다. 켜져 있고 `priority`는 생략된 100이�
 
 구현 범위에 스폰 거부를 포함한다. `chef.guards.subagents.decide`는 Claude, Codex, Grok에서 `logical_role`로 역할을 정한다. `dev-small-long`은 `dev-small`이고, `dev-medium-long`과 `verifier-long`도 같은 표의 행을 본다.
 
-그 단계의 호스트 런타임이 `enabled: false`이면 스폰을 거부한다. 판정 코드는 `runtime_disabled`이다. 훅이 보여 주는 문장은 그 코드에서 만들고, 테스트는 문장을 비교하지 않는다. 프리툴 훅에는 미션 단계가 없으므로 스폰 판정은 `initial` 행을 본다. 호스트가 켜져 있으면 `priority` 수가 더 커도 네이티브 호출을 허용한다. 키가 없으면 거부하지 않는다. Hermes 스폰에는 이 규칙을 적용하지 않는다. 설정이 `routing_invalid`이면 그 코드로 거부한다.
+그 단계의 호스트 런타임이 `enabled: false`이면 스폰을 거부한다. 판정 코드는 `runtime_disabled`이다. 훅이 보여 주는 문장은 그 코드에서 만들고, 테스트는 문장을 비교하지 않는다. 프리툴 훅에는 미션 단계가 없으므로 스폰 판정은 `initial` 행을 본다. 호스트가 켜져 있으면 `priority` 수가 더 커도 네이티브 호출을 허용한다. 키가 없으면 거부하지 않는다. 설정이 `routing_invalid`이면 그 코드로 거부한다.
 
 `mode: native`인데 호스트가 꺼져 있으면 디스패치도 스폰도 거절한다. 코디네이터 런타임 자체는 바뀌지 않는다.
 
@@ -269,7 +269,7 @@ Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포�
 
 미션 레코드에 이 표를 다시 저장하는 안은 두지 않는다. 고정은 입장 때의 `resolvedRoleSettings`가 맡는다.
 
-새 최상위 키 `workers.providers`는 만들지 않는다. health provider, 조회 provider, Hermes provider와 이름이 섞인다.
+새 최상위 키 `workers.providers`는 만들지 않는다. health provider와 조회 provider 이름이 섞인다.
 
 ## 같게 만들지 못한 것
 
@@ -291,4 +291,4 @@ Codex의 `cross-runtime-workers.md`는 캐노니컬 문서를 가리키는 포�
 
 ## 구현 뒤 확인
 
-공유 동작은 Claude, Codex, Grok에 같이 적용하고, 호스트 전용 안내는 각 스킬에만 둔다. Hermes 계약은 이 키를 읽지 않는다. 개발 점검은 `docs/development.md`의 검사 명령으로 한다. 릴리스 점검의 설치와 버전 비교는 구현 PR에서 한다.
+공유 동작은 Claude, Codex, Grok에 같이 적용하고, 호스트 전용 안내는 각 스킬에만 둔다. 개발 점검은 `docs/development.md`의 검사 명령으로 한다. 릴리스 점검의 설치와 버전 비교는 구현 PR에서 한다.

@@ -85,12 +85,8 @@ def context(argv):
     result = {"schema": 1, "bundle": str(PLUGIN_ROOT), "entrypoint": str(SCRIPT),
               "runtime": args.runtime, "cwd": os.getcwd()}
     try:
-        if args.runtime == "hermes":
-            lines = (PLUGIN_ROOT / "hermes/plugin.yaml").read_text(encoding="utf-8").splitlines()
-            result["version"] = next(line.partition(":")[2].strip() for line in lines if line.startswith("version:"))
-        else:
-            manifest = PLUGIN_ROOT / f".{args.runtime}-plugin" / "plugin.json"
-            result["version"] = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+        manifest = PLUGIN_ROOT / f".{args.runtime}-plugin" / "plugin.json"
+        result["version"] = json.loads(manifest.read_text(encoding="utf-8"))["version"]
         located = configuration.locate(args.project, args.runtime)
         adapter = configuration.read_adapter(located.adapter_path, args.runtime, project=located.project)
         state_dir = guard.state_dir_of(located.project, adapter)

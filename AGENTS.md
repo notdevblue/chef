@@ -14,7 +14,7 @@ Keep local project values and procedures in an external registry or ignored adap
 
 ## Release checklist
 
-1. Apply shared mission, role, and guard changes across Claude, Codex, and Grok. Keep host-specific behavior at its runtime boundary and document it. Check Hermes when it consumes the same contract.
+1. Apply shared mission, role, and guard changes across Claude, Codex, and Grok. Keep host-specific behavior at its runtime boundary and document it.
 2. Verify using [development checks](docs/development.md#tests). Review the branch, remote, and staged diff. Commit only this task. For bundled changes, bump the aligned plugin and marketplace versions. Leave versions alone if the payload is unchanged.
 3. Push without force and verify the remote SHA. Update Claude, Codex, and Grok using the [release commands](docs/install.md#updates). Compare selected install paths, versions, and artifacts to the pushed tree. Skip reinstall only if the payload and all installs already match.
 4. If user-level Codex Chef roles exist, copy all shipped Chef TOMLs from the pushed revision to `${CODEX_HOME:-~/.codex}/agents` and diff them. Preserve unrelated files and report obsolete Chef roles without deleting them. Do not create a registration where none exists.

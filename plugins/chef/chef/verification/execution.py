@@ -51,7 +51,7 @@ def workspace_root(cwd):
     for candidate in (root, *root.parents):
         if any((candidate / marker).exists() for marker in (".p4config", ".git", ".chef/binding.json",
                    ".claude/orchestrator/adapter.json", ".codex/orchestrator/adapter.json",
-                   ".grok/orchestrator/adapter.json", ".hermes/orchestrator/adapter.json")):
+                   ".grok/orchestrator/adapter.json")):
             return candidate
     return root
 

@@ -230,7 +230,7 @@ def matches_native_hook(actor, payload, *, runtime):
     """Compare a verified native principal with the installed host's actual hook call."""
     if (not isinstance(actor, dict) or not isinstance(payload, dict) or not isinstance(runtime, str)
             or runtime not in _VERIFIERS or actor.get("runtime") != runtime or not actor.get("workspace")
-            or payload.get("han_worker") or payload.get("han_hermes_worker")):
+            or payload.get("han_worker")):
         return False
     workspace = actor["workspace"]
     session = _observed(payload, "session_id", "sessionId")

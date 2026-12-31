@@ -12,7 +12,7 @@ from chef.infrastructure.paths import canonical_path
 def runtime_of(payload, runtime=""):
     if runtime:
         return runtime
-    if payload.get("han_runtime") in ("claude", "codex", "grok", "hermes"):
+    if payload.get("han_runtime") in ("claude", "codex", "grok"):
         return payload["han_runtime"]
     if os.environ.get("GROK_HOOK_EVENT") or os.environ.get("GROK_SESSION_ID"):
         return "grok"
@@ -48,20 +48,12 @@ def normalize_payload(payload, runtime=""):
             tool_input["file_path"] = tool_input.get("path") or tool_input.get("target_notebook")
         if "content" not in tool_input and "contents" in tool_input:
             tool_input["content"] = tool_input["contents"]
-    if runtime in ("codex", "grok", "hermes") and tool == "Bash":
+    if runtime in ("codex", "grok") and tool == "Bash":
         shell = str(tool_input.get("shell") or (os.environ.get("GROK_SHELL", "") if runtime == "grok" else ""))
         if "powershell" in shell.lower() or "pwsh" in shell.lower() or (os.name == "nt" and not shell):
             tool = "PowerShell"
     result["tool_name"] = tool
     result["tool_input"] = original_input if isinstance(original_input, str) else tool_input
-    if runtime in ("claude", "codex") and os.environ.get("CHEF_HERMES_WORKER"):
-        from chef.runtimes.hermes.workers import normalize_worker_payload, worker_record
-        if worker_record().get("backend", "codex") != runtime:
-            raise ValueError("Hermes worker hook runtime does not match its assigned backend")
-        result = normalize_worker_payload(result)
-        if runtime == "claude":
-            from chef.runtimes.hermes.claude import validate_payload
-            result = validate_payload(result)
     if os.environ.get("CHEF_WORKER_CONTEXT"):
         from chef.workers.context import normalize
         result = normalize(result, runtime)
@@ -182,14 +174,11 @@ def participates_in_mission(active, payload):
     return identified and bool(active.session) and isinstance(session, str) and bool(session) and not runs_in_other_session(active, payload)
 
 def _ambient_shell(payload):
-    return (
-        payload.get("han_runtime") != "hermes" and not payload.get("han_hermes_worker")
-        and payload.get("tool_name") in _AMBIENT_TOOLS
-    )
+    return payload.get("tool_name") in _AMBIENT_TOOLS
 
 def classify(payload):
-    worker = payload.get("han_worker") or payload.get("han_hermes_worker")
-    if worker or os.environ.get("CHEF_WORKER_CONTEXT") or os.environ.get("CHEF_HERMES_WORKER") or not _ambient_shell(payload):
+    worker = payload.get("han_worker")
+    if worker or os.environ.get("CHEF_WORKER_CONTEXT") or not _ambient_shell(payload):
         return None
     try:
         normalized = resolved_payload(normalize_shared_payload(payload))
@@ -197,7 +186,7 @@ def classify(payload):
         return payload, False
     command = input_mapping(normalized).get("command")
     hinted = isinstance(command, str) and any(name in command.casefold() for name in _CONTROL_HINTS)
-    blocked = normalized.get("han_worker") or normalized.get("han_hermes_worker") or normalized.get("han_origin_cwd")
+    blocked = normalized.get("han_worker") or normalized.get("han_origin_cwd")
     if blocked or normalized.get("tool_name") not in GUARDED_TOOLS or hinted:
         return None
     return normalized, isinstance(command, str)
@@ -215,7 +204,7 @@ def render_output(outcome):
     return output
 
 def emit_guard_failure(error, *, internal=False):
-    if os.environ.get("CHEF_HERMES_WORKER") or os.environ.get("CHEF_WORKER_CONTEXT"):
+    if os.environ.get("CHEF_WORKER_CONTEXT"):
         outcome = Outcome(deny=f"Chef 워커 가드 확인 실패: {error}")
     else:
         detail = f"내부 오류 ({error})" if internal else error

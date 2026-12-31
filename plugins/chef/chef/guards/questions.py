@@ -63,16 +63,6 @@ def adapter_contexts(payload, targets, guard):
     pending = []
     errors = []
     for start in dict.fromkeys(starts):
-        if runtime == "hermes":
-            # Match native slot entry when a recorded registry no longer has an adapter.
-            try:
-                item = guard.locate_adapter({**payload, "cwd": start})
-            except guard.GuardOff as error:
-                errors.append(error)
-                continue
-            if item:
-                found[(canonical_path(item.project), canonical_path(item.adapter_path))] = item
-            continue
         chain = guard.ancestors(start)
         located = []
         for folder in chain:

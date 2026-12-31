@@ -102,7 +102,7 @@ NONE_CELL = "-"
 VERDICT_LIMIT = 4
 
 
-RUNTIMES = ("claude", "codex", "grok", "hermes")
+RUNTIMES = ("claude", "codex", "grok")
 
 
 UNIT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")

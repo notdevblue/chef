@@ -101,7 +101,7 @@ def decide(payload, runtime=""):
         for export_warning in (export_registry_dir(), export_transcript_path(payload)):
             if export_warning:
                 warnings.append(export_warning)
-    if runtime in ("codex", "grok", "hermes"):
+    if runtime in ("codex", "grok"):
         transcript = payload.get("transcript_path")
         if isinstance(transcript, str) and transcript.strip():
             contexts.append(
@@ -116,7 +116,7 @@ def mission_context(payload, runtime, warnings):
     from chef.runtimes import mission_reminder
     from chef.workers.context import ENV as WORKER_ENV
 
-    if os.environ.get(WORKER_ENV) or os.environ.get("CHEF_HERMES_WORKER"):
+    if os.environ.get(WORKER_ENV):
         return ""  # coordinator rules; a managed worker follows its brief
     try:
         return mission_reminder.reminder(payload, runtime)

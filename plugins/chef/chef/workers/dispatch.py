@@ -119,7 +119,7 @@ def options(args):
 
 
 def current(payload, args):
-    if (payload.get("agent_id") or payload.get("han_worker") or payload.get("han_hermes_worker")
+    if (payload.get("agent_id") or payload.get("han_worker")
             or not payload.get("session_id") or payload.get("han_runtime") not in controller.RUNTIMES):
         raise ValueError("chef dispatch requires the native coordinator's host identity")
     cwd = payload.get("cwd")

@@ -142,7 +142,7 @@ def prepare(payload, command, tool):
         return None
     if payload.get("toolInputTruncated") or payload.get("tool_input_truncated"):
         raise ValueError("Chef owner operation requires complete native tool input")
-    if (payload.get("agent_id") or payload.get("han_worker") or payload.get("han_hermes_worker")
+    if (payload.get("agent_id") or payload.get("han_worker")
             or not payload.get("session_id")):
         raise ValueError("Chef owner operation requires the native coordinator")
     action, argv = route
@@ -172,9 +172,7 @@ def prepare(payload, command, tool):
 def consume(route, argv, *, project, mission, runtime, session):
     """At execution, validate and consume the host's receipt without any extra flag."""
     managed = os.environ.get("CHEF_WORKER_CONTEXT")
-    if runtime == "hermes" and not managed:
-        return
-    if managed or os.environ.get("CHEF_HERMES_WORKER") or runtime not in RUNTIMES:
+    if managed or runtime not in RUNTIMES:
         raise ValueError("Chef owner operation requires the native coordinator")
     if not all(isinstance(value, str) and value for value in (project, mission, session)):
         raise ValueError("Chef owner operation requires a project, mission and owner session")

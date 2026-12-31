@@ -1,7 +1,6 @@
 """Persist the adapter registry chosen at slot start so later processes can reuse it.
 
-Slot create/start and Hermes chef_slot often run with different environments
-(HAN_ADAPTERS_DIR vs $HERMES_HOME/chef/adapters). The binding file is the
+Slot create and start can run with different environments. The binding file is the
 slot's own record of the registry path and a stable project identity, so
 those environments cannot silently diverge.
 """

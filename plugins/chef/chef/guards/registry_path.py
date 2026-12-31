@@ -10,7 +10,6 @@ from typing import NamedTuple
 
 from chef.guards.contracts import REGISTRY_ENV, REPO_ENV, USER_CONFIG_ENV
 from chef.locations import codex_home
-from chef.runtimes.hermes.home import active_home
 
 
 class Registry(NamedTuple):
@@ -34,17 +33,11 @@ def repo_adapters_dir():
     return path
 
 
-def hermes_registry_dir():
-    return os.path.abspath(active_home() / "chef" / "adapters")
-
-
 def registry_missing_message(runtime, *, project=None, tried=()):
     from chef.guards import adapters as guard
 
     parts = list(tried)
-    if runtime == "hermes":
-        parts.append(f"HERMES_HOME/chef/adapters={hermes_registry_dir()}")
-    elif runtime == "codex":
+    if runtime == "codex":
         parts.append("Codex config.toml shell_environment_policy.set.HAN_ADAPTERS_DIR")
     elif runtime == "grok":
         parts.append("HAN_REPO/adapters")
@@ -116,8 +109,6 @@ def resolve_registry(runtime="claude", *, project=None):
         configured = repo_adapters_dir()
         if configured:
             return Registry(configured, "hanRepo")
-    if runtime == "hermes":
-        return Registry(hermes_registry_dir(), "hermesHome")
     if guard.project_may_use_in_place(project):
         return Registry(os.path.abspath(guard.in_place_adapters_dir()), "in-place")
     return Registry("", "none")

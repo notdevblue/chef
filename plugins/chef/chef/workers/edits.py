@@ -28,7 +28,7 @@ def path_for(cwd, name):
         raise ValueError("edit path escaped the workspace")
     current = root
     for part in path.relative_to(root).parts:
-        if part in (".", "..") or part.casefold() in (".git", ".chef", ".claude", ".codex", ".grok", ".hermes"):
+        if part in (".", "..") or part.casefold() in (".git", ".chef", ".claude", ".codex", ".grok"):
             raise ValueError("edit path traverses protected metadata")
         current /= part
         if is_link(current):

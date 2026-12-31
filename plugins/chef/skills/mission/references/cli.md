@@ -1,6 +1,6 @@
 # Chef CLI
 
-`chef` means `python "<plugin-root>/chef_cli.py"` from the bundle this session loaded. Use `chef <command> --help`. Project commands take `--runtime <host>`. Hermes uses its own lifecycle tools.
+`chef` means `python "<plugin-root>/chef_cli.py"` from the bundle this session loaded. Use `chef <command> --help`. Project commands take `--runtime <host>`.
 
 `dispatch <unit>` blocks until the worker exits. `plan save`, `preflight`, `verify`, `review-start`, and `review` use the registered plan unless you pass `--plan`.
 

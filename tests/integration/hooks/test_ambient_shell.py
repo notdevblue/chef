@@ -15,7 +15,7 @@ from tests.support import isolate
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     isolate(monkeypatch, tmp_path)
-    for name in ("CHEF_WORKER_CONTEXT", "CHEF_HERMES_WORKER", "GROK_HOOK_EVENT", "GROK_SESSION_ID"):
+    for name in ("CHEF_WORKER_CONTEXT", "GROK_HOOK_EVENT", "GROK_SESSION_ID"):
         monkeypatch.delenv(name, raising=False)
     root = tmp_path / "project"
     config = root / ".claude/orchestrator"

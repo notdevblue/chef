@@ -14,7 +14,7 @@ Pass `--run-metrics-report <file>` to the dashboard for read-only HTML, JSON, an
 
 Use one authority home (`CHEF_SUPERVISOR_HOME`, default `~/.chef/supervisor`) and only its `queue.json` across supervising hosts. Schema 1 config maps project names to absolute `path`, registered `slots`, `runtimes`, and shared `resources`. Set positive `budgets.maxRuns`, `maxConcurrent`, `maxSeconds`, and `launchTimeoutSeconds`.
 
-Flags are in `task_queue.py --help`. Dispatch proposes unless `--execute` is present. Only the normal slot launcher runs. Unattended POSIX use requires a configured GUI terminal or tmux. No foreground or new Hermes sessions. Reconcile observes ACTIVE and validated completion, including C approval, receipts, and independent review, before releasing resources. Ambiguity or missing observations require an operator and retain reservations. Time budgets stop new dispatches, not existing children. Back up state before operator recovery and never reset a live queue or remove ACTIVE to disable it.
+Flags are in `task_queue.py --help`. Dispatch proposes unless `--execute` is present. Only the normal slot launcher runs. Unattended POSIX use requires a configured GUI terminal or tmux. No foreground sessions. Reconcile observes ACTIVE and validated completion, including C approval, receipts, and independent review, before releasing resources. Ambiguity or missing observations require an operator and retain reservations. Time budgets stop new dispatches, not existing children. Back up state before operator recovery and never reset a live queue or remove ACTIVE to disable it.
 
 ## Model recommendations
 
