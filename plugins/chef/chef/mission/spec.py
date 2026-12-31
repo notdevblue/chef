@@ -185,8 +185,8 @@ def assemble(request, owner, adapter):
         error = ValueError("required docs exceed requiredDocsCap " + str(cap) + ": " + ", ".join(names))
         error.code = "required_docs_cap"
         from chef.workers.dispatch import command
-        error.next_command = command(
-            ["dispatch", unit, "--role", request.get("role") or ""], owner.get("runtime", ""))
+        runtime = owner.get("runtime") or ""
+        error.next_command = command(["health", "--runtime", runtime, "--project", project], runtime)
         raise error
     if docs:
         blocks.append("Required project docs (inlined; follow these rules):")

@@ -28,9 +28,9 @@ def command(argv, runtime="", shell=""):
     return render((sys.executable, str(PLUGIN_ROOT / "chef_cli.py"), *argv), runtime, shell=shell)
 
 
-def fail(message, argv, runtime="", shell=""):
-    error = ValueError(f"{message}: {command(argv, runtime, shell)}")
-    error.next_command = command(argv, runtime, shell)
+def fail(message, argv=None, runtime="", shell=""):
+    error = ValueError(message + ("" if not argv else ": " + command(argv, runtime, shell)))
+    error.next_command = command(argv, runtime, shell) if argv else None
     raise error
 
 
@@ -142,7 +142,7 @@ def current(payload, args):
     try:
         request = unit_requests.build(supplied)
     except ValueError as error:
-        fail(str(error), ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
+        fail(str(error), runtime=payload.get("han_runtime", ""))
     request["managedExecution"] = True
     if args.role in ("code-reviewer", "reviewer-small"):
         request["recordReview"] = True
@@ -194,16 +194,14 @@ def bind_job(request, args, store, runtime=""):
     if args.job:
         matched = [job for job in jobs if job_matches(job, args.job)]
         if len(matched) != 1:
-            fail("job id does not match exactly one dispatch for this unit and role",
-                 ["dispatch", args.unit, "--role", args.role, "--job", args.job], runtime)
+            fail("job id does not match exactly one dispatch for this unit and role", runtime=runtime)
         return matched[0]
     if len(jobs) == 1:
         return jobs[0]
     if not jobs:
         fail("no dispatch exists for this unit and role in the current mission",
              ["dispatch", args.unit, "--role", args.role], runtime)
-    fail("several jobs exist for this unit and role; pass --job",
-         ["dispatch", args.unit, "--role", args.role], runtime)
+    fail("several jobs exist for this unit and role; pass --job", runtime=runtime)
 
 
 def _admitted(saved, mission, unit, role, store):
@@ -249,7 +247,7 @@ def _remember(path, command):
 def _claim(cwd, argv, args):
     directory = receipt_directory()
     if not directory.is_dir():
-        fail("Chef host hook did not authorize this dispatch; enable the installed Chef hook", ["dispatch", *argv])
+        fail("Chef host hook did not authorize this dispatch; enable the installed Chef hook")
     claimed = None
     with FileLock(str(directory / "claim.lock"), "Chef dispatch claim", timeout=10):
         matches = []
@@ -264,12 +262,12 @@ def _claim(cwd, argv, args):
                 continue
             matches.append((saved.get("createdAt", 0), path, saved))
         if not matches:
-            fail("Chef host hook did not authorize this dispatch; enable the installed Chef hook", ["dispatch", *argv])
+            fail("Chef host hook did not authorize this dispatch; enable the installed Chef hook")
         matches.sort()
         _, path, saved = matches[0]
         age = time.time() - saved.get("createdAt", 0)
         if not 0 <= age <= TTL_SECONDS or saved.get("implementation") != execution_digest():
-            fail("dispatch host context is stale, consumed or belongs to another command", ["dispatch", *argv], saved.get("payload", {}).get("han_runtime", ""))
+            fail("dispatch host context is stale, consumed or belongs to another command")
         atomic_write_json(path, {**saved, "consumed": True}, durable=True)
         claimed = path, saved
     return claimed
@@ -325,7 +323,7 @@ def prepare(payload, argv):
                 request, prior = live[0]["request"], live[0]["request"]
             elif len(live) > 1:
                 fail("several jobs exist for this unit and role; pass --job",
-                     ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
+                     runtime=payload.get("han_runtime", ""))
             else:
                 request["requestId"] = str(uuid.uuid4())
         if request.get("requestId") == "pending-dispatch":

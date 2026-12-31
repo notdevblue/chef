@@ -118,8 +118,9 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
 def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     root, launches = project
     argv = ["R1", "--role", "researcher"]
-    with pytest.raises(ValueError, match="host hook"):
+    with pytest.raises(ValueError, match="host hook") as denied:
         dispatch.execute(argv)
+    assert not getattr(denied.value, "next_command", None)
     for extra in ({"session_id": "foreign"}, {"agent_id": "child"}):
         assert mission.decide(host(root, argv, **extra)).deny
     assert "R9" in mission.decide(host(root, ["R9", "--role", "researcher"])).deny
@@ -128,8 +129,9 @@ def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     path = dispatch.receipt_path(root, dispatch.arguments(argv), "call-1", argv)
     saved = json.loads(path.read_text())
     path.write_text(json.dumps({**saved, "createdAt": 0}))
-    with pytest.raises(ValueError, match="stale"):
+    with pytest.raises(ValueError, match="stale") as expired:
         dispatch.execute(argv)
+    assert not getattr(expired.value, "next_command", None)
     assert launches == []
 
 def test_owner_and_unit_changes_are_checked_again_before_execution(project, monkeypatch, capsys):

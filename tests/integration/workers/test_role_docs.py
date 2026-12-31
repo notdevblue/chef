@@ -5,7 +5,7 @@ from pathlib import Path
 from chef.health import service as health
 from chef.infrastructure import user_config
 from chef.mission.contracts import UNIT_HEADER
-from chef.workers import controller
+from chef.workers import controller, dispatch
 from chef.workers.store import Store
 from tests.paths import PLUGIN_ROOT
 from tests.support import isolate
@@ -157,7 +157,9 @@ def test_required_docs_are_inlined_and_over_cap_dispatch_fails(tmp_path, monkeyp
         assert str(long_doc) in str(error)
         from chef.workers.cli import error_payload
         payload = error_payload(error)
-        assert payload.get("errorCode") and payload.get("next")
+        assert payload.get("errorCode") == "required_docs_cap"
+        assert payload.get("next") == dispatch.command(
+            ["health", "--runtime", "codex", "--project", str(capped)], "codex")
     else:
         raise AssertionError("over-cap required docs must fail dispatch")
 
@@ -193,7 +195,9 @@ def test_health_caps_required_docs_by_dispatch_selection(tmp_path, monkeypatch):
     except ValueError as error:
         from chef.workers.cli import error_payload
         payload = error_payload(error)
-        assert payload.get("errorCode") and payload.get("next")
+        assert payload.get("errorCode") == "required_docs_cap"
+        assert payload.get("next") == dispatch.command(
+            ["health", "--runtime", "codex", "--project", str(root)], "codex")
     else:
         raise AssertionError("no-docs selection must fail when every declared key is inlined")
 
