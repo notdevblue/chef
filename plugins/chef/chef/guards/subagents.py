@@ -10,11 +10,10 @@ from chef.runtimes.hooks import normalize_payload
 SPAWN_TOOLS = {
     "claude": ("Agent", "Task"),
     "grok": ("spawn_subagent", "Task", "Agent"),
-    "hermes": ("delegate_task",),
 }
 CODEX_SPAWN_SUFFIX = "spawn_agent"
-TYPE_KEYS = {"claude": "subagent_type", "grok": "subagent_type", "codex": "agent_type", "hermes": "subagent_type"}
-DEFAULT_TYPES = {"claude": "general-purpose", "grok": "general-purpose", "codex": "default", "hermes": "general-purpose"}
+TYPE_KEYS = {"claude": "subagent_type", "grok": "subagent_type", "codex": "agent_type"}
+DEFAULT_TYPES = {"claude": "general-purpose", "grok": "general-purpose", "codex": "default"}
 NON_AGENT_ROLE_KEYS = ("reviewLoopSkill",)
 ROLE_DEFAULTS = (
     ("research", "chef:researcher"),
@@ -225,7 +224,7 @@ def mission_dispatch_denial(payload, located):
 def spawn_logicals(payload, located):
     """Logical Chef roles for this spawn, or [] when the name is a plain native subagent."""
     runtime = payload.get("han_runtime")
-    if runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker"):
+    if runtime not in ("claude", "codex", "grok"):
         return []
     name, unreadable = requested_type(payload)
     if unreadable or not name:
@@ -277,7 +276,7 @@ def host_preference_denial(payload, located):
 def foreign_model_denial(payload, located):
     runtime = payload.get("han_runtime")
     owner = model_runtime(parsed_input(payload)[0].get("model"))
-    if (runtime not in ("claude", "codex", "grok") or payload.get("han_hermes_worker")
+    if (runtime not in ("claude", "codex", "grok")
             or not owner or owner == runtime or spawn_logicals(payload, located)):
         return None
     from chef.workers.dispatch import command
@@ -287,11 +286,6 @@ def foreign_model_denial(payload, located):
 
 def decide(payload):
     payload = normalize_payload(payload)
-    if payload.get("han_hermes_worker"):
-        from chef.runtimes.hermes.workers import worker_denial
-        denied = worker_denial(payload)
-        if denied:
-            return mission_guard.Outcome(deny=denied)
     outcome = mission_guard.Outcome()
     runtime = payload["han_runtime"]
     if not is_spawn_tool(runtime, payload.get("tool_name")):
@@ -383,8 +377,6 @@ def main(runtime=""):
         outcome = mission_guard.Outcome(messages=[f"{OFF_PREFIX}: {e}"])
     except Exception as e:  # 허용 목록 오류로 도구를 막지 않음
         outcome = mission_guard.Outcome(messages=[f"{OFF_PREFIX}: 내부 오류 ({e})"])
-    if os.environ.get("CHEF_HERMES_WORKER") and outcome.messages:
-        outcome.deny = "Codex 워커 역할 가드 확인 실패"
     output = render_output(outcome)
     if output:
         sys.stdout.write(json.dumps(output, ensure_ascii=True))

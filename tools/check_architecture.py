@@ -2,7 +2,6 @@
 
 import ast
 import json
-import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -125,9 +124,6 @@ def inspect_versions(repo=REPO):
         for runtime in ("claude", "codex", "grok"):
             manifest = repo / "plugins/chef" / ("." + runtime + "-plugin/plugin.json")
             versions[runtime] = json.loads(manifest.read_text(encoding="utf-8"))["version"]
-        hermes = (repo / "plugins/chef/hermes/plugin.yaml").read_text(encoding="utf-8")
-        version = re.search(r"(?m)^version:[ \t]*(\S+)[ \t]*$", hermes)
-        versions["hermes"] = version.group(1).strip("\"'") if version else None
     except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
         return ["release version metadata cannot be read: " + str(error)]
     if any(not isinstance(value, str) or not value for value in versions.values()):

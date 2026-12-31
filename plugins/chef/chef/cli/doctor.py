@@ -1,6 +1,6 @@
 """chef 설치·어댑터 상태 점검. 전역 config 초기화·누락 보완 외에는 읽기 전용이다.
 
-사용: python doctor.py [--runtime claude|codex|grok|hermes] [--json]
+사용: python doctor.py [--runtime claude|codex|grok] [--json]
   점검: python 스텁, 레지스트리(HAN_ADAPTERS_DIR), 어댑터+local.json 읽기 문제, guard-cases,
         ACTIVE 끊김 의심(닫기 명령은 제안만), local.json vars.unityExe, 저장소 버전과 설치본 버전,
         ~/.codex/agents 에 등록한 chef 역할 사본이 플러그인과 같은지.
@@ -34,7 +34,6 @@ MISSION_STATE = {
     "claude": SHARED_MISSION_STATE,
     "codex": os.path.join(PLUGIN, "codex", "skills", "chef-mission", "scripts", "mission_state.py"),
     "grok": SHARED_MISSION_STATE,
-    "hermes": SHARED_MISSION_STATE,
 }
 
 
@@ -58,7 +57,7 @@ def check_python(report):
     if code == 0:
         report.add("OK", "python", detail)
     elif sys.version_info >= (3, 11):
-        report.add("WARN", "python", detail + " — 직접 실행하는 CLI는 현재 Python으로 runtime.py를 통해 시작한다. Hermes 역할 워커·슬롯 실행기는 자식 훅의 Python 경로를 자동 연결한다")
+        report.add("WARN", "python", detail + " — 직접 실행하는 CLI는 현재 Python으로 runtime.py를 통해 시작한다")
     else:
         report.add("FAIL", "python", detail)
 
@@ -79,7 +78,7 @@ def check_active(report, adapter, root, runtime):
     state = mission_guard.staleness(state_dir, active, limit) if limit else None
     if state and state.stale:
         argv = [sys.executable, MISSION_STATE[runtime]]
-        if runtime in ("grok", "hermes"):
+        if runtime == "grok":
             argv.extend(["--runtime", runtime])
         argv.extend(["--project", str(root), "--mission", active.id, "close-stale"])
         command = render(argv, runtime)
@@ -95,7 +94,7 @@ def check_active(report, adapter, root, runtime):
 
 ROLE_POLICY_MODELS = ("definition", "inherit")
 ROLE_POLICY_KEYS = ("model", "noDelegation")
-ROLE_POLICY_OVERLAYS = ("claude", "codex", "grok", "hermes")
+ROLE_POLICY_OVERLAYS = ("claude", "codex", "grok")
 
 
 def role_policy_sources(adapter_path):
@@ -281,9 +280,7 @@ def check_registry(report, runtime):
         return
     if not os.path.isdir(registry.path):
         check_current()
-        optional = registry.source == "hermesHome"
-        report.add("OK" if optional else "FAIL", "registry",
-                   f"{'선택 기본 레지스트리 미생성' if optional else '폴더 없음'}: {registry.path} (출처 {registry.source})")
+        report.add("FAIL", "registry", f"폴더 없음: {registry.path} (출처 {registry.source})")
         return
     try:
         entries = mission_guard.load_registry(registry.path)
@@ -346,7 +343,7 @@ def main(argv=None, runtime="claude"):
     with contextlib.suppress(AttributeError):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="chef doctor (전역 config 초기화 외에는 읽기 전용)")
-    parser.add_argument("--runtime", choices=("claude", "codex", "grok", "hermes"), default=runtime)
+    parser.add_argument("--runtime", choices=("claude", "codex", "grok"), default=runtime)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     report = run(args.runtime)

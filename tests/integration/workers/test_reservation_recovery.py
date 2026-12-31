@@ -192,7 +192,7 @@ def test_native_activity_preview_never_clears_unconfirmed_host_activity(project)
     set_owner(root, NEW)
     argv = ["--runtime", "codex", "--mission", CID]
     with pytest.raises(RuntimeError, match="host interrupted"):
-        with admission.activity(root, "synthetic-native", owner={"runtime": "hermes", "session": OLD, "mission": CID}):
+        with admission.activity(root, "synthetic-native", owner={"runtime": "codex", "session": OLD, "mission": CID}):
             raise RuntimeError("host interrupted")
     view = recovery.run(recovery.options(argv), argv)
     assert view["nativeActivityPending"]

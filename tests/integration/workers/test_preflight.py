@@ -103,7 +103,6 @@ def test_backend_preflight_2(tmp_path, capsys):
         ('test_missing_external_custom_definition_fails', [{}]),
         ('test_preflight_uses_one_global_snapshot', [{}]),
         ('test_static_selection_agrees_with_actual_dispatch_candidates', [{}]),
-        ('test_hermes_external_backend_does_not_require_native_project_contracts', [{'backend': backend} for backend in ['codex', 'claude']]),
     ]
     table_root = tmp_path
     for case_index, (case_id, variants) in enumerate(rows):
@@ -147,17 +146,12 @@ def test_backend_preflight_2(tmp_path, capsys):
                         candidates = controller.available_candidates(adapter, request, {"runtime": "codex"})
                         assert [row["runtime"] for row in candidates if row["available"]] == ["claude"]
                         assert not inspect(adapter, "codex").failed
-                    if case_id == 'test_hermes_external_backend_does_not_require_native_project_contracts':
-                        backend = values['backend']
-                        adapter = {"workers": {"backend": backend, "roleContracts": {"researcher": "not consumed"},
-                                               "roleDefinitions": {"grok": {"unused": "/nonexistent"}}}}
-                        assert not inspect(adapter, "hermes").failed
 
 def test_backend_preflight_3(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
-        ('test_hermes_native_source_only_contract_requires_workspace', [{}]),
-        ('test_empty_malformed_hermes_native_contract_is_not_ignored', [{'settings': settings} for settings in [{'roleContracts': []}, {'roleContracts': None}, {'readOnlySources': "bad"}]]),
+        ('test_missing_read_only_source_warns_without_failing_static_roles', [{}]),
+        ('test_malformed_read_only_sources_fail_preflight', [{}]),
         ('test_unused_prefixed_definition_does_not_report_the_bundled_fallback_as_valid', [{}]),
         ('test_invalid_selected_mapping_is_a_structured_resolver_error', [{'definitions': definitions} for definitions in [[], {'codex': []}, {'codex': {'researcher': None}}]]),
     ]
@@ -170,21 +164,19 @@ def test_backend_preflight_3(tmp_path, capsys):
                     tmp_path.mkdir(parents=True)
                     capsys.readouterr()
                     environment = make_environment(tmp_path, monkeypatch)
-                    if case_id == 'test_hermes_native_source_only_contract_requires_workspace':
+                    if case_id == 'test_missing_read_only_source_warns_without_failing_static_roles':
                         missing = str(tmp_path / "nonexistent")
                         adapter = {"workers": {"readOnlySources": [missing]}}
-                        assert inspect(adapter, "hermes").failed
                         report = doctor.Report()
-                        doctor.check_worker_roles(report, "plain", adapter, [str(tmp_path)], "hermes")
+                        doctor.check_worker_roles(report, "plain", adapter, [str(tmp_path)], "codex")
                         assert not report.failed
                         assert any(row["level"] == "WARN" and "missing" in row["text"] for row in report.rows)
                         legacy = doctor.Report()
                         doctor.check_worker_roles(legacy, "plain", {"workers": {"readOnlySources": {missing: "0" * 64}}},
-                                                  [str(tmp_path)], "hermes")
+                                                  [str(tmp_path)], "codex")
                         assert any(row["level"] == "WARN" and "legacy" in row["text"] for row in legacy.rows)
-                    if case_id == 'test_empty_malformed_hermes_native_contract_is_not_ignored':
-                        settings = values['settings']
-                        assert inspect({"workers": settings}, "hermes").failed
+                    if case_id == 'test_malformed_read_only_sources_fail_preflight':
+                        assert inspect({"workers": {"readOnlySources": "bad"}}, "codex").failed
                     if case_id == 'test_unused_prefixed_definition_does_not_report_the_bundled_fallback_as_valid':
                         configure(environment, {"mode": "codex", "runtimes": ["codex"]})
                         report = inspect({"workers": {"roleDefinitions": {"codex": {"chef:researcher": "/missing.toml"}}}}, "codex")

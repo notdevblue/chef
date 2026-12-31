@@ -259,7 +259,7 @@ def release_abandoned(project, active, caller_runtime, caller_session):
     Live tracked processes stay reserved. ACTIVE, unit rows, and workspace bytes
     are not modified. A worker context cannot call this.
     """
-    if os.environ.get("CHEF_WORKER_CONTEXT") or os.environ.get("CHEF_HERMES_WORKER"):
+    if os.environ.get("CHEF_WORKER_CONTEXT"):
         raise ValueError("a worker cannot take over a mission reservation")
     located = configuration.locate(project, caller_runtime)
     adapter = configuration.read_adapter(located.adapter_path, caller_runtime, project=located.project)

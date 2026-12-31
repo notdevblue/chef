@@ -121,7 +121,7 @@ def prepare(payload, data):
             or payload.get("han_runtime") != data["runtime"] or payload.get("session_id") != data["session"]
             or not same_path(payload.get("cwd") or "", data["project"])):
         raise ValueError("transition command differs from the native hook session, runtime or cwd")
-    if payload.get("agent_id") or payload.get("han_worker") or payload.get("han_hermes_worker"):
+    if payload.get("agent_id") or payload.get("han_worker"):
         raise ValueError("role workers cannot change mission ownership")
     checked_payload = marker_payload(payload, data)
     _, _, state = location(checked_payload)
@@ -147,7 +147,7 @@ def execute(data):
     from chef.guards import mission
     from chef.infrastructure.paths import same_path
 
-    if os.environ.get("CHEF_WORKER_CONTEXT") or os.environ.get("CHEF_HERMES_WORKER"):
+    if os.environ.get("CHEF_WORKER_CONTEXT"):
         raise ValueError("role workers cannot execute mission transitions")
     if not same_path(os.getcwd(), data["project"]):
         raise ValueError("execute the transition from its checked project directory")

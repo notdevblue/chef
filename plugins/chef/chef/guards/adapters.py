@@ -20,7 +20,6 @@ from chef.runtimes.hooks import HookContinue, classify, emit_guard_failure, hear
 from chef.guards.registry_path import (
     Registry,
     codex_config_registry_dir,
-    hermes_registry_dir,
     registry_adapter_path,
     registry_dir,
     registry_missing_message,
@@ -59,13 +58,6 @@ def in_place_adapters_dir():
 
 
 def adapter_relatives(runtime):
-    if runtime == "hermes":
-        return (
-            (".hermes", "orchestrator", "adapter.json"),
-            ADAPTER_RELATIVE,
-            (".codex", "orchestrator", "adapter.json"),
-            (".grok", "orchestrator", "adapter.json"),
-        )
     if runtime == "codex":
         return ((".codex", "orchestrator", "adapter.json"), ADAPTER_RELATIVE)
     if runtime == "grok":

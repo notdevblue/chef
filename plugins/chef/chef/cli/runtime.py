@@ -9,7 +9,7 @@ from chef.infrastructure.python import python_environment
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runtime", choices=("claude", "codex", "grok", "hermes"))
+    parser.add_argument("runtime", choices=("claude", "codex", "grok"))
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     executable = shutil.which(args.runtime)

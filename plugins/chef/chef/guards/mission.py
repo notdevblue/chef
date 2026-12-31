@@ -827,11 +827,6 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
         denied = denial(payload)
         if denied:
             return Outcome(deny=denied)
-    if payload.get("han_hermes_worker"):
-        from chef.runtimes.hermes.workers import project_denial, worker_denial
-        denied = worker_denial(payload) or ("" if payload.get("tool_name") in (*WRITE_TOOLS, *question_write_guard.PATCH_TOOLS) else project_denial(payload))
-        if denied:
-            return Outcome(deny=denied)
     payload = question_write_guard.resolved_payload(payload)
     outcome = Outcome()
     if not ambient:
@@ -980,21 +975,13 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
     if verdict.kind == "mixed":
         outcome.deny = verdict.reason
     elif verdict.kind == "marker":
-        from chef.runtimes.hermes.external_slots import configured
-
-        if configured(adapter):
-            outcome.deny = "external slots require the native Hermes mission guard"
-            return outcome
         if is_grok_subagent(payload):
             outcome.deny = (
                 "Grok 서브에이전트는 미션 open/resume/close를 실행하지 않음; 부모 세션에서 실행할 것"
             )
             return outcome
         if payload.get("agent_id"):
-            if payload.get("han_runtime") == "hermes":
-                outcome.deny = "Hermes 서브에이전트는 미션 open/resume/close를 실행하지 않음; 부모 세션에서 실행할 것"
-            else:
-                outcome.deny = "Subagents cannot open, resume or close a mission; use the coordinator session"
+            outcome.deny = "Subagents cannot open, resume or close a mission; use the coordinator session"
             return outcome
         if not isinstance(payload.get("session_id"), str) or not payload["session_id"]:
             outcome.deny = "미션 마커에 소유 session_id가 없음"
@@ -1081,7 +1068,6 @@ def _prepare_dispatch(payload, command, tool, outcome):
 def decide(payload, **options):
     outcome = _decide(payload, **options)
     if not outcome.deny and not _ambient_shell(payload):
-        # Preserve the legacy Hermes hook's dispatch behavior.
         tool = payload.get("tool_name")
         command = question_write_guard.input_mapping(payload).get("command")
         if tool in GUARDED_TOOLS and isinstance(command, str):
@@ -1095,9 +1081,6 @@ def continue_hook(payload, runtime=""):
         if payload.get("han_worker"):
             from chef.workers.context import acknowledge
             acknowledge(payload, outcome.deny)
-        if payload.get("han_hermes_worker"):
-            from chef.runtimes.hermes.workers import acknowledge_guard
-            acknowledge_guard(payload, outcome.deny)
     except GuardOff as error:
         emit_guard_failure(error)
         return 0

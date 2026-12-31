@@ -10,7 +10,7 @@ from chef.health import service
 
 def main(argv=None, runtime="claude"):
     parser = argparse.ArgumentParser(prog="chef health")
-    parser.add_argument("--runtime", choices=("claude", "codex", "grok", "hermes"), default=runtime)
+    parser.add_argument("--runtime", choices=("claude", "codex", "grok"), default=runtime)
     parser.add_argument("--project")
     parser.add_argument("--repair", action="store_true")
     parser.add_argument("--json", action="store_true")

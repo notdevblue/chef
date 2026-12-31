@@ -1,5 +1,4 @@
 """Doctor checks role routes and the shared config without dispatch."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -159,10 +158,9 @@ def test_doctor_role_readiness_1(tmp_path, capsys):
 def test_doctor_role_readiness_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
-        ('test_doctor_checks_hermes_role_contract_hash_without_dispatch', [{}]),
         ('test_doctor_creates_and_completes_only_the_shared_config', [{}]),
         ('test_doctor_reports_invalid_config_without_resetting_it', [{}]),
-        ('test_in_tree_project_does_not_require_an_external_registry', [{'runtime': runtime} for runtime in ['claude', 'codex', 'grok', 'hermes']]),
+        ('test_in_tree_project_does_not_require_an_external_registry', [{'runtime': runtime} for runtime in ['claude', 'codex', 'grok']]),
         ('test_doctor_accepts_shared_slot_role_templates',
          [{'runtime': runtime, 'problem': problem} for runtime in ['claude', 'codex', 'grok']
           for problem in ['ok', 'missing', 'malformed', 'unbound']]),
@@ -176,17 +174,6 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
                     tmp_path.mkdir(parents=True)
                     capsys.readouterr()
                     isolated_codex_home = make_isolated_codex_home(tmp_path, monkeypatch)
-                    if case_id == 'test_doctor_checks_hermes_role_contract_hash_without_dispatch':
-                        path = synthetic_role(tmp_path, "codex")
-                        adapter = {"workers": {"roleContracts": {"researcher": {
-                            "path": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "modelPolicy": "definition"}}}}
-                        report = doctor.Report()
-                        doctor.check_worker_roles(report, "sample", adapter, [str(tmp_path)], "hermes")
-                        assert not report.failed
-                        path.write_text('developer_instructions = "Changed evidence."', encoding="utf-8")
-                        report = doctor.Report()
-                        doctor.check_worker_roles(report, "sample", adapter, [str(tmp_path)], "hermes")
-                        assert report.failed
                     if case_id == 'test_doctor_creates_and_completes_only_the_shared_config':
                         from chef.infrastructure import user_config
 
@@ -221,7 +208,6 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
 
                         for variable in ("HAN_ADAPTERS_DIR", "HAN_REPO", "CLAUDE_PROJECT_DIR", USER_CONFIG_ENV):
                             monkeypatch.delenv(variable, raising=False)
-                        monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes-home"))
                         monkeypatch.chdir(tmp_path)
                         adapter = tmp_path.joinpath(*adapter_relatives(runtime)[0])
                         adapter.parent.mkdir(parents=True)

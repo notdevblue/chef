@@ -26,11 +26,9 @@ Use explicit `chef.*` imports. Only executable wrappers bootstrap `sys.path`. Ke
 
 `chef.roles.projection.snapshot()` reads the global role table without writing it. `logical_role(runtime, base)` maps a `chef:` name, including the Claude long-cache profiles, to its scheduling role. Model and effort stay in that table; role files do not carry them. `chef.workers.dispatch.API_VERSION == 1` exposes the read-only `check(payload, command, tool)` for trusted extensions. It checks call binding and returns a worker request or `None` for unrelated commands. It does not admit or execute work.
 
-Hermes operates inside an existing macOS/Linux task using trusted host identity, never model-supplied session or cwd. The Hermes profile backend and explicit Codex, Claude, and JSONL attachments are separate from the common dispatcher and never silently substitute accounts or backends. Bridge binaries and children must be trusted. See [Hermes integration](../plugins/chef/hermes/README.md).
-
 ## State and process boundaries
 
-- Claude, Codex, and Grok pretool hooks validate transitions and issue single-use two-minute receipts. Only the CLI mutates ACTIVE after host execution is allowed and ownership, policy, and adapter are rechecked under lock. Resume preserves opening time and replaces both owner and runtime. Legacy echo markers only give migration guidance. Hermes transitions run in the native handler.
+- Claude, Codex, and Grok pretool hooks validate transitions and issue single-use two-minute receipts. Only the CLI mutates ACTIVE after host execution is allowed and ownership, policy, and adapter are rechecked under lock. Resume preserves opening time and replaces both owner and runtime. Legacy echo markers only give migration guidance.
 - Dashboard GETs never approve or mutate. Resolve documents within the addressed mission, check real path and shared content hashes on each request, and fail closed if cached access settings cannot be refreshed.
 - Preserve actual filesystem identity, case, and containment. POSIX backslashes are filename characters. Do not equate refusing slot symlinks with alias detection. Keep durable lock gates and PID markers, and never reclaim a live owner by age alone. Do not initialize a Windows lock gate with a byte before locking it.
 - Preserve encoding, newlines, creation mode, atomic replacement, and cleanup. Windows sharing errors 5, 32, and 33 may retry the same completed temporary file for up to 0.5 seconds without deleting the destination or dropping the gate.

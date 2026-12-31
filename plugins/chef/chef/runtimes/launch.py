@@ -32,8 +32,6 @@ def wt_child_command(executable, arguments):
 
 
 def runtime_command(config, name, task, session_task="", resume_session=""):
-    if config.runtime == "hermes":
-        raise UsageError("Hermes는 chef_slot으로 현재 세션에서 실행한다")
     prompts = {"claude": "/chef:mission", "codex": "$chef:chef-mission", "grok": "/chef-mission"}
     prompt = f"{prompts[config.runtime]} {task}"
     title = f"{config.project_name}:{name}"
@@ -144,8 +142,6 @@ def gui_available(backend):
 
 
 def launcher_problem(config, unattended=False):
-    if config.runtime == "hermes":
-        return "Hermes는 chef_slot으로 현재 세션에서 실행한다"
     if not shutil.which(config.runtime):
         return f"런타임 CLI를 찾을 수 없음: {config.runtime}"
     backend = terminal_backend(config)
@@ -211,7 +207,7 @@ def launch_mission(config, name, command):
         # copying tokens/API keys into the shell command or dry-run output.
         names = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE",
                  "HAN_ADAPTERS_DIR", "HAN_REPO", "CODEX_HOME", "CLAUDE_CONFIG_DIR",
-                 "GROK_HOME", "HERMES_HOME", "P4CONFIG", "P4PORT", "P4USER", "P4CLIENT",
+                 "GROK_HOME", "P4CONFIG", "P4PORT", "P4USER", "P4CLIENT",
                  "SSH_AUTH_SOCK", "PYTHONUTF8", "PYTHONIOENCODING")
         prefix = ["env"]
         for key in (*PARENT_SESSION_ENV, *AGENT_TOOL_ENV, "MSYSTEM"):

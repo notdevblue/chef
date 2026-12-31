@@ -102,11 +102,11 @@ def _context(state_dir, mission_id, command, payload, active, participants, conf
         active.corrupt or active.id != mission_id or not valid_mission_id(mission_id)
         or not active.session or not active.opened_at
         or payload.get("session_id") != active.session
-        or any(payload.get(key) for key in ("agent_id", "subagentType", "han_worker", "han_hermes_worker"))
+        or any(payload.get(key) for key in ("agent_id", "subagentType", "han_worker"))
     ):
         raise SharedAllowOnceError("shared allow-once requires the current mission owner, not a worker")
     runtime = payload.get("han_runtime")
-    if runtime not in ("claude", "codex", "grok", "hermes") or (active.runtime and runtime != active.runtime):
+    if runtime not in ("claude", "codex", "grok") or (active.runtime and runtime != active.runtime):
         raise SharedAllowOnceError("shared allow-once runtime does not match ACTIVE")
     tool = payload.get("tool_name")
     if tool not in ("Bash", "PowerShell"):

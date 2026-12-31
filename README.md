@@ -1,6 +1,6 @@
 # Chef
 
-Chef coordinates development missions in Claude Code, Codex CLI, Grok CLI, and Hermes Agent. Delegate research, implementation, verification, and review, pause for decisions, and resume from saved state. Use slots to work on separate tasks in parallel.
+Chef coordinates development missions in Claude Code, Codex CLI, and Grok CLI. Delegate research, implementation, verification, and review, pause for decisions, and resume from saved state. Use slots to work on separate tasks in parallel.
 
 ## Install
 
@@ -21,7 +21,7 @@ grok plugin install chef@chef --trust
 grok inspect
 ```
 
-If Claude and Grok share a machine, check [Grok registration](docs/install.md#grok-registration). For Hermes on macOS or Linux, follow the [native plugin guide](plugins/chef/hermes/README.md).
+If Claude and Grok share a machine, check [Grok registration](docs/install.md#grok-registration).
 
 ## Quick start
 
@@ -32,7 +32,6 @@ If Claude and Grok share a machine, check [Grok registration](docs/install.md#gr
 | Claude | `/chef:adapter-init` | `/chef:mission <task>` |
 | Codex | `$chef:chef-adapter-init` | `$chef:chef-mission <task>` |
 | Grok | `chef-adapter-init` | `chef-run <task>` |
-| Hermes | `skill_view(name="chef:adapter-init")` | Load `chef:mission` and describe the task |
 
 First ask the researcher to read one file and verify its answer. `python <plugin-root>/chef_cli.py dispatch <unit> --role <role>` blocks until the worker exits. Config chooses the runtime. See [worker settings](docs/cross-runtime-workers.md).
 

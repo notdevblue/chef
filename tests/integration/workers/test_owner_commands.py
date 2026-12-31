@@ -19,7 +19,6 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(user_config, "path", lambda: tmp_path / "user/config.json")
     monkeypatch.setenv("CHEF_WORKERS_HOME", str(tmp_path / "workers"))
     monkeypatch.delenv("CHEF_WORKER_CONTEXT", raising=False)
-    monkeypatch.delenv("CHEF_HERMES_WORKER", raising=False)
     root, _, _ = open_mission(tmp_path, monkeypatch)
     return root
 
@@ -128,7 +127,6 @@ def test_nested_mission_state_cli_cannot_write_as_managed_worker(project, monkey
     monkeypatch.setattr(context, "read", lambda: {"role": "dev-small", "owner": {}})
     args = ["unit", "set", "M1", "--goal", "unapproved", "--runtime", "codex"]
     assert state.main(args, unified=True) == 1
-    assert state.main([*args[:-1], "hermes"], unified=True) == 1
     assert path.read_bytes() == before
     monkeypatch.delenv(context.ENV)
     assert state.main(args, unified=True) == 0

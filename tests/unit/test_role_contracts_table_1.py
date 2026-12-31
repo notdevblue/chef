@@ -50,7 +50,6 @@ def test_task_contract_1(tmp_path, capsys):
                                 "command": ["{slot}\\.temp\\lane-policy.json", "--project", "{slot}"],
                                 "authorityFiles": {"{slot}\\.temp\\lane-policy.json": "generated"},
                             }},
-                            "roleContracts": {"dev": {"path": "roles/{name}.toml"}},
                         }
                         path.write_text(json.dumps(base), encoding="utf-8")
                         (tmp_path / "local.json").write_text(json.dumps(local), encoding="utf-8")
@@ -79,7 +78,6 @@ def test_task_contract_1(tmp_path, capsys):
                         policy = backward + "\\.temp\\lane-policy.json"
                         assert query["command"][0] == policy and query["command"][2] == native
                         assert query["authorityFiles"] == {policy: "generated"}
-                        assert expanded["workers"]["roleContracts"]["dev"]["path"] == "roles/north.toml"
                         path.write_text(json.dumps({**base, "guard": {"missionPolicyCommand": ["{not_a_token}"]}}), encoding="utf-8")
                         with pytest.raises(adapters.GuardOff):
                             adapters.load_adapter(str(path), runtime=runtime, project=str(slot))

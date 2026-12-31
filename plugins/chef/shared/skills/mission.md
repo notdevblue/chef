@@ -1,6 +1,6 @@
 # Mission workflow
 
-`chef …` is the [bundled CLI](../../skills/mission/references/cli.md). The runtime entrypoint names tools, roles, transcripts, and the VCS wrapper. Hermes uses its [entrypoint](../../hermes/skills/mission/SKILL.md); approvals and evidence are the same.
+`chef …` is the [bundled CLI](../../skills/mission/references/cli.md). The runtime entrypoint names tools, roles, transcripts, and the VCS wrapper.
 
 Follow the adapter stages. If the adapter omits stages, use feature check, design, implementation, review.
 
@@ -68,7 +68,5 @@ After the units, one integration review and one read-only audit. C is the human 
 ## Decisions and stops
 
 `questions/<id>.json` is the record. Publish and answer through the question CLI. Record a reversible choice with `decision add` and continue. Stop to ask when the action is irreversible (submit, delete, send, deploy), the approved goal or scope must change, or a skill requires a gate.
-
-Hermes only: after the user approves one exact command, append that line to `<stateDir>/<id>/allow-once` and run that string once.
 
 On stop, hold unfinished units, `mission set --state 중단`, then close.

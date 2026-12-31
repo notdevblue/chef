@@ -8,4 +8,4 @@ Create, refresh, remove, and run need no open mission in this session. `status` 
 
 `run` launches the runtime in the slot. `run --resume` continues the existing ACTIVE session. Hand-built terminal commands can drop the transcript. Avoid only Perforce `+l` files; other open files still proceed on this changelist, with sync and resolve before submit.
 
-The dashboard is a local read-only server on `127.0.0.1`. Answers and approvals stay in the mission chat. Hermes uses native `chef_slot`; the same preparation rules apply.
+The dashboard is a local read-only server on `127.0.0.1`. Answers and approvals stay in the mission chat.

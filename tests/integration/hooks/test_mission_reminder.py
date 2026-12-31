@@ -19,7 +19,6 @@ PLUGIN = REPO_ROOT / "plugins/chef"
 def project(tmp_path, monkeypatch):
     isolate(monkeypatch, tmp_path)
     monkeypatch.delenv(context.ENV, raising=False)
-    monkeypatch.delenv("CHEF_HERMES_WORKER", raising=False)
     monkeypatch.delenv("CLAUDE_ENV_FILE", raising=False)
     monkeypatch.setattr(user_config, "path", lambda: tmp_path / "config.json")
     root = tmp_path / "project"

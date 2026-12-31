@@ -17,9 +17,6 @@ def make_release(tmp_path):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data), encoding="utf-8")
-    hermes = tmp_path / "plugins/chef/hermes/plugin.yaml"
-    hermes.parent.mkdir()
-    hermes.write_text("name: chef\nversion: 1.2.3\n", encoding="utf-8")
     return tmp_path
 
 
@@ -34,7 +31,7 @@ def test_installer_version_contract_1(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.
     rows = [
         ('test_all_native_release_versions_match', [{}]),
-        ('test_each_stale_installer_manifest_is_rejected', [{'manifest': manifest} for manifest in ['.claude-plugin/marketplace.json', 'plugins/chef/.claude-plugin/plugin.json', 'plugins/chef/.codex-plugin/plugin.json', 'plugins/chef/.grok-plugin/plugin.json', 'plugins/chef/hermes/plugin.yaml']]),
+        ('test_each_stale_installer_manifest_is_rejected', [{'manifest': manifest} for manifest in ['.claude-plugin/marketplace.json', 'plugins/chef/.claude-plugin/plugin.json', 'plugins/chef/.codex-plugin/plugin.json', 'plugins/chef/.grok-plugin/plugin.json']]),
         ('test_missing_native_version_is_rejected', [{}]),
     ]
     table_root = tmp_path
@@ -54,5 +51,5 @@ def test_installer_version_contract_1(tmp_path, capsys):
                         path.write_text(path.read_text(encoding="utf-8").replace("1.2.3", "1.2.2"), encoding="utf-8")
                         assert "release versions differ" in inspect_versions(release)[0]
                     if case_id == 'test_missing_native_version_is_rejected':
-                        (release / "plugins/chef/hermes/plugin.yaml").write_text("name: chef\n", encoding="utf-8")
+                        (release / "plugins/chef/.grok-plugin/plugin.json").write_text('{"version": ""}', encoding="utf-8")
                         assert inspect_versions(release) == ["release versions must be nonempty strings"]

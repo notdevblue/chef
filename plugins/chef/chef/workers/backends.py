@@ -16,10 +16,8 @@ from chef.infrastructure.process import child_env
 from chef.infrastructure.python import python_environment
 from chef.infrastructure.storage import atomic_write_json, atomic_write_text, make_private_directory
 from chef.locations import PLUGIN_ROOT
-from chef.runtimes.hermes import claude
-from chef.runtimes.hermes.workers import extra_arguments
 from chef.runtimes import accounts
-from chef.workers import context, edits, observations, process, read_operations, releases, role_settings, routing
+from chef.workers import claude, context, edits, observations, process, read_operations, releases, role_settings, routing
 from chef.roles import bindings, tool_policy
 
 RUNTIMES = ("claude", "grok", "codex")
@@ -55,7 +53,7 @@ def role_name(role):
 
 def environment(runtime, cwd, settings=None):
     env = accounts.isolate_home(child_env(cwd), runtime)
-    for key in ("CHEF_HERMES_WORKER", context.ENV, "GROK_SESSION_ID", "GROK_HOOK_EVENT", "GROK_WORKSPACE_ROOT",
+    for key in (context.ENV, "GROK_SESSION_ID", "GROK_HOOK_EVENT", "GROK_WORKSPACE_ROOT",
                 "CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT", "PLUGIN_ROOT", "GROK_PLUGIN_ROOT",
                 "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_BASE", "XAI_API_KEY", "XAI_BASE_URL",
                 "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
@@ -340,28 +338,27 @@ def rate_limit_evidence(stdout):
     return {}
 
 
-def claude_worker_settings(path, tools, cwd, settings):
-    """Retain native permission rules without importing a second hook set."""
-    owned_tools = [tool for tool in tools if tool != "Bash"]
-    effective = claude.fixed_settings(owned_tools)
-    effective["forceLoginMethod"] = "claudeai"
-    permissions = effective["permissions"]
-    native_env = environment("claude", cwd, settings)
-    for source in claude.selected_settings(cwd, native_env):
-        if not source.exists():
-            continue
-        value = json.loads(source.read_text(encoding="utf-8-sig"))
-        declared = value.get("permissions", {}) if isinstance(value, dict) else {}
-        if not isinstance(declared, dict):
-            continue
-        # Let the host interpret these rules. In particular a Chef-owned
-        # tool setting cannot override a real native deny or require a prompt.
-        for key in ("allow", "ask", "deny", "additionalDirectories"):
-            rules = declared.get(key)
-            if isinstance(rules, list) and all(isinstance(rule, str) for rule in rules):
-                permissions[key] = list(dict.fromkeys([*permissions.get(key, ()), *rules]))
-    atomic_write_text(path, json.dumps(effective), creation_mode=0o600)
-    return owned_tools
+PINNED_SETTINGS = ("model_provider", "model_providers", "forced_login_method", "developer_instructions", "model",
+                   "model_reasoning_effort", "sandbox_mode", "profile", "profiles", "features", "approval_policy", "hooks", "mcp_servers")
+PINNED_PATHS = ("sandbox_workspace_write.writable_roots",)
+
+
+def extra_arguments(adapter):
+    """Adapter `workers.codexArguments`: project `-c key=value` overrides; pinned settings stay fixed."""
+    settings = adapter.get("workers", {})
+    if not isinstance(settings, dict):
+        raise ValueError("workers 는 객체여야 함")
+    values = settings.get("codexArguments", [])
+    if (not isinstance(values, list) or len(values) % 2
+            or any(not isinstance(value, str) or not value or any(c in value for c in "\x00\r\n") for value in values)):
+        raise ValueError("workers.codexArguments 는 \"-c\", \"key=value\" 쌍의 문자열 배열이어야 함")
+    for option, value in zip(values[::2], values[1::2]):
+        key = value.split("=", 1)[0].strip()
+        if option != "-c" or "=" not in value or not key:
+            raise ValueError("workers.codexArguments 는 \"-c\", \"key=value\" 쌍만 허용함")
+        if key.split(".", 1)[0] in PINNED_SETTINGS or any(key == path or key.startswith(path + ".") for path in PINNED_PATHS):
+            raise ValueError(f"workers.codexArguments 는 Chef 가 고정한 설정을 바꿀 수 없음: {key}")
+    return list(values)
 
 
 def grok_auth_file(env):
@@ -485,7 +482,7 @@ def command(runtime, executable, role, config, cwd, directory, settings, *, work
     if runtime == "claude":
         tools = list(tool_policy.tools("claude", role))
         effective = directory / "settings.json"
-        owned_tools = claude_worker_settings(effective, tools, cwd, settings)
+        owned_tools = claude.worker_settings(effective, tools, cwd, settings, environment)
         argv = claude.command_for(executable, role, config, settings_path=effective, tools=tools)
         argv[argv.index("--allowedTools") + 1] = ",".join(owned_tools)
         argv.remove("--no-session-persistence")

@@ -90,15 +90,6 @@ def _expand_query(query, tokens):
     return query
 
 
-def _expand_contracts(contracts, tokens):
-    if not isinstance(contracts, dict):
-        return contracts
-    for contract in contracts.values():
-        if isinstance(contract, dict) and isinstance(contract.get("path"), str):
-            contract["path"] = expand_tokens(contract["path"], tokens)
-    return contracts
-
-
 def expand_slot_fields(adapter, project):
     """Expand slot tokens in the shared command and path fields."""
     found = slot_identity(project)
@@ -121,8 +112,6 @@ def expand_slot_fields(adapter, project):
             if isinstance(queries, dict):
                 for name, query in list(queries.items()):
                     queries[name] = _expand_query(query, tokens)
-            if "roleContracts" in workers:
-                workers["roleContracts"] = _expand_contracts(workers.get("roleContracts"), tokens)
         guard = adapter.get("guard")
         if isinstance(guard, dict) and "missionPolicyCommand" in guard:
             guard["missionPolicyCommand"] = _expand_list(guard.get("missionPolicyCommand"), tokens)

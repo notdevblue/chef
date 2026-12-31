@@ -4,7 +4,7 @@
 
 ## Merge and discovery
 
-Within a file, apply base, then `platforms.<os>`, then `runtimes.<host>`, then `runtimes.<host>.platforms.<os>`. Adjacent `local.json` merges last. Objects deep-merge. Arrays and scalars replace. OS keys are `windows`, `macos`, `linux`. Host keys are `claude`, `codex`, `grok`, `hermes`.
+Within a file, apply base, then `platforms.<os>`, then `runtimes.<host>`, then `runtimes.<host>.platforms.<os>`. Adjacent `local.json` merges last. Objects deep-merge. Arrays and scalars replace. OS keys are `windows`, `macos`, `linux`. Host keys are `claude`, `codex`, `grok`.
 
 Search ancestors from the working directory for `.<host>/orchestrator/adapter.json`:
 
@@ -13,7 +13,6 @@ Search ancestors from the working directory for `.<host>/orchestrator/adapter.js
 | Claude | Claude | `HAN_ADAPTERS_DIR`, then the plugin `adapters_dir` |
 | Codex | Codex, Claude | `HAN_ADAPTERS_DIR` in Codex config |
 | Grok | Grok, Claude, Codex | `HAN_ADAPTERS_DIR`, then `HAN_REPO/adapters` |
-| Hermes | Hermes, Claude, Codex, Grok | `${HERMES_HOME:-~/.hermes}/chef/adapters` |
 
 A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter","roots"}` to adapter folders. One adapter serves a project and its slots. Slot differences are `{name}` and `{slot}` substitution, not a copied adapter. An exact registry root beats a glob.
 
@@ -39,5 +38,3 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 Chef does not add shell exceptions for Claude, Codex, or Grok. `guard.deny` is a regex and a reason. Anchor it on the executable or verb. `guard.p4Client` requires the workspace client on configured p4 writes. `guard.missionPolicyCommand` runs [before transitions](mission-policy.md). `agents.allow` is a name glob; absent means unrestricted and `[]` denies all.
 
 Slot keys (`enabled`, `root`, `names`, `vcs`, `prepare`, `refresh`, `beforeRun`, `terminal`, `editor`) are in `chef slots --help` and [slot operations](../../../shared/skills/slots.md). A step has `id`, `group`, and exactly one of `argv` or `run`. Variables include `{name}`, `{slot}`, `{client}`, `{main}`, `{log}`, `{python}`, and `{plugin}`.
-
-Hermes worker keys are in the [Hermes guide](../../../hermes/README.md). Hermes does not use this routing table.

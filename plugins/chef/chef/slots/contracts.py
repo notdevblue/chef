@@ -18,7 +18,7 @@ BUSY = 3
 TERMINAL_RUNTIMES = ("claude", "codex", "grok")
 
 
-RUNTIMES = (*TERMINAL_RUNTIMES, "hermes")
+RUNTIMES = TERMINAL_RUNTIMES
 
 
 ROW_FIELDS = ("name", "path", "client", "created", "synced", "state")

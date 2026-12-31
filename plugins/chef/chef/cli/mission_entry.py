@@ -16,7 +16,7 @@ from chef.locations import PLUGIN_ROOT
 CONFIG_FILE = "mission-entry.json"
 RECEIPTS_DIR = "mission-entry-receipts"
 RECEIPT_SECONDS = 600
-RUNTIMES = ("claude", "codex", "grok", "hermes")
+RUNTIMES = ("claude", "codex", "grok")
 MODES = ("new", "resume")
 DEPLOY_ROOT = str(PLUGIN_ROOT)
 
@@ -79,7 +79,7 @@ def registration(cwd, runtime):
     bound_registry = binding.get("registry") or ""
     if bound_registry:
         selected = read_registration(cwd, bound_registry)
-        if selected or runtime != "hermes":
+        if selected:
             return selected
     directory = mission_guard.registry_dir(runtime, project=cwd)
     if not directory or directory == bound_registry:
