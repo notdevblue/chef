@@ -34,7 +34,7 @@ def project(tmp_path, monkeypatch):
     rows = []
     for unit in ("R1", "R2", "R3"):
         row = dict.fromkeys(UNIT_HEADER, "sample")
-        row.update(id=unit, files='["fruit.txt"]', goal="Read the fruit count", timebox="10", status="doing")
+        row.update(id=unit, files='["fruit.txt"]', goal="Read the fruit count", timebox="10", status="doing", docs="")
         rows.append("\t".join(row[key] for key in UNIT_HEADER))
     (folder / "units.tsv").write_text("\t".join(UNIT_HEADER) + "\n" + "\n".join(rows) + "\n")
     (folder / "spec.md").write_text("# Spec\n\nCount ripe apples.\n", encoding="utf-8")
@@ -110,7 +110,10 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     fresh = [item for item in Store(root / "state/sample/workers").list() if item["key"] not in {job["key"] for job in jobs}]
     assert len(fresh) == 1
     assert any(path.endswith("spec.md") for path in fresh[0]["request"]["inputPaths"])
-    assert fresh[0]["request"]["prompt"] == "Read the fruit count"
+    prompt = fresh[0]["request"]["prompt"]
+    assert "Read the fruit count" in prompt
+    assert "Count ripe apples." not in prompt
+    assert str(spec) in prompt
 
 def test_unhooked_foreign_worker_and_expired_commands_cannot_launch(project):
     root, launches = project

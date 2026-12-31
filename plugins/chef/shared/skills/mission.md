@@ -53,7 +53,7 @@ Do not edit a TSV or question JSON to force a result. Other flags are in `chef <
 
 ## Dispatch
 
-The unit brief is the prompt. Config chooses the runtime, model, and effort. Dispatch every role with `dispatch <unit> --role <role>`. A new host call launches another same-role job; the same call collects it. Read-only jobs may overlap. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
+Chef prepends the fixed brief; write only the goal and delta. Config chooses the runtime, model, and effort. Dispatch every role with `dispatch <unit> --role <role>`. A new host call launches another same-role job; the same call collects it. Read-only jobs may overlap. The command blocks until the worker exits; background it when the host can. Flags are in `dispatch --help`. Read `resultFile`. See [cross-runtime-workers.md](../../skills/mission/references/cross-runtime-workers.md) and [usage-policy.md](../../skills/mission/references/usage-policy.md).
 
 Review binds the current unit files; attach a current passing receipt when one exists. Document-only units run machine checks, then `reviewSmall`. Code units need a verifier receipt before `complete`. A bound follow-up keeps that review role; config for that role at stage `followup` chooses model and effort. The follow-up prompt carries prior findings, the diff, and the structured JSON result.
 

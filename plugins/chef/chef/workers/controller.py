@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from chef.guards import mission
+from chef.health import service as health
 from chef.infrastructure import configuration, paths
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.locking import FileLock
@@ -109,11 +110,12 @@ def ownership(request, *, brief=False):
     if request.get("unitContract") and request["unitContract"] != binding:
         raise ValueError("worker unit brief changed")
     owner = {"runtime": runtime, "session": active.session, "mission": active.id,
-             "state": state, "unitContract": binding}
+             "state": state, "unitContract": binding, "docKey": row.get("docs", ""),
+             "files": row["files"]}
     if adapter.get("taskContracts"):
         owner["taskScopeFiles"] = unit_scope.files(project, row["files"])
     if brief:
-        owner["brief"] = {field: row[field] for field in ("goal", "files", "done", "verify", "forbid", "human")}
+        owner["brief"] = {field: row[field] for field in ("goal", "done", "human")}
     return adapter, owner
 
 
@@ -152,14 +154,9 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     request["unitContract"] = owner["unitContract"]
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     followup = request.get("reviewBinding", {}).get("followup")
-    if reuse and not followup:
-        brief = owner.pop("brief")
-        request["prompt"] = (extra.strip() or brief["goal"]) if request["role"] == "researcher" else ((("Check only. Never write, edit, or create files.\nWhat to verify:\n") if request["role"] in READ_ONLY else "") + "\n".join(f"{field}: {value}" for field, value in brief.items()) + (("\n\n" + extra) if extra.strip() else ""))
-    else:
-        owner.pop("brief", None)
-        request["prompt"] = extra
-    if not followup:
-        mission_spec.attach(request, owner)
+    brief = owner.pop("brief", {})
+    request["prompt"] = mission_spec.task_delta(request["role"], brief, extra) if reuse and not followup else extra
+    mission_spec.assemble(request, owner, adapter)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")
@@ -207,7 +204,6 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
         if any(part.casefold() in (".git", ".claude", ".codex", ".grok", ".chef") for part in Path(name).parts):
             raise ValueError("worker files cannot include executable policy or repository metadata")
     prepared = role_settings.layers(project, request, runtime=owner["runtime"])
-    from chef.health import service as health
 
     health_result = health_result or health.run(project, owner["runtime"], adapter=adapter, repair=True, prepared=prepared,
                                request=request, lock_context=lock_context, admission_context=admission_context,
@@ -348,14 +344,15 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
             existing = existing_submission(store, value, submission, source_intent=source_intent)
         if existing is not None:
             return settle(store, existing)
-    from chef.health import service as health
-
-    project = value.get("project") if isinstance(value, dict) else None
-    runtime = value.get("ownerRuntime") if isinstance(value, dict) else None
-    if not isinstance(project, str) or not Path(project).is_absolute() or not Path(project).is_dir():
+    preview_request = dict(value) if isinstance(value, dict) else None
+    if preview_request is None:
         raise ValueError("project must be an existing absolute directory")
-    preview = health.run(project, runtime, repair=True, request=value if isinstance(value, dict) else None,
-                         workers_root=store.machine.root)
+    project = preview_request.get("project")
+    runtime = preview_request.get("ownerRuntime")
+    preview_request["role"] = role_name(preview_request.get("role"))
+    preview_adapter, owner = ownership(preview_request)
+    contracts.prepare_request(preview_adapter, preview_request, scope=owner.get("taskScopeFiles"))
+    preview = health.run(project, runtime, repair=True, request=preview_request, workers_root=store.machine.root)
     ready = not health.refusal(preview) and preview.get("status") == "healthy"
     held = contextlib.nullcontext({}) if ready else health.maintenance_lock(project, runtime)
     with held as maintenance, admission.lease(project, store.root) as admitted:

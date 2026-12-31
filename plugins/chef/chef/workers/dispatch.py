@@ -140,7 +140,7 @@ def current(payload, args):
         controller.ownership(request)
         return request, {"active": active._asdict(), "adapter": controller.digest(adapter)}
     try:
-        request = unit_requests.build(supplied, managed=True)
+        request = unit_requests.build(supplied)
     except ValueError as error:
         fail(str(error), ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
     request["managedExecution"] = True

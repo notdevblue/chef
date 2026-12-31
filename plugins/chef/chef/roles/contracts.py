@@ -11,7 +11,7 @@ from chef.infrastructure.paths import read_only_paths
 ROLE_KEYS = {"research", "implement", "implementSmall", "verify", "review", "reviewSmall", "audit"}
 ROLE_PURPOSES = {"researcher": "research", "dev-medium": "implement", "dev-small": "implementSmall",
                  "verifier": "verify", "code-reviewer": "review", "reviewer-small": "reviewSmall"}
-CONTRACT_FIELDS = {"roles", "allowedPaths", "excludedPaths", "readOnlySources", "requiredTools", "requiredCapabilities", "verifyGrades"}
+CONTRACT_FIELDS = {"roles", "allowedPaths", "excludedPaths", "readOnlySources", "requiredTools", "requiredCapabilities", "verifyGrades", "requiredDocs"}
 REQUIREMENT_FIELDS = {"verifyGrades", "workerCapabilities"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z")
 
@@ -102,8 +102,47 @@ def task_contracts(adapter):
         for key in ("requiredTools", "requiredCapabilities", "verifyGrades"):
             if key in contract:
                 strings(contract[key], "taskContracts." + name + "." + key)
+        if "requiredDocs" in contract:
+            contract["requiredDocs"] = doc_groups(contract["requiredDocs"], "taskContracts." + name + ".requiredDocs")
         result[name] = contract
     return result
+
+
+DOC_CAP = 24000
+
+
+def doc_groups(value, label):
+    if not isinstance(value, dict) or not value:
+        raise ValueError(label + " must be an object of doc keys to path lists")
+    groups = {}
+    for key, paths in value.items():
+        if key != "*" and (not isinstance(key, str) or not NAME.fullmatch(key)):
+            raise ValueError(label + " keys must be * or nonempty identifiers")
+        if (not isinstance(paths, list) or len(paths) != len(set(paths))
+                or any(not isinstance(item, str) or not item.strip() or any(char in item for char in "\x00\r\n")
+                       for item in paths)):
+            raise ValueError(label + "." + key + " must be an array of unique nonempty path strings")
+        groups[key] = list(paths)
+    return groups
+
+
+def doc_cap(adapter):
+    value = adapter.get("requiredDocsCap", DOC_CAP) if isinstance(adapter, dict) else DOC_CAP
+    if type(value) is not int or value < 1:
+        raise ValueError("requiredDocsCap must be a positive integer")
+    return value
+
+
+def selected_doc_paths(adapter, request):
+    contract = request.get("taskContract") if isinstance(request.get("taskContract"), dict) else {}
+    groups = contract.get("requiredDocs") or {}
+    if not groups:
+        return []
+    key = request.get("docKey") or ""
+    if key and key not in groups:
+        raise ValueError("doc key is not declared in the task contract: " + key)
+    chosen = groups if not key else {name: groups[name] for name in ("*", key) if name in groups}
+    return list(dict.fromkeys(path for paths in chosen.values() for path in paths))
 
 
 def apply_requirements(adapter, requirements=None):
@@ -114,6 +153,10 @@ def apply_requirements(adapter, requirements=None):
     Unrelated verification settings and optional grades are preserved.
     """
     contracts = task_contracts(adapter)
+    if isinstance(adapter, dict) and "requiredDocs" in adapter:
+        raise ValueError("requiredDocs belongs on taskContracts.<kind>, grouped by doc key")
+    if isinstance(adapter, dict):
+        doc_cap(adapter)
     combined = combine_requirements([adapter.get("requirements", {}), *(requirements or [])])
     required = list(dict.fromkeys([*combined.get("verifyGrades", []),
                                   *(grade for contract in contracts.values() for grade in contract.get("verifyGrades", []))]))

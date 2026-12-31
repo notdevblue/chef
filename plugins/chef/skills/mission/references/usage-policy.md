@@ -1,6 +1,6 @@
 # Dispatch inputs
 
-Pin the sources the worker and the reviewer will share with `reference snapshot` and `brief --references`; flags are in `--help`. `--freeze` stores content-addressed copies. A hash is identity, not approval. Use the same bundle for the implementer, the fix, and the review.
+`reference snapshot` and `brief --references` pin shared sources. `--freeze` stores copies. Use the same bundle for implement, fix, and review.
 
 The implementer checks the whole change on the first pass and the cited lines on a fix. A self-check is not review. Reviewers start from a fresh context.
 

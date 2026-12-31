@@ -167,7 +167,7 @@ def run_request(args):
 
     if args.command != "run":
         raise ValueError("expected the worker run operation")
-    request = build(args, managed=True)
+    request = build(args)
     request["managedExecution"] = True
     if args.record_review:
         request["recordReview"] = True

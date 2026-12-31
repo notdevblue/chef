@@ -8,7 +8,7 @@ from chef.mission.storage import clean, normalize_after, parse_timebox
 
 
 MAX_UNITS = 100
-FIELDS = {"id", *BRIEF_FIELDS, "human", "after"}
+FIELDS = {"id", *BRIEF_FIELDS, "human", "after", "docs"}
 
 
 def template(ids):
@@ -16,8 +16,8 @@ def template(ids):
     if len(ids) > MAX_UNITS or len(set(ids)) != len(ids) or any(not UNIT_ID.fullmatch(i) for i in ids):
         raise StateError("template id: distinct unit ids required (1..100)")
     return {"schema": 1, "units": [
-        {"id": i, "goal": "", "files": "", "done": "", "verify": "",
-         "timebox": 30, "forbid": "", "human": NONE_CELL, "after": NONE_CELL}
+        {"id": i, "goal": "", "files": "", "done": "",
+         "timebox": 30, "human": NONE_CELL, "after": NONE_CELL, "docs": ""}
         for i in ids
     ]}
 

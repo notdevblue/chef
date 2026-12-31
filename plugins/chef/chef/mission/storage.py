@@ -9,6 +9,11 @@ from chef.mission.contracts import (
     HEADER_FIELD, LEDGER_FILE, LEDGER_HEADER, NONE_CELL, StateError, UNIT_HEADER, UNITS_FILE,
 )
 
+LEGACY_UNIT_HEADERS = (
+    ("id", "goal", "files", "done", "verify", "timebox", "forbid", "human", "after", "unit", "started", "status"),
+    ("id", "goal", "files", "done", "verify", "timebox", "forbid", "human", "after", "unit", "started", "status", "docs"),
+)
+
 
 def clean(value):
     return mission_guard.CELL_BREAKS.sub(" ", str(value)).strip()
@@ -28,18 +33,24 @@ def write_text(path, text):
 
 def read_table(path, header):
     lines = read_text(path).split("\n")
-    if tuple(lines[0].rstrip().split("\t")) != header:
+    found = tuple(lines[0].rstrip().split("\t"))
+    legacy = header == UNIT_HEADER and found in LEGACY_UNIT_HEADERS
+    if found != header and not legacy:
         raise StateError(f"{os.path.basename(path)} 헤더가 다름 (기대: {' '.join(header)}): {path}")
     rows = []
+    width = len(found)
     for number, line in enumerate(lines[1:], start=2):
         if not line.strip():
             continue
         cells = line.split("\t")
-        if len(cells) != len(header):
+        if len(cells) != width:
             raise StateError(
-                f"{os.path.basename(path)} {number}행 칸 수 {len(cells)} (기대 {len(header)}): 탭이 빠졌거나 넘친 행을 고칠 것"
+                f"{os.path.basename(path)} {number}행 칸 수 {len(cells)} (기대 {width}): 탭이 빠졌거나 넘친 행을 고칠 것"
             )
-        rows.append(dict(zip(header, cells)))
+        row = dict(zip(found, cells))
+        if legacy:
+            row = {name: row.get(name, "") for name in UNIT_HEADER}
+        rows.append(row)
     return rows
 
 
