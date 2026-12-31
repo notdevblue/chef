@@ -319,7 +319,15 @@ def prepare(payload, argv):
                 pending = request
                 prior = anchor
         elif prior is None:
-            request["requestId"] = str(uuid.uuid4())
+            live = [job for job in mission_jobs({**request, "mission": mission_id}, args.unit, args.role, store)
+                    if job.get("status") in ("reserved", "running", "needs-inspection")]
+            if len(live) == 1:
+                request, prior = live[0]["request"], live[0]["request"]
+            elif len(live) > 1:
+                fail("several jobs exist for this unit and role; pass --job",
+                     ["dispatch", args.unit, "--role", args.role], payload.get("han_runtime", ""))
+            else:
+                request["requestId"] = str(uuid.uuid4())
         if request.get("requestId") == "pending-dispatch":
             request["requestId"] = str(uuid.uuid4())
         atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "consumed": False, "call": call,

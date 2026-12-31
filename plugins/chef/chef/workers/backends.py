@@ -218,7 +218,6 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
         item = {"runtime": runtime, "available": False, "roles": [role, actual, "chef:" + actual],
                 "tools": names, "capabilities": list(names), "model": "", "effort": ""}
         active = {**profile} if name is not None else None
-        selected_settings = {**settings, "activeProfile": active} if active is not None else settings
         use_native = runtime == native and (active is None or accounts.native(active))
         if active is not None:
             item.update(profile=name, priority=active["priority"], binding=active, native=use_native)
@@ -232,12 +231,8 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
             if use_native:
                 item["tools"] = list(host_tools)
                 item["capabilities"] = list(host_tools)
-                if active is not None:
-                    auth(runtime, cwd, selected_settings)
-            else:
-                auth(runtime, cwd, selected_settings)
-                if bound_verification and actual == "verifier":
-                    item["capabilities"] = [*item["tools"], REGISTERED_VERIFICATION]
+            elif bound_verification and actual == "verifier":
+                item["capabilities"] = [*item["tools"], REGISTERED_VERIFICATION]
             item.update(available=True, model=config["model"], effort=config["effort"])
             item["capabilities"].extend(read_operations.capabilities(
                 item["tools"], read_contract["queries"], structured=not use_native))
@@ -249,6 +244,13 @@ def candidates(adapter, cwd, role, *, native=None, host_tools=(), allowed_runtim
             item["error"] = str(exc)
         result.append(item)
     return result
+
+
+def admit(candidate, cwd):
+    settings = {"activeProfile": candidate["binding"]} if candidate.get("binding") else {}
+    auth(candidate["runtime"], cwd, settings)
+    if candidate.get("binding"):
+        candidate["accountKey"] = candidate["binding"].get("accountKey")
 
 
 def events(stdout):
@@ -586,8 +588,6 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
     except AccountChanged:
         raise
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        if settings.get("activeProfile") is None:
-            raise
         raise AccountUnavailable(runtime, {"errorCode": "account_unavailable", "error": str(error)}) from error
     durable_directory = Path(context_dir)
     make_private_directory(durable_directory)

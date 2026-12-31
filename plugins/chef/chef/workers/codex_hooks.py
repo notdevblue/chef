@@ -14,6 +14,7 @@ from chef.workers import process
 
 
 WRITES = frozenset((*NAMES["claude"]["write"], *WRITE_FAMILY))
+_HOOKS = set()
 
 
 def messages(raw):
@@ -61,13 +62,12 @@ def hook_digest(root=PLUGIN_ROOT):
 
 
 def ensure_writer_hooks(executable, cwd, env, overrides, *, root=PLUGIN_ROOT):
-    from chef.workers.auth_cache import hit_hooks, store_hooks
-
     digest = hook_digest(root)
-    if hit_hooks(executable, cwd, digest):
+    key = (executable, str(Path(cwd).resolve()), digest)
+    if key in _HOOKS:
         return
     require_writer_hooks(inventory(executable, cwd, env, overrides), root=root)
-    store_hooks(executable, cwd, digest)
+    _HOOKS.add(key)
 
 
 def require_writer_hooks(rows, *, root=PLUGIN_ROOT):

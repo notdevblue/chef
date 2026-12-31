@@ -220,30 +220,8 @@ class Store:
                 return {**self._hydrate(copy.deepcopy(state["jobs"][key])), "created": False}
             service = self._service(state)
             available = self._healthy_candidates(service, candidates)
-            try:
-                route = routing.select(available, role=request["role"],
-                    required_tools=request.get("requiredTools", ()), quality=service["quality"],
-                    previous=previous or request.get("previous"),
-                    independent=independent or request.get("independent", False), cursor=state["cursor"],
-                    condition=request.get("condition", ""))
-            except ValueError as unavailable:
-                failure = routing.unavailable_failure(available)
-                if failure is not None:
-                    from chef.workers.role_settings import RoutingError
-                    raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
-                raise
-            selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route)
-                            and item.get("available") is True)
-            route["policy"] = selected.get("policy", "")
-            route["model"] = selected.get("model")
-            route["effort"] = selected.get("effort")
-            route["rolePriority"] = selected.get("rolePriority", 100)
-            if "sources" in selected:
-                route["sources"] = selected["sources"]
-            route["profile"] = selected.get("profile")
-            for field in ("binding", "accountKey", "native"):
-                if field in selected:
-                    route[field] = copy.deepcopy(selected[field])
+            route, selected = self._choose(available, request, service, state, previous=previous or request.get("previous"),
+                                           independent=independent or request.get("independent", False))
             if not self.path.exists():
                 if required_index:
                     raise ValueError("bound worker registry disappeared during admission")
@@ -256,6 +234,29 @@ class Store:
             state["cursor"] = state["cursor"] + 1 if route.get("profile") else (routing.RUNTIMES.index(route["runtime"]) + 1) % len(routing.RUNTIMES)
             self._write(state)
             return {**copy.deepcopy(job), "created": True}
+
+    def _choose(self, available, request, service, state, *, previous=None, independent=False):
+        try:
+            route = routing.select(available, role=request["role"],
+                required_tools=request.get("requiredTools", ()), quality=service["quality"],
+                previous=previous, independent=independent, cursor=state["cursor"],
+                condition=request.get("condition", ""))
+        except ValueError as unavailable:
+            failure = routing.unavailable_failure(available)
+            if failure is not None:
+                from chef.workers.role_settings import RoutingError
+                raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
+            raise
+        selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route)
+                        and item.get("available") is True)
+        route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})
+        route["rolePriority"] = selected.get("rolePriority", 100)
+        if "sources" in selected:
+            route["sources"] = copy.deepcopy(selected["sources"])
+        for field in ("binding", "accountKey", "native"):
+            if field in selected:
+                route[field] = copy.deepcopy(selected[field])
+        return route, selected
 
     def _healthy_candidates(self, state, candidates, *, exclude=()):
         clock = time.time()
@@ -330,24 +331,10 @@ class Store:
             available = [{**item, "available": item.get("available") is True and item.get("accountKey") not in tried_accounts}
                          for item in available]
             try:
-                route = routing.select(available, role=request["role"],
-                    required_tools=request.get("requiredTools", ()), quality=service["quality"],
-                    independent=True, cursor=state["cursor"], condition=request.get("condition", ""))
-            except ValueError as unavailable:
+                route, selected = self._choose(available, request, service, state, independent=True)
+            except ValueError:
                 self._write(state)
-                failure = routing.unavailable_failure(available)
-                if failure is not None:
-                    from chef.workers.role_settings import RoutingError
-                    raise RoutingError(failure["errorCode"], failure.get("retryAfter"), failure.get("unavailable")) from unavailable
                 raise
-            selected = next(item for item in available if routing.candidate_key(item) == routing.candidate_key(route))
-            route.update({field: selected.get(field) for field in ("policy", "model", "effort", "profile")})
-            route["rolePriority"] = selected.get("rolePriority", 100)
-            if "sources" in selected:
-                route["sources"] = copy.deepcopy(selected["sources"])
-            for field in ("binding", "accountKey", "native"):
-                if field in selected:
-                    route[field] = copy.deepcopy(selected[field])
             job.update(route=route, updatedAt=now())
             if route.get("native", route["runtime"] == request["ownerRuntime"] and not request.get("managedExecution")):
                 job["status"] = "reserved"

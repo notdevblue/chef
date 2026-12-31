@@ -14,6 +14,7 @@ from chef.locations import PLUGIN_ROOT
 
 REJECTION_NAME = "startup-rejection.json"
 _MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".grok-plugin/plugin.json")
+_INSTALLS = {}
 
 
 class InstallMismatch(ValueError):
@@ -121,8 +122,14 @@ def _enabled_root(runtime, cwd, env):
 
 def install_of(runtime, cwd, env):
     """Return the enabled Chef root and manifest version for one runtime."""
-    root = Path(_enabled_root(runtime, cwd, env)).resolve()
-    return {"root": str(root), "version": manifest_version(root)}
+    from chef.infrastructure.native_inventory import HOME_VARIABLES
+
+    key = (runtime, os.path.realpath(cwd), execution_digest(),
+           tuple((name, env.get(variable)) for name, variable in HOME_VARIABLES.items()))
+    if key not in _INSTALLS:
+        root = Path(_enabled_root(runtime, cwd, env)).resolve()
+        _INSTALLS[key] = {"root": str(root), "version": manifest_version(root)}
+    return dict(_INSTALLS[key])
 
 
 def _bind_failure(runtime, env, detail):

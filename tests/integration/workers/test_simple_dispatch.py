@@ -90,8 +90,7 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     first_write = dispatch.execute(writer)
     assert first_write["status"] == "reserved"
     assert not mission.decide(host(root, writer, runtime, tool_use_id="write-b")).deny
-    with pytest.raises(ValueError, match="conflicts"):
-        dispatch.execute(writer)
+    assert dispatch.execute(writer)["key"] == first_write["key"]
     controller.launch_supervisor = original
     held_job = held["jobs"][0]
     Store(root / "state/sample/workers").finish(held_job["key"], held_job["token"], {"ok": True, "result": "held"})

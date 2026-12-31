@@ -261,20 +261,6 @@ def worker_state_denial(path, state, mission, files, cwd):
     return ""
 
 
-def writable_mission_nodes(state, mission, files, cwd):
-    """Real paths of assigned mission documents and their folders under the mission root."""
-    skip = set()
-    if not (state and mission and files and cwd):
-        return skip
-    base = Path(os.path.realpath(os.path.join(state, mission)))
-    for item in files:
-        target = Path(os.path.realpath(os.path.join(cwd, item)))
-        if worker_state_denial(str(target), state, mission, files, cwd):
-            continue
-        skip.update(os.path.normcase(str(path)) for path in (target, *target.parents) if base in path.parents)
-    return skip
-
-
 def read_only_write_denial(payload, data):
     if tool_policy.can(data["role"], "write"):
         return ""

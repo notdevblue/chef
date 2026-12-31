@@ -709,7 +709,7 @@ def checked_document(folder, name, text_snapshot):
     record = read_document(folder, name)
     contained_path(folder, name)
     if not matches_current_render(record, text_snapshot):
-        raise QuestionRecordError(f"생성 Markdown과 질문 JSON 불일치: {name}")
+        from chef.questions.check import refresh_markdown; refresh_markdown(folder, name, record, text_snapshot)
     validate_history_archive(history_path(folder, name), record)
     if record.get("detail_blocks"):
         detail = contained_path(folder, "details", name)

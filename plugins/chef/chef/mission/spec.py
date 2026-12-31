@@ -51,7 +51,7 @@ def attach(request, owner):
     found = load(os.path.join(owner["state"], owner["mission"]))
     if not found:
         return
-    path, text = found
+    path, _text = found
     project = request["project"]
     real = os.path.realpath(path)
     if inside_real_root(project, real):
@@ -62,10 +62,10 @@ def attach(request, owner):
         request["inputPaths"] = paths
     if request.get("role") == "researcher":
         return
-    block = text.strip()
     prompt = request.get("prompt") or ""
-    if block not in prompt:
-        request["prompt"] = f"{prompt.rstrip()}\n\n{block}\n" if prompt.strip() else f"{block}\n"
+    pointer = f"Confirmed spec: {path}"
+    if pointer not in prompt:
+        request["prompt"] = f"{prompt.rstrip()}\n\n{pointer}\n" if prompt.strip() else f"{pointer}\n"
 
 
 def context_json(folder, decisions):
@@ -73,7 +73,6 @@ def context_json(folder, decisions):
     payload = {"decisionSource": os.path.join(folder, DECISIONS_FILE)}
     if found:
         payload["specSource"] = found[0]
-        payload["spec"] = found[1]
         return payload
     payload["recentDecisions"] = [{"id": row["id"], "what": row["what"][:120]} for row in decisions[-4:]]
     return payload
@@ -82,6 +81,6 @@ def context_json(folder, decisions):
 def context_lines(folder, decisions):
     found = load(folder)
     if found:
-        path, text = found
-        return [f"확정 스펙: {path}", *text.strip().split("\n")]
+        path, _text = found
+        return [f"확정 스펙: {path}"]
     return [f"{row['id']}: {row['what'][:120]} → {row['chosen'][:180]}" for row in decisions[-4:]]

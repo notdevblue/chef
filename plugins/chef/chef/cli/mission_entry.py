@@ -504,18 +504,18 @@ def enter_locked(cwd, runtime, mode, session, mission, task, selected, *, force_
         from chef.health import service as health
 
         try:
-            checked = health.run(located.project, runtime, adapter=adapter, repair=True,
+            checked = health.run(located.project, runtime, adapter=adapter, repair=False,
                                  request={"ownerSession": session})
             if (force_takeover and mode == "resume" and checked["status"] == "busy"
                     and previous_active.id == mission):
                 from chef.mission import recovery
 
                 released = recovery.release_abandoned(located.project, previous_active, runtime, session)
-                checked = health.run(located.project, runtime, adapter=adapter, repair=True,
+                checked = health.run(located.project, runtime, adapter=adapter, repair=False,
                                      request={"ownerSession": session})
         except (OSError, ValueError, RuntimeError) as error:
             raise EntryError("project health: " + str(error)) from error
-        if checked["status"] not in ("healthy", "repaired"):
+        if checked["status"] not in ("healthy", "repaired", "stale"):
             response = {"schema": 1, "action": "needs-input", "message": "project health requires attention",
                         "health": health.public(checked)}
             if mode == "resume" and checked["status"] == "busy" and previous_active.id == mission:

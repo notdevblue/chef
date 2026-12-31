@@ -208,6 +208,12 @@ def inspect(args):
             workers["resolvedProfiles"] = {key: route["profiles"][key] for key in route["allowedProfiles"]}
         candidates = backends.candidates({**adapter, "workers": workers}, cwd, args.role,
                                          allowed_runtimes=route["allowedRuntimes"])
+        for candidate in candidates:
+            if candidate.get("available"):
+                try:
+                    backends.admit(candidate, cwd)
+                except (OSError, ValueError) as error:
+                    candidate.update(available=False, error=str(error))
         check_worker_hooks(candidates, cwd, role, workers)
         report["candidates"] = [{key: c[key] for key in ("runtime", "profile", "available", "error") if key in c}
                                 for c in candidates]
