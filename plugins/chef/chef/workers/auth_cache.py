@@ -1,4 +1,4 @@
-"""Short-TTL cache of successful auth and Codex writer-hook checks.
+"""Short-TTL cache of successful auth checks.
 
 Failures are never stored. Cache files hold no credentials, tokens, or CLI output.
 """
@@ -84,17 +84,3 @@ def store_auth(runtime, cwd, settings, executable):
     atomic_write_json(_path("auth", auth_identity(runtime, cwd, settings, executable)),
                       {"ok": True, "executable": executable, "account": account or "",
                        "expiresAt": time.time() + TTL_SECONDS, "implementation": execution_digest()}, durable=True)
-
-
-def hook_identity(executable, cwd, digest):
-    return {"executable": executable, "cwd": str(Path(cwd).resolve()), "digest": digest}
-
-
-def hit_hooks(executable, cwd, digest):
-    return _read(_path("hooks", hook_identity(executable, cwd, digest))) is not None
-
-
-def store_hooks(executable, cwd, digest):
-    atomic_write_json(_path("hooks", hook_identity(executable, cwd, digest)),
-                      {"ok": True, "digest": digest, "expiresAt": time.time() + TTL_SECONDS,
-                       "implementation": execution_digest()}, durable=True)

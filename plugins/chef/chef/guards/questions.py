@@ -617,11 +617,11 @@ def question_write_reason(payload, guard):
         _, script = unbundled[0]
         return (
             f'질문 쓰기에 허용되지 않는 실행 경로: "{script}". '
-            f'현재 번들의 "{BUNDLED_CLI}"로 question publish/answer/restore/render를 실행하세요.'
+            f'현재 번들의 "{UNIFIED_CLI}"로 question publish/answer/restore/render를 실행하세요.'
         )
     for target in targets:
         if protected_path(target, cwd, contexts, guard) or (
             target in subtrees and protected_tree(target, cwd, contexts, guard)
         ):
-            return f"질문 정본·생성본은 직접 쓰지 않음: {target}. 번들 mission_state.py question publish/answer/restore/render 를 사용할 것"
+            return f"질문 정본·생성본은 직접 쓰지 않음: {target}. {UNIFIED_CLI} question publish/answer/restore/render 를 사용할 것"
     return ""

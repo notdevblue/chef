@@ -9,6 +9,6 @@ description: "Execute or resume Grok project work. Handle S directly; coordinate
 
 1. Start or resume with the entry command in chef-mission.
 2. Read `grok-state snapshot` and `mission active`. Do not invent an id.
-3. An active mission, or M/L work, follows chef-mission. S without a mission is direct work. An explicit S mission uses `--force-tier`.
+3. An active mission, or M/L work, follows chef-mission. S without a mission is direct work. An explicit S mission opens with a warning.
 4. New design or scope needs approval. Submit, push, and deploy need their own approval.
 5. Write mission records through the mission and slot commands. Report the model and effort the child ran.

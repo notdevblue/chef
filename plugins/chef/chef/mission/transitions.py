@@ -133,10 +133,15 @@ def prepare(payload, data):
         if snapshot(checked_payload) != before:
             raise ValueError("transition inputs changed during the hook check")
         path = receipt_path(state, data["request"])
+        call = payload.get("tool_use_id") or payload.get("tool_call_id") or payload.get("call_id")
         if path.exists():
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if (call and saved.get("call") == call and saved.get("request") == data and not saved.get("consumed")
+                    and 0 <= time.time() - saved.get("createdAt", 0) <= TTL_SECONDS):
+                return mission.Outcome(messages=["Mission transition checked; ACTIVE is unchanged until the command executes"])
             raise ValueError("transition request was already prepared; use a fresh --request")
         make_private_directory(path.parent)
-        atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "request": data,
+        atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "request": data, "call": call,
                                  "payload": checked_payload, "before": before,
                                  "implementationDigest": execution_digest()}, durable=True)
     return mission.Outcome(messages=["Mission transition checked; ACTIVE is unchanged until the command executes"])

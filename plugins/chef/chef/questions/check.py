@@ -211,6 +211,32 @@ def answer_only_record(before, after):
     return bool(before and after and contract(before) == contract(after) and before.get("answers") != after.get("answers"))
 
 
+def answer_only_change(folder, name, old, new):
+    try:
+        return answer_only_record(_record_bytes(folder, name, old), _record_bytes(folder, name, new))
+    except (OSError, UnicodeError, ValueError, KeyError, TypeError, question_records.QuestionRecordError):
+        return False
+
+
+def _record_bytes(folder, name, raw):
+    if str(name).endswith(".json"):
+        return json.loads(raw.decode("utf-8"))
+    text = raw.decode("utf-8")
+    current = question_records.read_document(folder, Path(name).name)
+    if question_records.matches_current_render(current, text):
+        return current
+    for before in question_records.history_records(folder, current):
+        if question_records.matches_current_render(before, text):
+            return before
+    raise ValueError("unrecognized question render")
+
+
+def refresh_markdown(folder, name, record, text):
+    if not any(question_records.matches_current_render(item, text) for item in question_records.history_records(folder, record)):
+        raise question_records.QuestionRecordError(f"생성 Markdown과 질문 JSON 불일치: {name}")
+    question_records.write_text(question_records.contained_path(folder, name), question_records.render_document(record))
+
+
 def prose_length(text):
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     text = re.sub(r"(?m)^\s*\|.*(?:\n|$)", "", text)

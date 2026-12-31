@@ -76,7 +76,7 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
         assert not mission.decide(host(root, swarm, runtime, tool_use_id=call_id)).deny
         assert dispatch.main(swarm) == 0
         files.append(json.loads(capsys.readouterr().out)["resultFile"])
-    assert len(launches) == 5 and files[0] != files[1]
+    assert len(launches) == 3 and files[0] == files[1]
     held = {}
     original = controller.launch_supervisor
 
@@ -90,20 +90,17 @@ def test_three_units_need_only_short_calls_and_repeated_calls_collect(project, r
     first_write = dispatch.execute(writer)
     assert first_write["status"] == "reserved"
     assert not mission.decide(host(root, writer, runtime, tool_use_id="write-b")).deny
-    with pytest.raises(ValueError, match="conflicts"):
-        dispatch.execute(writer)
+    assert dispatch.execute(writer)["key"] == first_write["key"]
     controller.launch_supervisor = original
     held_job = held["jobs"][0]
     Store(root / "state/sample/workers").finish(held_job["key"], held_job["token"], {"ok": True, "result": "held"})
     assert not list((root / "state/sample").glob("*.json"))
     jobs = Store(root / "state/sample/workers").list()
-    assert len(jobs) == 6
+    assert len(jobs) == 4
     assert Store().list() == []
     spec = root / "state/sample/spec.md"
     spec.write_text("# Spec\n\nCount only ripe apples.\n", encoding="utf-8")
     retry = ["R1", "--role", "researcher", "--retry"]
-    assert "several jobs" in mission.decide(host(root, retry, runtime, tool_use_id="spec-retry")).deny
-    retry = ["R1", "--role", "researcher", "--retry", "--job", next(job["key"][:12] for job in jobs if job["request"]["unit"] == "R1")]
     assert not mission.decide(host(root, retry, runtime, tool_use_id="spec-retry")).deny
     capsys.readouterr()
     assert dispatch.main(retry) == 0

@@ -17,13 +17,13 @@ Gate approvals are `confirm-*` records. `ask-*` is only for questions between ga
 
 SessionStart repeats this section while a mission is ACTIVE.
 
-- Enter with `mission enter` before any project write. When the user asks for a mission, enter at any size; S opens with `--force-tier`.
-- The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role. The coordinator may apply answer-driven document edits, then one narrow re-review.
+- Enter with `mission enter` before any project write. When the user asks for a mission, enter at any size; S opens with a warning.
+- The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role. The coordinator may apply answer-driven document edits. An answer-only document change gets machine checks only; any other publish still needs review.
 - During a mission, delegate with `dispatch` only. Agent/Task is blocked (`mission_dispatch`). A host-disabled role is `runtime_disabled`. A model from another runtime is `foreign_model`.
-- An author does not judge its own work. The first confirm or plan publish gets machine checks plus one `reviewSmall` review. An answer-only republish gets machine checks only. Unchanged text reopens only for evidenced Medium+. Suggestions do not block and are not applied in the loop.
+- An author does not judge its own work. The first confirm or plan publish gets machine checks plus one `reviewSmall` review. An answer-only document change gets machine checks only; any other publish still needs review. Unchanged text reopens only for evidenced Medium+. Suggestions do not block and are not applied in the loop.
 - A, B, and C are the user's approvals. Do not skip or self-approve them. Do not infer approval of a gate or an irreversible action. Only the user waives a gate, for one mission, recorded with `decision add`.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
-- Three review rounds or a passed timebox: record a note and continue. Publishing still needs review.
+- Three review rounds or a passed timebox: record a note and continue. An answer-only document change gets machine checks only; any other publish still needs review.
 - After compaction, if this session still owns ACTIVE, skip `enter`/`resume` and guideline re-reads; run `mission context`.
 - When a user answer confirms or changes a rule, overwrite that topic in `spec.md`. Check `spec.md` and the premise path from `mission context` before asking or writing a design. Leave one-off operational notes out of it.
 
@@ -37,7 +37,7 @@ Confirm that another window is not still running before resume or close. Approve
 
 ## Transitions
 
-Run one `mission open`, `resume`, or `close` from the working root; flags are in `chef mission --help`. Hooks do not write ACTIVE. After a successful open, `chef mission init --tier <M|L> --goal "<goal>"`. S is one or two files and opens only with `--force-tier`. Ids are `YYYYMMDD-<slug>`.
+Run one `mission open`, `resume`, or `close` from the working root; flags are in `chef mission --help`. Hooks do not write ACTIVE. After a successful open, `chef mission init --tier <M|L> --goal "<goal>"`. S is one or two files and opens with a warning when the user asks for a mission. Ids are `YYYYMMDD-<slug>`.
 
 ## Records
 

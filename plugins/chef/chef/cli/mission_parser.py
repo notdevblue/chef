@@ -44,8 +44,8 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
 
     init = leaf(sub, "init", handlers.cmd_init)
     init.add_argument("--goal")
-    init.add_argument("--tier", help="S|M|L. S 는 --force-tier 없이는 거부, 없으면 경고")
-    init.add_argument("--force-tier", action="store_true", help="S 티어도 미션으로 연다(사용자가 원할 때만)")
+    init.add_argument("--tier", help="S|M|L. S 는 경고와 함께 열고, 없으면 경고")
+    init.add_argument("--force-tier", action="store_true", help="accepted for compatibility; S opens with a warning")
     leaf(sub, "status", handlers.cmd_status)
     context = leaf(sub, "context", handlers.cmd_context)
     context.add_argument("--json", action="store_true", help="compact current-state pointers for a resumed coordinator")

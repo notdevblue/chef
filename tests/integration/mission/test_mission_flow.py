@@ -60,10 +60,10 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert mission_state.main(["context"]) == 0
     shown = capsys.readouterr().out
-    assert str(spec) in shown and "Keep orchard counts in fruit.txt." in shown
+    assert str(spec) in shown and "Keep orchard counts in fruit.txt." not in shown
     assert mission_state.main(["context", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["specSource"] == str(spec) and "fruit.txt" in payload["spec"]
+    assert payload["specSource"] == str(spec) and "spec" not in payload
     assert payload["doing"] == ["M1"] and "failure" in payload and "staleReceipts" in payload and "held" in payload
     (root / "state" / "ACTIVE").write_text('{"id":"m1","session":"s1","runtime":"claude"}', encoding="utf-8")
     sessions = folder / "sessions.tsv"
@@ -105,7 +105,7 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert mission_state.main(["context"]) == 0
     context = capsys.readouterr().out
-    assert "confirm-B.md" in context and "fruit.txt" in context
+    assert "confirm-B.md" in context and str(spec) in context and "fruit.txt" not in context
     outcome = Outcome()
     mission_guard.close_mission(str(root / "state"), "m1", "s1", mission_guard.read_active(str(root / "state")), outcome)
     assert not outcome.deny

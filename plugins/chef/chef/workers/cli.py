@@ -174,14 +174,6 @@ def run_request(args):
     return _dispatch_options(args, request)
 
 
-def request_for_run(argv):
-    """Strict, read-only command preflight shared with policy extensions."""
-    args = argument_parser(strict=True).parse_args(argv)
-    request = run_request(args)
-    args.logical_role = controller.role_name(args.role)
-    return args, request
-
-
 def _dispatch_options(args, request):
     for field, name in (("mode", "mode"), ("profile", "profile"),
                         ("allowed_profile", "allowedProfiles"), ("stage", "stage")):

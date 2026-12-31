@@ -110,12 +110,7 @@ def tier_messages(args, mission_id):
     if tier not in MISSION_TIERS:
         raise StateError(f"--tier 는 S·M·L 중 하나: {tier}")
     if tier == "S":
-        if not getattr(args, "force_tier", False):
-            raise StateError(
-                f"S 티어는 미션으로 열지 않음({MISSION_TIERS['S']}). `mission_control.py close {mission_id} ...` 로 닫고 직접 처리할 것. "
-                "사용자가 미션을 원하면 `--force-tier`"
-            )
-        return ["경고: S 티어를 --force-tier 로 미션으로 엶"], tier
+        return [f"경고: S 티어({MISSION_TIERS['S']})를 사용자 요청으로 미션으로 엶"], tier
     return [], tier
 
 

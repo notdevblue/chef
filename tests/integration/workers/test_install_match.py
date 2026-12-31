@@ -117,6 +117,7 @@ def test_cross_runtime_compare_uses_the_host_inventory(tmp_path, monkeypatch):
     monkeypatch.setattr(native_inventory, "native_json", lambda *_args, **_kwargs: matching)
     monkeypatch.setattr(onboard, "read_host_json", lambda *_args: [
         {"name": "chef", "marketplace": "chef", "path": str(PLUGIN_ROOT), "enabled": True}])
+    releases._INSTALLS.clear()
     releases.require_compatible("claude", "grok", str(tmp_path), {})
     monkeypatch.setenv("GROK_HOME", str(tmp_path / "grok-home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude-home"))
