@@ -53,7 +53,7 @@ def role_name(role):
 
 def environment(runtime, cwd, settings=None):
     env = accounts.isolate_home(child_env(cwd), runtime)
-    for key in (context.ENV, "GROK_SESSION_ID", "GROK_HOOK_EVENT", "GROK_WORKSPACE_ROOT",
+    for key in (context.ENV, "CHEF_WORKER_SCRATCH", "CHEF_WORKER_EVIDENCE", "GROK_SESSION_ID", "GROK_HOOK_EVENT", "GROK_WORKSPACE_ROOT",
                 "CLAUDE_PROJECT_DIR", "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT", "PLUGIN_ROOT", "GROK_PLUGIN_ROOT",
                 "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_API_BASE", "XAI_API_KEY", "XAI_BASE_URL",
                 "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
@@ -602,20 +602,20 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
             "pluginRoot": str(PLUGIN_ROOT), "activeProfile": settings.get("activeProfile"),
             "cancelPath": str(owner.get("cancelPath") or durable_directory / "cancel.json")}
     data["readOperations"] = read_operations.bind(settings, cwd)
+    context.prepare_workspace(data, durable_directory)
     if role == "verifier" and owner.get("verification") and not supervised:
         from chef.workers.verification import invocation
 
         prompt += ("\nExecute the registered verification using exactly this argv: "
                    + json.dumps(invocation(data, python=data["readOperations"]["entrypoint"]["python"]), ensure_ascii=True)
-                   + ". The verification executor closes stdin; do not add shell input/output redirection, "
-                     "pipes, command chains or additional options. Return its receipt and observed result.")
+                   + ". The verification executor closes stdin; do not add shell input/output redirection, pipes, command chains or additional options. Return its receipt and observed result.")
     context_path.write_text(json.dumps(data), encoding="utf-8")
     context_path.chmod(0o600)
     if owner.get("lease"):
         from chef.workers.identity import bind_context
 
         bind_context(data)
-    env = python_environment({**environment(runtime, cwd, settings), context.ENV: str(context_path)},
+    env = python_environment({**environment(runtime, cwd, settings), context.ENV: str(context_path), **context.workspace_env(data)},
                              cache_root=directory / "interpreters")
     active_path = Path(owner["state"]) / "ACTIVE"
     protected = active_path.read_bytes()
@@ -624,8 +624,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
     if runtime == "grok" and role in ("dev-small", "dev-medium"):
         prompt += ("\nReturn one JSON object with summary and changes. Each change has path, beforeSha256, "
                    "and complete UTF-8 content. Use content:null to delete an existing assigned file. "
-                   "Renames require a deletion and creation with both exact assigned paths. "
-                   "The parent applies validated edit proposals. "
+                   "Renames require a deletion and creation with both exact assigned paths. The parent applies validated edit proposals. "
                    "Use only these exact assigned files and preimage hashes: " + json.dumps(before))
         if not native_schema:
             prompt = append_edit_schema(prompt)
@@ -637,7 +636,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
         argv = command(runtime, executable, role, config, cwd, directory, settings, worker_data=data,
                        json_schema=edits.SCHEMA if native_schema else False)
         def should_stop():
-            blocker = directory / "blocked.json"
+            blocker = durable_directory / "blocked.json"
             repeated = blocker.exists() and json.loads(blocker.read_text(encoding="utf-8")).get("count", 0) >= 2
             return repeated or bool(cancelled and cancelled())
 
@@ -667,20 +666,20 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
             if active_path.read_bytes() != protected:
                 raise ValueError("protected state changed during registered verification")
             prompt += ("\nChef already executed this unit's registered verification. Do not execute it again. "
-                       "Summarize the interpreter-owned evidence without changing its outcome: "
-                       + json.dumps(evidence, ensure_ascii=False))
+                       "Summarize the interpreter-owned evidence without changing its outcome: " + json.dumps(evidence, ensure_ascii=False))
         from chef.workers.identity import observed_session
 
         completed = result = None
         try:
             completed = execute(prompt)
-        except process.Cancelled:
-            blocker = directory / "blocked.json"
+        except process.Cancelled as error:
+            context.record_outputs(durable_directory, error.stdout, error.stderr)
+            blocker = durable_directory / "blocked.json"
             if not blocker.exists():
                 raise
             blocked = json.loads(blocker.read_text(encoding="utf-8"))
             return {"ok": False, "runtime": runtime, "errorCode": "guard_blocked", "error": blocked["reason"],
-                    "blocked": blocked, "result": "Stopped after repeated guard denials; inspect the recorded command and scope.",
+                    "blocked": blocked, "result": error.stdout or "Stopped after repeated guard denials; inspect the recorded command and scope.",
                     **({"verification": evidence} if evidence is not None else {})}
         result = parse_result(runtime, completed, role, final_message=bool(owner.get("structuredReview")))
         if evidence is not None:
@@ -717,5 +716,6 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
     finally:
         data["revoked"] = True
         context_path.write_text(json.dumps(data), encoding="utf-8")
+        context.clean_scratch(data)
         if temporary:
             temporary.cleanup()

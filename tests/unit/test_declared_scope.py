@@ -11,7 +11,8 @@ def test_existing_legacy_file_lists_are_exact_and_all_or_nothing(tmp_path):
     for cell in ("src/first.py,second.py", "src/first.py, second.py"):
         assert unit_scope.files(tmp_path, cell) == files
         assert unit_scope.declared_scope(tmp_path, cell) == [{"path": path, "kind": "file"} for path in files]
-    for cell in ("src/first.py,missing.py", "src/first.py, src/", "src/first.py, ../escape.py",
+    assert unit_scope.files(tmp_path, "src/first.py,missing.py") == ["src/first.py", "missing.py"]
+    for cell in ("src/first.py, src/", "src/first.py, ../escape.py",
                  "src/first.py,,second.py", "src/first.py,", "src/first.py,\tsecond.py"):
         assert unit_scope.files(tmp_path, cell) == []
     (tmp_path / "src/first.py,second.py").touch()
@@ -46,7 +47,7 @@ def test_declared_scope_1(tmp_path, capsys):
     rows = [
         ('test_json_arrays_remain_exact_file_declarations', [{}]),
         ('test_existing_plain_file_and_explicit_legacy_directories', [{}]),
-        ('test_clearly_named_legacy_new_file_is_exact_without_changing_file_dispatch', [{'value': value} for value in ['docs/new.txt', 'new.py', 'docs/README']]),
+        ('test_clearly_named_legacy_new_file_is_exact_for_file_dispatch', [{'value': value} for value in ['docs/new.txt', 'new.py', 'docs/README']]),
         ('test_legacy_comma_lists_preserve_each_declared_scope', [{'cell': cell, 'expected': expected} for cell, expected in [('src/,docs/', [{'path': 'src', 'kind': 'directory'}, {'path': 'docs', 'kind': 'directory'}]), ('src/feature.py,docs/guide.md', [{'path': 'src/feature.py', 'kind': 'file'}, {'path': 'docs/guide.md', 'kind': 'file'}]), ('src/,docs/guide.md', [{'path': 'src', 'kind': 'directory'}, {'path': 'docs/guide.md', 'kind': 'file'}]), ('first.txt,second.txt', [{'path': 'first.txt', 'kind': 'file'}, {'path': 'second.txt', 'kind': 'file'}])]]),
     ]
     table_root = tmp_path
@@ -70,15 +71,16 @@ def test_declared_scope_1(tmp_path, capsys):
                         for value in ("existing", "existing/", "planned/"):
                             assert unit_scope.declared_scope(tmp_path, value) == [{"path": value.rstrip("/"), "kind": "directory"}]
                         assert unit_scope.files(tmp_path, "existing/") == []
-                    if case_id == 'test_clearly_named_legacy_new_file_is_exact_without_changing_file_dispatch':
+                    if case_id == 'test_clearly_named_legacy_new_file_is_exact_for_file_dispatch':
                         value = values['value']
                         assert unit_scope.declared_scope(tmp_path, value) == [{"path": value, "kind": "file"}]
-                        assert unit_scope.files(tmp_path, value) == []
+                        assert unit_scope.files(tmp_path, value) == [value]
                     if case_id == 'test_legacy_comma_lists_preserve_each_declared_scope':
                         cell = values['cell']
                         expected = values['expected']
                         assert unit_scope.declared_scope(tmp_path, cell) == expected
-                        assert unit_scope.files(tmp_path, cell) == []
+                        files = [item["path"] for item in expected if item["kind"] == "file"]
+                        assert unit_scope.files(tmp_path, cell) == (files if len(files) == len(expected) else [])
 
 def test_declared_scope_2(tmp_path, capsys):
     # Each named row starts with a fresh directory, setup factory and patch scope.

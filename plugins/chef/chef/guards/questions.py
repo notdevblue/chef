@@ -446,6 +446,7 @@ def python_consumer(fragment, guard):
 
 
 def shell_targets(command, tool_name, cwd, guard):
+    from chef.guards.shell import redirect_target
     targets = []
     subtrees = []
     embedded = []
@@ -492,10 +493,9 @@ def shell_targets(command, tool_name, cwd, guard):
         cwd = changed_directory(tokens, cwd)
         target_start, subtree_start = len(targets), len(subtrees)
         for index, token in enumerate(raw_tokens[:-1]):
-            if re.fullmatch(r"(?:\d|\*)?>>?", token):
-                successor = matches[index + 1]
-                if matches[index].end() != successor.start() or not re.fullmatch(r"&[0-9]+", successor[0]):
-                    targets.append(tokens[index + 1])
+            target = redirect_target(raw_tokens, matches, index)
+            if target:
+                targets.append(target)
         executable = re.split(r"[\\/]", tokens[0])[-1].casefold()
         if PYTHON_NAME.fullmatch(executable) and "-c" in tokens:
             index = tokens.index("-c") + 1

@@ -113,7 +113,7 @@ def ownership(request, *, brief=False):
              "state": state, "unitContract": binding, "docKey": row.get("docs", ""),
              "files": row["files"]}
     if adapter.get("taskContracts"):
-        owner["taskScopeFiles"] = unit_scope.files(project, row["files"])
+        owner["taskScopeFiles"] = unit_scope.dispatch_files(project, row["files"])
     if brief:
         owner["brief"] = {field: row[field] for field in ("goal", "done", "human")}
     return adapter, owner
@@ -154,8 +154,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     request["unitContract"] = owner["unitContract"]
     extra = review_results.prepare(request, owner, adapter.get("verify") or {}, prompt)
     followup = request.get("reviewBinding", {}).get("followup")
-    brief = owner.pop("brief", {})
-    request["prompt"] = mission_spec.task_delta(request["role"], brief, extra) if reuse and not followup else extra
+    request["prompt"] = extra.strip() if reuse and not followup else extra
     mission_spec.assemble(request, owner, adapter)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):

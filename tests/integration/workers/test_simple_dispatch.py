@@ -330,3 +330,29 @@ def test_unaccepted_readonly_work_can_retry_and_accepted_writes_need_inspection(
     pending = dispatch.execute(writer)
     assert controller.supervise(pending["key"], pending["token"], store=held["store"])["status"] == "needs-inspection"
 
+
+def test_dispatch_rejects_protected_or_directory_unit_files(project):
+    root, launches = project
+    folder = root / "state/sample"
+    (folder / "verification").mkdir()
+    text = (folder / "units.tsv").read_text(encoding="utf-8")
+    (folder / "units.tsv").write_text(text.replace('["fruit.txt"]', "fruit.txt,state/sample/verification/", 1),
+                                      encoding="utf-8")
+    denied = mission.decide(host(root, ["R1", "--role", "dev-small"], tool_use_id="bad-files")).deny
+    assert denied and "verification" in denied
+    assert launches == []
+
+
+def test_dispatch_rejects_unresolved_adapter_placeholder(project):
+    root, launches = project
+    path = root / ".claude/orchestrator/adapter.json"
+    adapter = json.loads(path.read_text(encoding="utf-8"))
+    adapter["workers"] = {"readOnlyQueries": {"catalog": {
+        "command": [sys.executable, "query.py"],
+        "authorityFiles": {"{slot}/policy.json": "generated"},
+    }}}
+    path.write_text(json.dumps(adapter), encoding="utf-8")
+    denied = mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="unresolved-slot")).deny
+    assert denied and "slot" in denied and "readOnlyQueries" in denied
+    assert launches == []
+

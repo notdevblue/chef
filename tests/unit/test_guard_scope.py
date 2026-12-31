@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from chef.guards import commands, mission
+from chef.guards import policy as guard_policy
 from chef.infrastructure.fingerprints import execution_digest, implementation_digest
 from chef.verification import execution
 from chef.workers import context
@@ -104,6 +105,17 @@ def test_bounded_read_permission_2(tmp_path, capsys):
                         data = {"phase": "work", "contextPath": str(tmp_path / "context.json")}
                         payload = {"han_worker": data, "tool_input": {"command": "a denied operation"}}
                         context.acknowledge(payload, "outside assigned files")
+                        guard_policy.command_denial(
+                            [sys.executable, "-c", "import time; time.sleep(1)"],
+                            {}, str(tmp_path), timeout=0.05)
+                        assert guard_policy.timed_out()
+                        context.acknowledge(payload, "outside assigned files")
+                        first = json.loads((tmp_path / "blocked.json").read_text())
+                        assert first["count"] == 1 and first["command"] == "a denied operation"
+                        assert first["paths"] == []
                         context.acknowledge(payload, "outside assigned files")
                         result = json.loads((tmp_path / "blocked.json").read_text())
-                        assert result == {"count": 2, "command": "a denied operation", "reason": "outside assigned files"}
+                        assert result["count"] == 2 and result["reason"] == "outside assigned files"
+                        context.acknowledge(payload, "worker write is outside the assigned files")
+                        reset = json.loads((tmp_path / "blocked.json").read_text())
+                        assert reset["count"] == 1

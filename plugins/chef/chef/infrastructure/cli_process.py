@@ -13,7 +13,9 @@ MAX_OUTPUT = 4 * 1024 * 1024
 
 
 class Cancelled(RuntimeError):
-    pass
+    def __init__(self, message="", stdout="", stderr=""):
+        super().__init__(message)
+        self.stdout, self.stderr = stdout, stderr
 
 
 class CleanupUncertain(RuntimeError):
@@ -348,7 +350,8 @@ def run(argv, prompt, *, cwd, env, timeout=None, cancelled=None, on_start=None, 
                 if complete(bytes(output[0])):
                     break
             if cancelled and cancelled():
-                raise Cancelled("worker cancelled or ownership lost")
+                captured = [value.decode("utf-8", "replace") for value in output] if text else [bytes(value) for value in output]
+                raise Cancelled("worker cancelled or ownership lost", captured[0], captured[1] if len(captured) > 1 else "")
             remain = None if deadline is None else deadline - time.monotonic()
             if remain is not None and remain <= 0:
                 raise subprocess.TimeoutExpired(argv, timeout)

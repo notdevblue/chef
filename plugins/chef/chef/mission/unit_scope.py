@@ -1,10 +1,32 @@
 """Read file paths from a unit brief without treating prose as write scope."""
 
 import json
+import os
 import re
 from pathlib import Path, PureWindowsPath
 
 from chef.infrastructure.paths import inside_real_root
+
+CONTROL_DIRS = frozenset(("questions", "workers", "contracts", "briefs", "verification"))
+CONTROL_DETAILS = frozenset(("history", "dispatch"))
+
+
+def mission_control_file(folder, path):
+    """True when a mission-relative path is Chef-owned state, control, or metadata."""
+    try:
+        relative = Path(os.path.relpath(os.path.realpath(path), os.path.realpath(folder)))
+    except ValueError:
+        return True
+    parts = tuple(part.casefold() for part in relative.parts)
+    if not parts or parts[0] == "..":
+        return True
+    name = parts[-1]
+    return (len(parts) == 1 or parts[0] in CONTROL_DIRS
+            or (parts[0] == "details" and len(parts) > 1 and parts[1] in CONTROL_DETAILS)
+            or name.startswith("allow-once") or name.endswith((".lock", ".gate"))
+            or (name.endswith(".json") and (parts[0] == "ref" or name.startswith("dispatch-inspection-")))
+            or (name.startswith(("confirm-", "ask-")) and (name.endswith(".md") or (name.endswith(".json") and parts[0] != "drafts"))))
+
 
 
 def _entry(root, entry):
@@ -144,26 +166,20 @@ def validate_review(folder, unit, receipt_path, review_path, current=None, proje
 
 
 def files(project, cell):
-    if not isinstance(cell, str):
+    scope = declared_scope(project, cell)
+    if not scope or any(item["kind"] != "file" for item in scope):
         return []
-    root = Path(project).resolve()
-    structured = cell.startswith("[")
-    try:
-        entries = json.loads(cell) if structured else _legacy_files(root, cell)
-    except ValueError:
+    return [item["path"] for item in scope]
+
+
+def dispatch_files(project, cell):
+    from chef.mission.contracts import NONE_CELL
+    if cell in ("", NONE_CELL):
         return []
-    if not isinstance(entries, list):
-        return []
-    result = []
-    for entry in entries:
-        checked = _entry(root, entry)
-        if checked is None:
-            return []
-        value, target = checked
-        if target.is_dir() or (not structured and not target.is_file()):
-            return []
-        result.append(value)
-    return list(dict.fromkeys(result))
+    names = files(project, cell)
+    if not names:
+        raise ValueError("unit files must be declared relative files, including files that do not exist yet")
+    return names
 
 
 def _legacy_entries(cell):
@@ -173,29 +189,31 @@ def _legacy_entries(cell):
     return entries if all(entries) else []
 
 
-def _legacy_files(root, cell):
-    parts = _legacy_entries(cell)
-    if len(parts) < 2:
-        return [cell]
-    whole = _entry(root, cell)
-    if whole is not None and whole[1].is_file():
-        # Preserve the previously valid single-file spelling. The writer can
-        # select both interpretations explicitly via a JSON array.
-        return [cell]
-    return parts
-
-
 def declared_scope(project, cell):
     """Read exact unit files or literal legacy file and directory declarations.
 
-    File dispatch keeps using ``files``. Extensions validating an existing unit
-    may preserve an explicit directory or clearly named creation target without
-    guessing prose or globs. Ambiguous new names require a structured file list.
+    ``files`` returns the same file paths. Directories stay on this reader so
+    dispatch can reject them. Clearly named creation targets are files even
+    before they exist. Ambiguous new names require a structured file list.
     """
     if not isinstance(cell, str):
         return []
     if cell.startswith("["):
-        return [{"path": value, "kind": "file"} for value in files(project, cell)]
+        try:
+            entries = json.loads(cell)
+        except ValueError:
+            return []
+        if not isinstance(entries, list):
+            return []
+        root, result = Path(project).resolve(), []
+        for entry in entries:
+            checked = _entry(root, entry)
+            if checked is None or checked[1].is_dir():
+                return []
+            scope = {"path": checked[0], "kind": "file"}
+            if scope not in result:
+                result.append(scope)
+        return result
     root = Path(project).resolve()
     result = []
     exact = _entry(root, cell)

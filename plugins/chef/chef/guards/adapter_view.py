@@ -94,6 +94,16 @@ def expand_slot_fields(adapter, project):
     """Expand slot tokens in the shared command and path fields."""
     found = slot_identity(project)
     if found is None or not isinstance(adapter, dict):
+        if project and isinstance(adapter, dict):
+            workers = adapter.get("workers") if isinstance(adapter.get("workers"), dict) else {}
+            health = adapter.get("health") if isinstance(adapter.get("health"), dict) else {}
+            guard = adapter.get("guard") if isinstance(adapter.get("guard"), dict) else {}
+            for value, key in ((workers.get("readOnlyQueries"), "workers.readOnlyQueries"),
+                               (workers.get("guardCommand"), "workers.guardCommand"),
+                               (workers.get("roleDefinitions"), "workers.roleDefinitions"),
+                               (health.get("providers"), "health.providers"),
+                               (guard.get("missionPolicyCommand"), "guard.missionPolicyCommand")):
+                _unresolved(value, key)
         return adapter
     folder, _name = found
     try:
@@ -124,3 +134,21 @@ def expand_slot_fields(adapter, project):
 
         raise GuardOff("슬롯 경로가 겹침: " + str(error)) from error
     return adapter
+
+
+def _unresolved(value, key):
+    if isinstance(value, dict):
+        for name, item in value.items():
+            child = f"{key}.{name}" if key else str(name)
+            _unresolved(name, child)
+            _unresolved(item, child)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _unresolved(item, f"{key}[{index}]")
+    elif isinstance(value, str):
+        try:
+            expand_tokens(value, {})
+        except MissingToken as error:
+            from chef.guards.adapters import GuardOff
+            raise GuardOff(f"{key} still contains unresolved placeholder {{{error.names[0]}}}") from error
+

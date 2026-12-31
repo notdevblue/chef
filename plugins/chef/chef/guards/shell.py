@@ -1,5 +1,6 @@
 """guards / shell."""
 
+import os
 import re
 
 from chef.guards.contracts import (
@@ -110,6 +111,30 @@ def unquote(value):
     if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
         return value[1:-1]
     return value
+
+
+FD_DUP = re.compile(r"&[0-9]*-?$")
+REDIRECT = re.compile(r"(?:\d|\*)?>>?$")
+SINK_NAMES = frozenset({"/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr", "nul", "$null", "nul:"})
+
+
+def sink_target(path):
+    folded = str(path).strip().strip("\"'").replace("\\", "/").casefold().rstrip("/")
+    if len(folded) >= 2 and (folded[1] == ":" or (
+            folded[0] == "/" and folded[1].isalpha() and (len(folded) == 2 or folded[2] == "/"))):
+        folded = folded[2:]
+    return folded in SINK_NAMES or (os.name == "nt" and folded.rsplit("/", 1)[-1] in {"nul", "$null"})
+
+
+def redirect_target(raw_tokens, matches, index):
+    if not REDIRECT.fullmatch(raw_tokens[index]):
+        return ""
+    successor = matches[index + 1]
+    target = unquote(successor[0])
+    adjacent = matches[index].end() == successor.start()
+    if adjacent and FD_DUP.fullmatch(successor[0]) or sink_target(target) or FD_DUP.fullmatch(target):
+        return ""
+    return target
 
 
 def substitute(fragment, variables):

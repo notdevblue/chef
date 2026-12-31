@@ -185,6 +185,17 @@ def test_claude_projects_native_permissions_without_their_unrelated_hooks(tmp_pa
     assert "Bash(secret *)" in permissions["deny"] and permissions["ask"] == ["Bash(prompt *)"]
     assert "unrelated-native-hook" not in json.dumps(effective)
     assert set(effective["hooks"]) == {"SessionStart", "PreToolUse"}
+    adapter = tmp_path / ".claude/orchestrator"
+    adapter.mkdir(parents=True)
+    (adapter / "adapter.json").write_text(json.dumps({
+        "schema": 1, "verify": {"coordinatorChecks": [
+            {"grade": "lint", "commands": [{"argv": ["python", "crate_lint.py"], "cwd": ".",
+                                           "tools": {"python": "0" * 64}}]}]},
+    }), encoding="utf-8")
+    backends.command("claude", "native", "dev-small", config, str(tmp_path), tmp_path, {})
+    allowed = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+    assert any(rule.endswith("(python crate_lint.py)") for rule in allowed)
+    assert "Bash(secret *)" in json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
 
 @pytest.mark.parametrize("pre_tool_trust", ("trusted", "untrusted"))
 def test_codex_native_writer_hook_trust_is_separate_from_startup(pre_tool_trust):
@@ -304,6 +315,11 @@ def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scope
     shell = {"cwd": data["cwd"], "session_id": "native", "tool_name": "PowerShell", "tool_input": {"command": "build.cmd", "workdir": ".."}}
     edit = {**shell, "tool_name": "Write", "tool_input": {"file_path": "other.txt"}}
     assert context.denial(context.normalize(shell, "codex")) == "" and "outside the assigned files" in context.denial(context.normalize(edit, "codex"))
+    shell["tool_input"]["command"] = "echo hi > other.txt"
+    assert context.denial(context.normalize(shell, "codex"))
+    shell["tool_input"]["command"] = "echo hi > assigned.txt"
+    assert context.denial(context.normalize(shell, "codex")) == ""
+    shell["tool_input"]["command"] = "build.cmd"
     edit["tool_input"]["file_path"] = "assigned.txt"
     assert context.denial(context.normalize(edit, "codex")) == "" and not calls
     assigned = "state/garden/drafts/q1.json"

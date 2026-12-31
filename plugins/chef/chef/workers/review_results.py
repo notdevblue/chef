@@ -1,7 +1,6 @@
 """Bind a structured review result to the verified inputs and review history."""
 
 import json
-import re
 from pathlib import Path
 
 from chef.infrastructure.paths import inside_real_root, same_path
@@ -12,6 +11,7 @@ from chef.mission.storage import read_table, require_unit, write_text
 from chef.verification import execution, receipts, references, reviews
 from chef.verification.contracts import VerificationError, file_hash, read_json
 from chef.verification.scope import followup_diff
+from chef.workers.edits import proposal_text
 
 REVIEW_ROLES = {"code-reviewer", "reviewer-small"}
 KINDS = ("unit", "integration")
@@ -102,11 +102,8 @@ def prepare(request, owner, settings, prompt):
 def payload(result):
     value = result.get("review", result.get("result"))
     if isinstance(value, str):
-        fenced = re.fullmatch(r"\s*`{3}(?:json)?[ \t]*\r?\n(.*?)\r?\n`{3}\s*", value, re.DOTALL | re.IGNORECASE)
-        if fenced:
-            value = fenced[1]
         try:
-            value = json.loads(value)
+            value = json.loads(proposal_text(value))
         except ValueError as error:
             raise VerificationError("reviewer must return a structured JSON result") from error
     if (not isinstance(value, dict) or type(value.get("schema")) is not int or value["schema"] != 1

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from chef.guards import questions, shell
+from chef.guards.shell import sink_target
 from chef.guards.commands import classify_p4, control_invocation, single_command_tokens
 from chef.guards.p4 import p4_invocation, p4c_as_p4
 
@@ -50,7 +51,8 @@ def _explicit_paths(stages):
 
 def mutation_paths(command, tool, cwd):
     """Resolve supported explicit shell writes. Executable internals are opaque."""
-    return questions.shell_targets(command, tool, str(cwd), shell)
+    writes, trees = questions.shell_targets(command, tool, str(cwd), shell)
+    return [path for path in writes if not sink_target(path)], [path for path in trees if not sink_target(path)]
 
 
 def analyze_shell(command, tool, cwd):

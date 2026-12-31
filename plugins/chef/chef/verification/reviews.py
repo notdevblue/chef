@@ -128,6 +128,12 @@ def structured_findings(path, history, status, findings_count, fixed_count, *, r
         if require_structured:
             if finding.get("severity") not in SEVERITIES:
                 raise VerificationError("지적 severity is required")
+            evidence = finding.get("evidence")
+            if isinstance(evidence, dict):
+                evidence_path, location = evidence.get("path"), evidence.get("location")
+                if (isinstance(evidence_path, str) and evidence_path.strip()
+                        and location not in (None, "") and str(location).strip()):
+                    finding["evidence"] = evidence_path.strip() + ":" + str(location).strip()
             if not isinstance(finding.get("evidence"), str) or not finding["evidence"].strip():
                 raise VerificationError("지적 evidence (path and location) is required")
         if not isinstance(finding.get("reason"), str) or not finding["reason"].strip():

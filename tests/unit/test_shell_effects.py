@@ -27,8 +27,13 @@ def test_explicit_output_is_a_write(command, tmp_path, monkeypatch):
         lambda path: ntpath.splitdrive(str(tmp_path))[0] + path.replace('/', '\\')
     )
     assert posix('echo hi > /tmp/out.txt', 'Bash', tmp_path).writes == (rooted('/tmp/out.txt'),)
-    assert posix('echo hi > /dev/null', 'Bash', tmp_path).writes == (rooted('/dev/null'),)
+    assert posix('echo hi > /dev/null', 'Bash', tmp_path).writes == ()
+    assert posix('echo hi 2>/dev/null', 'Bash', tmp_path).writes == ()
+    assert posix('echo hi 2>&1', 'Bash', tmp_path).writes == ()
+    assert posix('echo "a > b"', 'Bash', tmp_path).writes == ()
+    assert posix('echo hi 2>NUL', 'Bash', tmp_path).writes == ()
     assert posix('echo hi > rel.txt', 'Bash', tmp_path).writes == (str(tmp_path / 'rel.txt'),)
+    assert posix('echo hi > /tmp/project/dev/null', 'Bash', tmp_path).writes == (rooted('/tmp/project/dev/null'),)
     sed = posix('sed -i s/a/b/ a.cs', 'Bash', tmp_path).writes
     assert sed == (str(tmp_path / 'a.cs'),)
     if os.name != 'nt':
@@ -45,6 +50,8 @@ def test_explicit_output_is_a_write(command, tmp_path, monkeypatch):
     assert posix('cd /d/Projects/garden && echo hi > notes.txt', 'Bash', r'D:\Other').writes == drive
     assert posix('echo hi > notes.txt', 'Bash', garden).writes == drive
     assert posix('sed -i s/a/b/ a.cs', 'Bash', garden).writes == (r'D:\Projects\garden\a.cs',)
+    assert posix('cd /d/Projects/garden 2>/dev/null; pwd', 'Bash', garden).writes == ()
+    assert posix('echo hi 2>NUL', 'Bash', garden).writes == ()
 
 
 @pytest.mark.parametrize('command', [
