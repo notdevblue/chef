@@ -1,5 +1,6 @@
 """Construct a worker request from the current owner's saved mission unit."""
 
+import os
 from pathlib import Path
 
 from chef.guards import mission
@@ -29,8 +30,15 @@ def build(args):
     _, owner = controller.ownership(request, brief=True)
     request["unitContract"] = owner["unitContract"]
     role = controller.role_name(args.role)
-    stored_files = [item["path"] for item in unit_scope.declared_scope(located.project, owner["files"])
-                    if item["kind"] == "file"]
+    declared = unit_scope.declared_scope(located.project, owner["files"])
+    stored_files = [item["path"] for item in declared if item["kind"] == "file"]
+    from chef.workers.context import worker_state_denial
+    rejected = [item["path"] for item in declared if item["kind"] != "file"] + [
+        name for name in stored_files
+        if worker_state_denial(os.path.realpath(os.path.join(located.project, name)),
+                               owner["state"], owner.get("mission"), [name], located.project)]
+    if rejected:
+        raise ValueError("unit files cannot include protected or directory paths: " + ", ".join(rejected))
     if role not in controller.READ_ONLY:
         if not stored_files:
             raise ValueError("unit files must be declared relative files, including files that do not exist yet; "

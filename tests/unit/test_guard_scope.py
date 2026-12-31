@@ -104,6 +104,13 @@ def test_bounded_read_permission_2(tmp_path, capsys):
                         data = {"phase": "work", "contextPath": str(tmp_path / "context.json")}
                         payload = {"han_worker": data, "tool_input": {"command": "a denied operation"}}
                         context.acknowledge(payload, "outside assigned files")
+                        context.acknowledge(payload, "guard timeout")
+                        first = json.loads((tmp_path / "blocked.json").read_text())
+                        assert first["count"] == 1 and first["command"] == "a denied operation"
+                        assert first["paths"] == []
                         context.acknowledge(payload, "outside assigned files")
                         result = json.loads((tmp_path / "blocked.json").read_text())
-                        assert result == {"count": 2, "command": "a denied operation", "reason": "outside assigned files"}
+                        assert result["count"] == 2 and result["reason"] == "outside assigned files"
+                        context.acknowledge(payload, "worker write is outside the assigned files")
+                        reset = json.loads((tmp_path / "blocked.json").read_text())
+                        assert reset["count"] == 1

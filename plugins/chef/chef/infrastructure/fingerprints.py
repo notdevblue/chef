@@ -1,6 +1,8 @@
 """Identify the complete implementation, including extracted dependencies."""
 
 import hashlib
+import json
+import tempfile
 from pathlib import Path
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -12,10 +14,42 @@ def implementation_digest(root=None, *, excludes=()):
         cached = _DEFAULT.get(excludes)
         if cached is not None:
             return cached
-        value = _digest(PACKAGE_ROOT, excludes)
+        value = _cached_digest(PACKAGE_ROOT, excludes)
         _DEFAULT[excludes] = value
         return value
     return _digest(Path(root), excludes)
+
+
+def _stamp(root, excludes):
+    rows = []
+    for path in sorted(root.rglob("*.py")):
+        if any(path.is_relative_to(root / name) for name in excludes):
+            continue
+        info = path.stat()
+        rows.append((path.relative_to(root).as_posix(), info.st_mtime_ns, info.st_size))
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _stamp_path(root, excludes):
+    key = hashlib.sha256(f"{root.resolve()}|{','.join(excludes)}".encode("utf-8")).hexdigest()
+    return Path(tempfile.gettempdir()) / f"chef-digest-{key}"
+
+
+def _cached_digest(root, excludes):
+    stamp = _stamp(root, excludes)
+    path = _stamp_path(root, excludes)
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if saved.get("stamp") == stamp and isinstance(saved.get("digest"), str):
+            return saved["digest"]
+    except (OSError, ValueError, TypeError):
+        pass
+    digest = _digest(root, excludes)
+    try:
+        path.write_text(json.dumps({"stamp": stamp, "digest": digest}), encoding="utf-8")
+    except OSError:
+        pass
+    return digest
 
 
 def _digest(root, excludes):

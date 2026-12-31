@@ -180,6 +180,7 @@ def assemble(request, owner, adapter):
     if (adapter.get("rolePolicy") or {}).get("noDelegation"):
         limits.append("Do not delegate.")
     blocks.append("Limits: " + " ".join(limits))
+    blocks.append("Scratch: CHEF_WORKER_SCRATCH. Evidence: CHEF_WORKER_EVIDENCE.")
     verify = adapter.get("verify") if isinstance(adapter.get("verify"), dict) else {}
     grades = list(dict.fromkeys([*(contract.get("verifyGrades") or []), *(verify.get("grades") or [])]))
     if grades:

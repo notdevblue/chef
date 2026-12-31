@@ -304,6 +304,11 @@ def test_ordinary_shell_workdir_is_a_host_decision_but_structured_write_is_scope
     shell = {"cwd": data["cwd"], "session_id": "native", "tool_name": "PowerShell", "tool_input": {"command": "build.cmd", "workdir": ".."}}
     edit = {**shell, "tool_name": "Write", "tool_input": {"file_path": "other.txt"}}
     assert context.denial(context.normalize(shell, "codex")) == "" and "outside the assigned files" in context.denial(context.normalize(edit, "codex"))
+    shell["tool_input"]["command"] = "echo hi > other.txt"
+    assert context.denial(context.normalize(shell, "codex"))
+    shell["tool_input"]["command"] = "echo hi > assigned.txt"
+    assert context.denial(context.normalize(shell, "codex")) == ""
+    shell["tool_input"]["command"] = "build.cmd"
     edit["tool_input"]["file_path"] = "assigned.txt"
     assert context.denial(context.normalize(edit, "codex")) == "" and not calls
     assigned = "state/garden/drafts/q1.json"
