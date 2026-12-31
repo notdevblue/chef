@@ -116,14 +116,11 @@ def doc_list(value, label):
     return list(value)
 
 
-def required_docs_decl(adapter):
-    value = adapter.get("requiredDocs") if isinstance(adapter, dict) else None
-    return [] if value is None else doc_list(value, "requiredDocs")
-
-
 def selected_doc_paths(adapter, request):
+    declared = adapter.get("requiredDocs") if isinstance(adapter, dict) else None
     contract = request.get("taskContract") if isinstance(request.get("taskContract"), dict) else {}
-    return list(dict.fromkeys([*required_docs_decl(adapter), *(contract.get("requiredDocs") or [])]))
+    return list(dict.fromkeys([*([] if declared is None else doc_list(declared, "requiredDocs")),
+                               *(contract.get("requiredDocs") or [])]))
 
 
 def apply_requirements(adapter, requirements=None):
@@ -134,7 +131,8 @@ def apply_requirements(adapter, requirements=None):
     Unrelated verification settings and optional grades are preserved.
     """
     contracts = task_contracts(adapter)
-    required_docs_decl(adapter)
+    if isinstance(adapter, dict) and adapter.get("requiredDocs") is not None:
+        doc_list(adapter["requiredDocs"], "requiredDocs")
     combined = combine_requirements([adapter.get("requirements", {}), *(requirements or [])])
     required = list(dict.fromkeys([*combined.get("verifyGrades", []),
                                   *(grade for contract in contracts.values() for grade in contract.get("verifyGrades", []))]))

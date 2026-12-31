@@ -3,9 +3,11 @@
 import os
 from pathlib import Path
 
+from chef.infrastructure import configuration
 from chef.infrastructure.paths import inside_real_root
 from chef.mission.contracts import DECISIONS_FILE, SPEC_FILE, TEMPLATES_DIR
 from chef.mission.storage import read_text
+from chef.roles.contracts import selected_doc_paths
 
 
 def load(folder):
@@ -27,7 +29,6 @@ def needs_update(folder):
 
 
 def premise_path(project, runtime, adapter):
-    from chef.infrastructure import configuration
     try:
         located = configuration.locate(project, runtime)
     except (OSError, ValueError):
@@ -50,20 +51,24 @@ def sources(folder, values):
 DOC_CAP = 24000
 
 
+def add_project_input(request, path):
+    project, real = request["project"], os.path.realpath(path)
+    if not inside_real_root(project, real):
+        return
+    relative = Path(os.path.relpath(real, os.path.realpath(project))).as_posix()
+    paths = list(request.get("inputPaths") or [])
+    if relative not in paths:
+        paths.append(relative)
+    request["inputPaths"] = paths
+
+
 def resolve_doc(path, project, adapter_dir):
-    if os.path.isabs(path):
-        return os.path.normpath(path)
-    for root in (adapter_dir, project):
-        candidate = os.path.normpath(os.path.join(root, path))
-        if os.path.isfile(candidate):
-            return candidate
-    return os.path.normpath(os.path.join(adapter_dir, path))
+    roots = ("",) if os.path.isabs(path) else (adapter_dir, project)
+    found = [os.path.normpath(os.path.join(root, path) if root else path) for root in roots]
+    return next((item for item in found if os.path.isfile(item)), found[0])
 
 
 def inline_required_docs(request, owner, adapter):
-    from chef.infrastructure import configuration
-    from chef.roles.contracts import selected_doc_paths
-
     paths = selected_doc_paths(adapter, request)
     if not paths:
         return
@@ -73,47 +78,36 @@ def inline_required_docs(request, owner, adapter):
               "Inlined project rules take precedence over existing code precedent and must be followed."]
     if request.get("role") in {"code-reviewer", "reviewer-small"}:
         blocks.append("Check the change against these required docs. Cite the doc path on each rule_violation finding.")
-    inputs = list(request.get("inputPaths") or [])
     for declared in paths:
         resolved = resolve_doc(declared, project, adapter_dir)
         if not os.path.isfile(resolved):
             raise ValueError("required doc is missing: " + resolved)
-        text, note = Path(resolved).read_text(encoding="utf-8"), "[truncated required doc: " + resolved + "]"
-        if remaining <= 0:
+        text, note = read_text(resolved), "[truncated required doc: " + resolved + "]"
+        if remaining <= 0 or len(text) > remaining:
+            if remaining > 0:
+                blocks.extend(("--- " + resolved + " ---", text[:remaining]))
             blocks.append(note)
-        elif len(text) > remaining:
-            blocks.extend(("--- " + resolved + " ---", text[:remaining], note))
             remaining = 0
         else:
             blocks.extend(("--- " + resolved + " ---", text.rstrip()))
             remaining -= len(text)
-        real = os.path.realpath(resolved)
-        if inside_real_root(project, real):
-            relative = Path(os.path.relpath(real, os.path.realpath(project))).as_posix()
-            if relative not in inputs:
-                inputs.append(relative)
-    request["inputPaths"] = inputs
+        add_project_input(request, resolved)
     prompt = request.get("prompt") or ""
     if blocks[0] not in prompt:
         body = "\n".join(blocks)
         request["prompt"] = f"{body}\n\n{prompt.lstrip()}" if prompt.strip() else f"{body}\n"
 
 
-def attach(request, owner, adapter=None, followup=False):
+def attach(request, owner, adapter, followup=False):
     found = None if followup else load(os.path.join(owner["state"], owner["mission"]))
     if found:
         path, _text = found
-        project, real = request["project"], os.path.realpath(found[0])
-        if inside_real_root(project, real):
-            relative = Path(os.path.relpath(real, os.path.realpath(project))).as_posix()
-            paths = list(request.get("inputPaths") or [])
-            request["inputPaths"] = paths if relative in paths else [*paths, relative]
+        add_project_input(request, path)
         if request.get("role") != "researcher":
             prompt, pointer = request.get("prompt") or "", f"Confirmed spec: {path}"
             if pointer not in prompt:
                 request["prompt"] = f"{prompt.rstrip()}\n\n{pointer}\n" if prompt.strip() else f"{pointer}\n"
-    if adapter is not None:
-        inline_required_docs(request, owner, adapter)
+    inline_required_docs(request, owner, adapter)
 
 
 def context_json(folder, decisions):

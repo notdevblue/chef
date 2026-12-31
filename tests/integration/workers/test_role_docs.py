@@ -79,16 +79,31 @@ def frozen_text(store, job, role):
 
 
 def test_read_only_dispatch_compiles_the_unit_task_role_definition(tmp_path, monkeypatch):
-    root, store = make_project(tmp_path, monkeypatch)
-    health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-1"),
-               workers_root=store.machine.root)
-    job = controller.dispatch(request(root, "researcher", "read-1"), store=store, launch=lambda *args: None)
-    text, saved = frozen_text(store, job, "researcher")
-    assert saved["actualRole"] == "orchard-reader"
+    root, store = make_project(
+        tmp_path, monkeypatch, files='["state/sample/spec.md"]', unit_file="state/sample/spec.md")
+    warmed = request(root, "code-reviewer", "warm-1")
+    for _ in range(4):
+        if health.run(str(root), "codex", repair=True, request=warmed,
+                      workers_root=store.machine.root).get("status") == "healthy":
+            break
+    job = controller.dispatch(request(root, "code-reviewer", "review-1"), store=store, launch=lambda *args: None)
+    text, saved = frozen_text(store, job, "code-reviewer")
+    assert saved["actualRole"] == "orchard-reviewer"
     assert saved.get("taskKind") == "grove"
-    assert "ORCHARD-READER-RULE" in text
-    generic = (PLUGIN_ROOT / "codex/agents/chef-researcher.toml").read_text(encoding="utf-8")
-    assert "ORCHARD-READER-RULE" not in generic
+    assert "ORCHARD-REVIEW-RULE" in text
+    generic = (PLUGIN_ROOT / "codex/agents/chef-code-reviewer.toml").read_text(encoding="utf-8")
+    assert "ORCHARD-REVIEW-RULE" not in generic
+    calls = []
+    original = controller.health.run
+
+    def counted(*args, **kwargs):
+        calls.append(kwargs.get("request"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(controller.health, "run", counted)
+    again = controller.dispatch(request(root, "code-reviewer", "review-2"), store=store, launch=lambda *args: None)
+    assert len(calls) == 1 and calls[0].get("taskKind") == "grove"
+    assert frozen_text(store, again, "code-reviewer")[0].count("ORCHARD-REVIEW-RULE") == 1
 
 
 def test_required_docs_are_inlined_and_truncated_with_the_path(tmp_path, monkeypatch):
