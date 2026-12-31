@@ -96,7 +96,7 @@ def inline_required_docs(request, owner, adapter):
     prompt = request.get("prompt") or ""
     if blocks[0] not in prompt:
         body = "\n".join(blocks)
-        request["prompt"] = f"{prompt.rstrip()}\n\n{body}\n" if prompt.strip() else f"{body}\n"
+        request["prompt"] = f"{body}\n\n{prompt.lstrip()}" if prompt.strip() else f"{body}\n"
 
 
 def attach(request, owner, adapter=None, followup=False):

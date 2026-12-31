@@ -37,15 +37,14 @@ def make_project(tmp_path, monkeypatch, *, docs=None, files='["orchard.txt"]', u
         "paths": {"stateDir": "state"},
         "roles": {"research": "chef:researcher", "review": "chef:code-reviewer"},
         "taskContracts": {"grove": {
-            "roles": {"research": "orchard-reader", "review": "orchard-reviewer"},
-            "allowedPaths": [unit_file, "state/sample/**"],
+            "roles": {"research": "orchard-reader", "review": "orchard-reviewer", "implementSmall": "orchard-reader"},
+            "allowedPaths": [unit_file, "state/sample/**", "tests/**"],
+            **({"requiredDocs": docs} if docs is not None else {}),
         }},
         "workers": {"roleDefinitions": {"codex": {
             "orchard-reader": str(reader), "orchard-reviewer": str(reviewer),
         }}},
     }
-    if docs is not None:
-        payload["requiredDocs"] = docs
     (adapter_dir / "adapter.json").write_text(json.dumps(payload), encoding="utf-8")
     (folder / "mission.md").write_text("# Fictional orchard mission", encoding="utf-8")
     (folder / "spec.md").write_text("# Spec\n\nCount ripe apples.\n", encoding="utf-8")
@@ -99,18 +98,25 @@ def test_required_docs_are_inlined_and_truncated_with_the_path(tmp_path, monkeyp
     guide.write_text("Keep every crate label on the north wall.\n", encoding="utf-8")
     long_doc = outside / "long.md"
     long_doc.write_text("RULE " + ("orchard " * 4000), encoding="utf-8")
+    (tmp_path / "orchard" / "tests").mkdir(parents=True)
+    (tmp_path / "orchard" / "tests/test_crates.py").write_text("def test_crates():\n    assert True\n", encoding="utf-8")
     root, store = make_project(
         tmp_path, monkeypatch, docs=[str(guide), str(long_doc)],
-        files='["state/sample/spec.md"]', unit_file="state/sample/spec.md")
+        files='["tests/test_crates.py"]', unit_file="tests/test_crates.py")
     health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-docs"),
                workers_root=store.machine.root)
     reader = controller.dispatch(request(root, "researcher", "docs-1"), store=store, launch=lambda *args: None)
     prompt = store.get(reader["key"])["request"]["prompt"]
-    assert "Keep every crate label on the north wall." in prompt
+    brief_at = prompt.find("Inspect the assigned fictional file.")
+    assert prompt.find("Keep every crate label on the north wall.") < brief_at
     assert str(long_doc) in prompt and "truncated required doc" in prompt
+    (root / "state/sample/units.tsv").write_text(
+        (root / "state/sample/units.tsv").read_text(encoding="utf-8").replace(
+            '["tests/test_crates.py"]', '["state/sample/spec.md"]'),
+        encoding="utf-8")
     review = controller.dispatch(request(root, "code-reviewer", "docs-2"), store=store, launch=lambda *args: None)
     review_prompt = store.get(review["key"])["request"]["prompt"]
-    assert "Keep every crate label on the north wall." in review_prompt
+    assert review_prompt.find("Keep every crate label on the north wall.") < review_prompt.find("Inspect the assigned fictional file.")
     assert str(guide) in review_prompt
     text, saved = frozen_text(store, review, "code-reviewer")
     assert saved["actualRole"] == "orchard-reviewer"

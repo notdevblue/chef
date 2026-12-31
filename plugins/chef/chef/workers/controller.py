@@ -117,8 +117,7 @@ def ownership(request, *, brief=False):
     return adapter, owner
 
 
-def prepare(value, *, _health_checked=False, lock_context=None, admission_context=None, workers_root=None,
-            health_result=None):
+def prepare(value, *, _health_checked=False, lock_context=None, admission_context=None, workers_root=None):
     if not isinstance(value, dict):
         raise ValueError("worker request must be an object")
     request = dict(value)
@@ -207,10 +206,8 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
             raise ValueError("worker files cannot include executable policy or repository metadata")
     prepared = role_settings.layers(project, request, runtime=owner["runtime"])
     from chef.health import service as health
-
-    health_result = health_result or health.run(project, owner["runtime"], adapter=adapter, repair=True, prepared=prepared,
-                               request=request, lock_context=lock_context, admission_context=admission_context,
-                               workers_root=workers_root)
+    health_result = health.run(project, owner["runtime"], adapter=adapter, repair=True, prepared=prepared, request=request,
+                               lock_context=lock_context, admission_context=admission_context, workers_root=workers_root)
     if failed := health.refusal(health_result):
         raise ValueError(failed)
     fresh_adapter = health_result.get("_adapter", adapter)
@@ -353,14 +350,17 @@ def dispatch(value, *, store=None, launch=None, _health_retry=False):
     runtime = value.get("ownerRuntime") if isinstance(value, dict) else None
     if not isinstance(project, str) or not Path(project).is_absolute() or not Path(project).is_dir():
         raise ValueError("project must be an existing absolute directory")
-    preview = health.run(project, runtime, repair=True, request=value if isinstance(value, dict) else None,
-                         workers_root=store.machine.root)
+    preview_request = dict(value) if isinstance(value, dict) else None
+    if preview_request is not None:
+        preview_request["role"] = role_name(preview_request["role"])
+        _, owner = ownership(preview_request)
+        contracts.prepare_request(_, preview_request, scope=owner.get("taskScopeFiles"))
+    preview = health.run(project, runtime, repair=True, request=preview_request, workers_root=store.machine.root)
     ready = not health.refusal(preview) and preview.get("status") == "healthy"
     held = contextlib.nullcontext({}) if ready else health.maintenance_lock(project, runtime)
     with held as maintenance, admission.lease(project, store.root) as admitted:
         request, adapter, owner = prepare(value, lock_context=None if ready else maintenance,
-                                          admission_context=admitted, workers_root=store.machine.root,
-                                          health_result=preview if ready else None)
+                                          admission_context=admitted, workers_root=store.machine.root)
         submission, gate = submission_paths(store, request)
         existing = existing_submission(store, request, submission, source_intent=source_intent)
     if existing is not None:

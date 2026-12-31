@@ -15,7 +15,7 @@ from chef.infrastructure.fingerprints import execution_digest
 from chef.infrastructure.locking import FileLock, thread_lock_of
 from chef.infrastructure.paths import same_literal_path, same_path
 from chef.infrastructure.python import running_executable
-from chef.roles import bindings, contracts
+from chef.roles import bindings
 from chef.health.compile import compile_roles, hot_roles
 from chef.workers import admission, policy, preflight, role_settings
 
@@ -274,7 +274,6 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
         project = located.project
         adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
     project = os.path.abspath(project)
-    request = contracts.complete_request(project, adapter, request)
     if not repair:
         admission.check_uncertain(project)
     prepared = prepared if prepared is not None else project_layers(project, runtime, located)
