@@ -82,7 +82,15 @@ def read_document(path):
     if path.suffix.lower() == ".json":
         record = question_records.validate_document(question_records.read_json(path))
         return question_records.render_document(record), record
-    return path.read_text(encoding="utf-8-sig"), {}
+    text = path.read_text(encoding="utf-8-sig")
+    sibling = path.parent / "questions" / f"{path.stem}.json"
+    if not sibling.is_file():
+        return text, {}
+    try:
+        record = question_records.validate_document(question_records.read_json(sibling))
+    except (question_records.QuestionRecordError, OSError, UnicodeError, ValueError):
+        record = {}
+    return text, record
 
 
 def check_record_history(record, source_record, issues):
@@ -194,26 +202,13 @@ def legacy_table_preserved_by_fields(table, blocks):
 
 def answer_only_record(before, after):
     keys = ("schema", "id", "title", "intro", "body", "blocks", "detail_blocks", "legacy_markdown")
+    item_keys = ("id", "title", "body", "heading", "options")
+
     def contract(record):
-        items = [{key: item.get(key) for key in ("id", "title", "body", "heading", "options")} for key, item in ((None, item) for item in record.get("items", []))]
+        items = [{key: item.get(key) for key in item_keys} for item in record.get("items") or []]
         return {key: record.get(key) for key in keys}, items
+
     return bool(before and after and contract(before) == contract(after) and before.get("answers") != after.get("answers"))
-
-
-def answer_only_bytes(folder, name, old, new):
-    try:
-        doc = Path(name).name
-        current = question_records.read_document(folder, doc[:-5] + ".md" if doc.endswith(".json") else doc)
-        if name.endswith(".json"):
-            return answer_only_record(json.loads(old.decode("utf-8")), current)
-        history = Path(folder) / "questions" / "history" / current["id"]
-        for path in history.glob("*.json") if history.is_dir() else ():
-            before = json.loads(path.read_text(encoding="utf-8"))
-            if question_records.render_document(before).encode("utf-8") == old:
-                return answer_only_record(before, current)
-    except (question_records.QuestionRecordError, OSError, UnicodeError, ValueError, KeyError):
-        return False
-    return False
 
 
 def prose_length(text):
@@ -293,20 +288,6 @@ def check(path, source_path="", archive_path=""):
             issues.append("전체 이력 보존 검사에는 --source가 필요합니다")
     except (question_records.QuestionRecordError, OSError, UnicodeError) as error:
         issues.append(f"문서 검사 실패: {error}")
-    if path.suffix.lower() == ".md" and not record:
-        sibling = path.parent / "questions" / f"{path.stem}.json"
-        if sibling.is_file():
-            try:
-                _, record = read_document(sibling)
-            except (question_records.QuestionRecordError, OSError, UnicodeError):
-                record = {}
-    if source_path and Path(source_path).suffix.lower() == ".md" and not source_record:
-        sibling = Path(source_path).parent / "questions" / f"{Path(source_path).stem}.json"
-        if sibling.is_file():
-            try:
-                _, source_record = read_document(sibling)
-            except (question_records.QuestionRecordError, OSError, UnicodeError):
-                source_record = {}
     return {
         "path": str(path),
         "prose_characters": prose_length(text),

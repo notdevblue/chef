@@ -100,7 +100,6 @@ from chef.verification import plan as plan_policy
 from chef.verification import references as reference_bundle
 from chef.verification import runner as verification
 
-
 def tier_messages(args, mission_id):
     tier = (getattr(args, "tier", None) or "").strip().upper()
     if not tier:
@@ -117,7 +116,6 @@ def tier_messages(args, mission_id):
             )
         return ["경고: S 티어를 --force-tier 로 미션으로 엶"], tier
     return [], tier
-
 
 def cmd_init(ctx, args):
     active = mission_guard.read_active(ctx.state_dir)
@@ -155,7 +153,6 @@ def cmd_init(ctx, args):
         *warnings,
         f"init {ctx.mission_id} 만듦: {' '.join(created) or '없음'} / 건너뜀: {' '.join(kept) or '없음'}",
     ]
-
 
 def cmd_mission_set(ctx, args):
     return apply_mission_set(ctx, args)
@@ -496,6 +493,7 @@ def cmd_context(ctx, args):
     if len(active + ready) > 6:
         lines.append(f"다음 단위 외 {len(active + ready) - 6}개: unit list")
     decisions = read_table(ctx.path(DECISIONS_FILE), DECISIONS_HEADER)
+    premise = mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter)
     if getattr(args, "json", False):
         overdue = [row["id"] for row in active if is_overdue(row)]
         brief = mission_brief(ctx, rows)
@@ -509,11 +507,13 @@ def cmd_context(ctx, args):
                 for name in question_records.document_names(ctx.folder)]]),
             "unitSource": ctx.path(UNITS_FILE),
             **mission_spec.context_json(ctx.folder, decisions),
-            "semanticApproval": "read_original_sources", "premiseSource": mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter),
+            "semanticApproval": "read_original_sources", "premiseSource": premise,
         }, ensure_ascii=False)]
     lines.extend(mission_spec.context_lines(ctx.folder, decisions))
     lines.extend(context_confirm_lines(ctx.folder))
-    lines.append(f"전제: {mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter)}" if mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter) else f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
+    lines.append(f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
+    if premise:
+        lines.append(f"전제: {premise}")
     lines.append(f"전체 판정·결정·질문 원본: {ctx.folder} (관련 단위·번호만 조회)")
     return lines
 

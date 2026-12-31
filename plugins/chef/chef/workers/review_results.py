@@ -16,8 +16,8 @@ from chef.verification.scope import followup_diff
 REVIEW_ROLES = {"code-reviewer", "reviewer-small"}
 KINDS = ("unit", "integration")
 OUTPUT = (
-    'Return one JSON object: {"schema":1,"report":"nonempty review report",'
-    '"findings":[],"resolvedIds":[],"suggestions":[]}. Findings are defects, contract '
+    'Return one JSON object: {"schema":1,"findings":[],"resolvedIds":[],"suggestions":[]}. '
+    'Findings are defects, contract '
     'violations, or regressions of medium or higher. Each needs id, kind (defect or '
     'rule_violation), origin (new, unresolved or regression), severity (critical, high '
     'or medium), reason, and evidence (path and location). Put style, blank lines, and '
@@ -110,12 +110,9 @@ def payload(result):
         except ValueError as error:
             raise VerificationError("reviewer must return a structured JSON result") from error
     if (not isinstance(value, dict) or type(value.get("schema")) is not int or value["schema"] != 1
-            or not isinstance(value.get("report"), str) or not value["report"].strip()
-            or len(value["report"]) > 2000
-            or not all(isinstance(value.get(field), list) for field in ("findings", "resolvedIds", "suggestions"))
-            or len(value["findings"]) > 8):
-        raise VerificationError("review result requires schema, report and findings/resolvedIds/suggestions arrays")
-    return {field: value[field] for field in ("schema", "report", "findings", "resolvedIds", "suggestions")}
+            or not all(isinstance(value.get(field), list) for field in ("findings", "resolvedIds", "suggestions"))):
+        raise VerificationError("review result requires schema and findings/resolvedIds/suggestions arrays")
+    return {field: value[field] for field in ("schema", "findings", "resolvedIds", "suggestions")}
 
 
 def record(project, folder, row, settings, runtime, session, key, store):
@@ -148,9 +145,9 @@ def record(project, folder, row, settings, runtime, session, key, store):
     if diff.get("path") and (not Path(diff["path"]).is_file() or file_hash(diff["path"]) != diff["sha256"]):
         raise VerificationError("follow-up diff changed since dispatch")
     value = payload(result)
-    report = value.pop("report")
     status = "findings" if any(not isinstance(item, dict) or item.get("severity") != "low" for item in value["findings"]) else "clean"
     reviews.structured_findings(value, history, status, -1, -1, require_structured=True)
+    report = json.dumps(value["findings"], ensure_ascii=False)
     proof = references.resolve_path(folder, f"verification/{row['id']}-worker-{controller.digest(report)}.md")
     proof.parent.mkdir(exist_ok=True)
     if not proof.exists():
