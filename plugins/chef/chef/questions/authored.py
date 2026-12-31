@@ -252,7 +252,8 @@ def validate_authored(record):
     approval = record.get("approval")
     if isinstance(approval, dict) and not approval_from_answer(record):
         check.short(approval.get("reason"), "approval.reason", required=False)
-    for i, item in enumerate(check.array(record.get("items"), "items")):
+    confirm = str(record.get("id", "")).startswith("confirm-")
+    for i, item in enumerate(check.array(record.get("items"), "items", required=not confirm)):
         path = f"items[{i}]"
         if not isinstance(item, dict):
             check.problem(path, "문항 객체가 필요합니다")

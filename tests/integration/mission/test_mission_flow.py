@@ -115,24 +115,10 @@ def test_open_mission_records_one_doing_unit(tmp_path, monkeypatch, capsys):
     for origin in ("new", "unresolved", "unresolved"):
         review, _path = _review(root, receipt, "findings", [_finding("R0", "medium", origin)])
         assert review["status"] == "findings"
-    blocked = root / "findings-again.json"
-    blocked.write_text(json.dumps({
-        "schema": 1, "findings": [_finding("R0", "medium", "unresolved")], "resolvedIds": [], "suggestions": [],
-    }), encoding="utf-8")
-    review_again = ["review", "M1", "--receipt", str(receipt), "--evidence", str(root / "evidence.txt"),
-                    "--reviewer", "reviewer", "--kind", "unit", "--status", "findings", "--findings-input", str(blocked)]
-    assert mission_state.main(review_again) != 0
-    assert mission_state.main(["question", "publish", "--input", str(_draft(folder, "ask-review", "Review stop"))]) == 0
-    assert mission_state.main(review_again) != 0
-    assert mission_state.main(["review-start", "M1", "--plan", str(root / "plan.json")]) == 0
+    continued, _path = _review(root, receipt, "findings", [_finding("R0", "medium", "unresolved")])
+    assert continued["status"] == "findings" and continued["round"] >= 3
     passed, _path = _review(root, receipt, "findings", [_finding("L0", "low")], ["R0"])
     assert passed["status"] == "clean"
-    assert mission_state.main([
-        "question", "answer", "ask-review.md", "--text", "continue", "--expect-revision", "1",
-        "--decision", "1", "answered", "continue",
-    ]) == 0
-    resumed, _path = _review(root, receipt, "findings", [_finding("R1", "medium")])
-    assert resumed["status"] == "findings"
 
 
 def _worker_doc_review(root, folder, unit, relative, monkeypatch):

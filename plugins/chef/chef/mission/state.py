@@ -500,7 +500,7 @@ def cmd_context(ctx, args):
         overdue = [row["id"] for row in active if is_overdue(row)]
         brief = mission_brief(ctx, rows)
         return [json.dumps({
-            "schema": 1, "mission": ctx.mission_id, "status": "needs-replan" if overdue else "current",
+            "schema": 1, "mission": ctx.mission_id, "status": "current",
             "active": [row["id"] for row in active], "ready": [row["id"] for row in ready],
             "overdue": overdue, "summary": lines[:3], "doing": brief["doing"], "held": brief["held"],
             "failure": brief["failure"], "staleReceipts": brief["staleReceipts"],
@@ -678,12 +678,11 @@ def cmd_brief(ctx, args):
         result["references"] = bundle["sources"]
         result["readSources"] = reference_bundle.read_sources(bundle)
     if is_overdue(row):
-        result["dispatch"] = {
-            "status": "needs-replan", "reason": "timebox_exceeded", "elapsedMinutes": elapsed_minutes(row),
+        result["timebox"] = {
+            "status": "overdue", "elapsedMinutes": elapsed_minutes(row),
             "timeboxMinutes": int(row["timebox"]),
-            "next": "Return unresolved causes, conflicting references and remaining scope before reassigning this unit.",
+            "note": "시간 한도를 넘김. 원인과 남은 범위를 기록하고 계속할 것.",
         }
-        args.exit_code = FAILED
     return [json.dumps(result, ensure_ascii=False)]
 
 

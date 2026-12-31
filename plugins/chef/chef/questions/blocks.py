@@ -37,8 +37,8 @@ def identifier(value, label):
 def validate_options(item):
     if "options" in item:
         options = item["options"]
-        if not isinstance(options, list) or not options:
-            raise QuestionRecordError("options must be a nonempty array")
+        if not isinstance(options, list) or len(options) < 2:
+            raise QuestionRecordError("options must list at least two choices")
         seen = set()
         for option in options:
             fields(option, ("id", "label"), ("description", "impact"))
