@@ -166,7 +166,7 @@ def target(data, name, *, base=None):
     path = Path(os.path.realpath(os.path.join(base or data["cwd"], name)))
     if inside_real_root(data["cwd"], path) or same_path(data["cwd"], path):
         return path
-    from chef.guards.effects import workspace_path
+    from chef.workers.context import workspace_path
     if workspace_path(data, path):
         return path
     grants = read_only_paths(data.get("readOperations", {}).get("sources", []))

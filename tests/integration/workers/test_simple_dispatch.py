@@ -342,3 +342,17 @@ def test_dispatch_rejects_protected_or_directory_unit_files(project):
     assert denied and "verification" in denied
     assert launches == []
 
+
+def test_dispatch_rejects_unresolved_adapter_placeholder(project):
+    root, launches = project
+    path = root / ".claude/orchestrator/adapter.json"
+    adapter = json.loads(path.read_text(encoding="utf-8"))
+    adapter["workers"] = {"readOnlyQueries": {"catalog": {
+        "command": [sys.executable, "query.py"],
+        "authorityFiles": {"{slot}/policy.json": "generated"},
+    }}}
+    path.write_text(json.dumps(adapter), encoding="utf-8")
+    denied = mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="unresolved-slot")).deny
+    assert denied and "slot" in denied and "readOnlyQueries" in denied
+    assert launches == []
+

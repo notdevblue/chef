@@ -119,13 +119,11 @@ SINK_NAMES = frozenset({"/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr",
 
 
 def sink_target(path):
-    text = str(path).strip().strip("\"'").replace("\\", "/")
-    folded = text.casefold().rstrip("/")
-    name = folded.rsplit("/", 1)[-1]
-    if folded in SINK_NAMES or folded.endswith(":/dev/null") or folded.endswith(":/dev/stdin") or folded.endswith(
-            ":/dev/stdout") or folded.endswith(":/dev/stderr"):
-        return True
-    return os.name == "nt" and name in {"nul", "$null"}
+    folded = str(path).strip().strip("\"'").replace("\\", "/").casefold().rstrip("/")
+    if len(folded) >= 2 and (folded[1] == ":" or (
+            folded[0] == "/" and folded[1].isalpha() and (len(folded) == 2 or folded[2] == "/"))):
+        folded = folded[2:]
+    return folded in SINK_NAMES or (os.name == "nt" and folded.rsplit("/", 1)[-1] in {"nul", "$null"})
 
 
 def redirect_target(raw_tokens, matches, index):

@@ -5,17 +5,21 @@ This is a cooperative tool policy. It does not sandbox arbitrary helper programs
 
 import json
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.locking import process_alive
 from chef.infrastructure.paths import inside_real_root, is_link, same_literal_path, same_path
 from chef.locations import PLUGIN_ROOT
+from chef.mission.unit_scope import mission_control_file
 from chef.roles import tool_policy
-from chef.guards.effects import clean_scratch, prepare_workspace, workspace_env
 from chef.infrastructure.storage import atomic_write_text
 
 ENV = "CHEF_WORKER_CONTEXT"
+SCRATCH_ENV = "CHEF_WORKER_SCRATCH"
+EVIDENCE_ENV = "CHEF_WORKER_EVIDENCE"
 SHELL_TOOLS = tool_policy.SHELL_NAMES
 PROJECT_LIFECYCLE_TIMEOUT = 330
 CONTROL_ENTRYPOINTS = tuple(PLUGIN_ROOT / name for name in (
@@ -101,8 +105,6 @@ def normalize(payload, runtime):
         raise ValueError("worker hook runtime differs from assigned backend")
     input_control = not ambient_shell(payload, data)
     cwd = os.path.realpath(payload.get("cwd") or data["cwd"])
-    from chef.guards.effects import workspace_path
-
     if input_control and not workspace_path(data, cwd):
         raise ValueError("worker tool cwd escaped its workspace")
     inputs = payload.get("tool_input")
@@ -177,12 +179,9 @@ def project_denial(payload, data, *, supervisor=False):
         request["transcript_path"] = transcript
     timeout = PROJECT_LIFECYCLE_TIMEOUT if supervisor and request.get("tool_name") in (
         "ChefWorkerPrepare", "ChefWorkerFinalize") else 45
-    denied = command_denial(argv, request, request.get("cwd") or data["cwd"], env=env, timeout=timeout,
-                            messages={"error": "worker policy unavailable: ", "failed": "worker policy failed: ",
-                                      "json": "invalid worker policy response", "denied": "worker policy: "})
-    from chef.guards.effects import timeout_denial
-
-    return "guard timeout" if timeout_denial(denied) else denied
+    return command_denial(argv, request, request.get("cwd") or data["cwd"], env=env, timeout=timeout,
+                          messages={"error": "worker policy unavailable: ", "failed": "worker policy failed: ",
+                                    "json": "invalid worker policy response", "denied": "worker policy: "})
 
 
 def project_lifecycle(data, operation):
@@ -198,21 +197,21 @@ def record_outputs(directory, stdout, stderr):
 
 
 def acknowledge(payload, denied):
-    from chef.guards.effects import blocked_paths, timeout_denial
+    from chef.guards.policy import timed_out
 
     data = payload.get("han_worker")
     inputs = payload.get("tool_input") or {}
-    if data and denied and data.get("phase") == "work" and data.get("contextPath") and not timeout_denial(denied):
+    if data and denied and data.get("phase") == "work" and data.get("contextPath") and not timed_out(clear=True):
         from chef.infrastructure.storage import atomic_write_json
 
         folder = Path(data.get("durablePath") or Path(data["contextPath"]).parent)
         target = folder / "blocked.json"
         previous = json.loads(target.read_text(encoding="utf-8")) if target.exists() else {}
         command = inputs.get("command", "") if isinstance(inputs, dict) else ""
-        paths = blocked_paths(payload, SHELL_TOOLS)
+        paths = blocked_paths(payload)
         same = previous.get("reason") == denied and previous.get("command") == command and previous.get("paths") == paths
         atomic_write_json(target, {"reason": denied, "command": command, "paths": paths,
-                                   "count": previous.get("count", 0) + 1 if same else 1, "hinted": True})
+                                   "count": previous.get("count", 0) + 1 if same else 1})
 
 
 def chef_controls(payload, data):
@@ -239,29 +238,8 @@ def ambient_shell(payload, data):
             and not chef_controls(payload, data))
 
 
-CONTROL_DIRS = frozenset(("questions", "workers", "contracts", "briefs", "verification"))
-CONTROL_DETAILS = frozenset(("history", "dispatch"))
-
-
 def assigned_file(path, cwd, files):
     return bool(files) and any(same_path(path, os.path.realpath(os.path.join(cwd, item))) for item in files)
-
-
-def mission_control_file(folder, path):
-    """True when a mission-relative path is Chef-owned state, control, or metadata."""
-    try:
-        relative = Path(os.path.relpath(os.path.realpath(path), os.path.realpath(folder)))
-    except ValueError:
-        return True
-    parts = tuple(part.casefold() for part in relative.parts)
-    if not parts or parts[0] == "..":
-        return True
-    name = parts[-1]
-    return (len(parts) == 1 or parts[0] in CONTROL_DIRS
-            or (parts[0] == "details" and len(parts) > 1 and parts[1] in CONTROL_DETAILS)
-            or name.startswith("allow-once") or name.endswith((".lock", ".gate"))
-            or (name.endswith(".json") and (parts[0] == "ref" or name.startswith("dispatch-inspection-")))
-            or (name.startswith(("confirm-", "ask-")) and (name.endswith(".md") or (name.endswith(".json") and parts[0] != "drafts"))))
 
 
 def worker_state_denial(path, state, mission, files, cwd):
@@ -279,9 +257,77 @@ def worker_state_denial(path, state, mission, files, cwd):
     return ""
 
 
-def denial(payload):
-    from chef.guards.effects import write_scope_denial
+def prepare_workspace(data, durable):
+    scratch = Path(tempfile.mkdtemp(prefix="chef-scratch-"))
+    owner = data.get("owner") or {}
+    evidence = (Path(owner.get("state") or durable) / str(owner.get("mission") or "mission")
+                / "workers" / "evidence" / str(owner.get("unit") or "unit"))
+    evidence.mkdir(parents=True, exist_ok=True)
+    data.update(scratch=str(scratch), evidence=str(evidence), durablePath=str(durable))
+    return data
 
+
+def workspace_env(data):
+    return {name: data[key] for key, name in (("scratch", SCRATCH_ENV), ("evidence", EVIDENCE_ENV)) if data.get(key)}
+
+
+def clean_scratch(data):
+    if (data or {}).get("scratch"):
+        shutil.rmtree(data["scratch"], ignore_errors=True)
+
+
+def workspace_path(data, path):
+    return any(root and (same_path(path, root) or inside_real_root(root, path))
+               for root in (data.get("cwd"), data.get("scratch"), data.get("evidence")))
+
+
+def owned_write(data, path):
+    if data.get("scratch") and workspace_path({"scratch": data["scratch"]}, path):
+        return True
+    return bool(data.get("evidence") and tool_policy.can(data["role"], "write")
+                and workspace_path({"evidence": data["evidence"]}, path))
+
+
+def blocked_paths(payload):
+    from chef.guards import questions
+    from chef.guards.effects import mutation_paths
+
+    data = payload.get("han_worker") or {}
+    tool = str(payload.get("tool_name") or "")
+    inputs = payload.get("tool_input") or {}
+    cwd = payload.get("cwd") or data.get("cwd") or ""
+    if tool in SHELL_TOOLS and isinstance(inputs, dict) and isinstance(inputs.get("command"), str):
+        writes, trees = mutation_paths(inputs["command"], tool, cwd)
+        return [path for path in (*writes, *trees) if path]
+    return [os.path.realpath(os.path.join(cwd, target)) for target in questions.tool_targets(payload)]
+
+
+def write_scope_denial(payload, data):
+    from chef.guards.shell import sink_target
+
+    hint = [name + " " + data[key] for key, name in (("scratch", "scratch"), ("evidence", "evidence"))
+            if data.get(key) and (key == "scratch" or tool_policy.can(data["role"], "write"))]
+    hint = (" Use " + " or ".join(hint) + ".") if hint else ""
+    for path in blocked_paths(payload):
+        if sink_target(path) or owned_write(data, path):
+            continue
+        if not tool_policy.can(data["role"], "write"):
+            return "read-only worker cannot write files" + hint
+        if not inside_real_root(data["cwd"], path):
+            return "worker write escaped its workspace" + hint
+        relative = Path(os.path.relpath(path, data["cwd"]))
+        if any(part.casefold() in (".git", ".chef", ".claude", ".codex", ".grok") for part in relative.parts):
+            return "worker cannot change executable policy or repository metadata"
+        files = data["owner"].get("files", [])
+        denied = worker_state_denial(path, data["owner"]["state"], data["owner"].get("mission"), files, data["cwd"])
+        if denied:
+            return denied + hint
+        if files and not assigned_file(path, data["cwd"], files):
+            return "worker write is outside the assigned files" + hint
+    return ""
+
+
+def denial(payload):
     data = payload.get("han_worker")
     if not data:
         return ""
@@ -290,7 +336,7 @@ def denial(payload):
     if data["phase"] != "work":
         return "worker context phase is invalid"
     if ambient_shell(payload, data):
-        return write_scope_denial(payload, data, worker_state_denial, assigned_file)
+        return write_scope_denial(payload, data)
     # A structured patch may use a native string payload. It is still a
     # structured edit and uses the same scoped target extraction.
     if not isinstance(inputs, dict) and not (tool in tool_policy.PATCH_NAMES and isinstance(inputs, str)):
@@ -346,4 +392,4 @@ def denial(payload):
         data["role"], shell=tool_policy.command_shell(data["role"]) or control_read)
     if tool not in allowed:
         return "tool is outside the assigned worker role; the requested operation is not an available read capability"
-    return write_scope_denial(payload, data, worker_state_denial, assigned_file)
+    return write_scope_denial(payload, data)

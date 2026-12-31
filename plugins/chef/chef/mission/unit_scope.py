@@ -1,10 +1,32 @@
 """Read file paths from a unit brief without treating prose as write scope."""
 
 import json
+import os
 import re
 from pathlib import Path, PureWindowsPath
 
 from chef.infrastructure.paths import inside_real_root
+
+CONTROL_DIRS = frozenset(("questions", "workers", "contracts", "briefs", "verification"))
+CONTROL_DETAILS = frozenset(("history", "dispatch"))
+
+
+def mission_control_file(folder, path):
+    """True when a mission-relative path is Chef-owned state, control, or metadata."""
+    try:
+        relative = Path(os.path.relpath(os.path.realpath(path), os.path.realpath(folder)))
+    except ValueError:
+        return True
+    parts = tuple(part.casefold() for part in relative.parts)
+    if not parts or parts[0] == "..":
+        return True
+    name = parts[-1]
+    return (len(parts) == 1 or parts[0] in CONTROL_DIRS
+            or (parts[0] == "details" and len(parts) > 1 and parts[1] in CONTROL_DETAILS)
+            or name.startswith("allow-once") or name.endswith((".lock", ".gate"))
+            or (name.endswith(".json") and (parts[0] == "ref" or name.startswith("dispatch-inspection-")))
+            or (name.startswith(("confirm-", "ask-")) and (name.endswith(".md") or (name.endswith(".json") and parts[0] != "drafts"))))
+
 
 
 def _entry(root, entry):

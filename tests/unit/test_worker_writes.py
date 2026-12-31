@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-from chef.guards import effects
 from chef.mission import spec
 from chef.workers import context
 
@@ -54,14 +53,14 @@ def test_dev_shell_and_write_share_assigned_scratch_and_evidence_scope(tmp_path)
 
 def test_scratch_is_removed_on_settle_and_evidence_remains(tmp_path):
     data = {"owner": {"state": str(tmp_path / "state"), "mission": "garden", "unit": "U1"}}
-    effects.prepare_workspace(data, tmp_path / "attempt")
+    context.prepare_workspace(data, tmp_path / "attempt")
     scratch, evidence = Path(data["scratch"]), Path(data["evidence"])
     (scratch / "tmp.txt").write_text("temp\n", encoding="utf-8")
     (evidence / "keep.txt").write_text("keep\n", encoding="utf-8")
-    env = effects.workspace_env(data)
+    env = context.workspace_env(data)
     assert env["CHEF_WORKER_SCRATCH"] == str(scratch)
     assert env["CHEF_WORKER_EVIDENCE"] == str(evidence)
-    effects.clean_scratch(data)
+    context.clean_scratch(data)
     assert not scratch.exists()
     assert (evidence / "keep.txt").read_text(encoding="utf-8") == "keep\n"
 
