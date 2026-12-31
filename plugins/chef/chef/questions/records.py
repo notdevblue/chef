@@ -202,8 +202,9 @@ def validate_document(record):
         validate_blocks(record)
     validate_approval(record.get("approval"))
     items = record.get("items")
-    if not isinstance(items, list) or not items:
-        raise QuestionRecordError("items는 비어 있지 않은 배열이어야 함")
+    confirm = str(record.get("id", "")).startswith("confirm-")
+    if not isinstance(items, list) or (not items and not confirm):
+        raise QuestionRecordError("items는 배열이어야 함" if confirm else "items는 비어 있지 않은 배열이어야 함")
     identifiers = set()
     for item in items:
         validate_fields(item, ITEM_FIELDS, ("heading", "options", "selected"), "문항")
@@ -1145,16 +1146,6 @@ def validate_publication(current, record, editorial):
                 raise QuestionRecordError(f"새 문항은 answered로 발행할 수 없음: {identifier}")
             continue
         previous = current_items[identifier]
-        definition_changed = any(
-            item.get(field, "") != previous.get(field, "")
-            for field in ("title", "body", "heading", "options")
-        )
-        if definition_changed:
-            if item["status"] != "pending" or item["answer"] != "" or "selected" in item:
-                raise QuestionRecordError(
-                    f"내용이 바뀐 문항은 pending과 빈 answer로 다시 열어야 함: {identifier}"
-                )
-            continue
         answer_changed = (
             item["status"] != previous["status"]
             or item["answer"] != previous["answer"]
@@ -1162,12 +1153,6 @@ def validate_publication(current, record, editorial):
         )
         if answer_changed and (item["status"] != "pending" or item["answer"] != ""):
             raise QuestionRecordError(f"기존 문항 답 변경은 answer로 기록해야 함: {identifier}")
-    scope_changed = any(
-        record.get(field) != current.get(field) for field in ("intro", "body", "blocks", "detail_blocks")
-    )
-    if scope_changed and any(item["status"] != "pending" for item in record["items"]):
-        if record["approval"]["status"] != "pending":
-            raise QuestionRecordError("전체 범위가 바뀌면 해결된 문항을 유지하기 전에 approval 대기가 필요함")
 
 
 def publication_plan(folder, record, expected_revision="", editorial=False):
@@ -1356,15 +1341,8 @@ def patch_document(record, changes, editorial=False):
                 item.update(status="pending", answer="")
                 if item["id"] in indexed:
                     previous = values[indexed[item["id"]]]
-                    definition_changed = any(
-                        item.get(field, "") != previous.get(field, "")
-                        for field in ("title", "body", "heading", "options")
-                    )
-                    if definition_changed and item["id"] not in reopened and not editorial:
-                        raise QuestionRecordError(
-                            f"changed item definition requires explicit reopen_items: {item['id']}"
-                        )
-                    item.update(status=previous["status"], answer=previous["answer"])
+                    if item["id"] not in reopened:
+                        item.update(status=previous["status"], answer=previous["answer"])
                     if "selected" in previous:
                         item["selected"] = previous["selected"]
             if item["id"] in indexed:

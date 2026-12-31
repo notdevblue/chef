@@ -138,6 +138,22 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     mixed_header = next(line for line in mixed_md.splitlines() if " · 미답 " in line)
     answered_header = next(line for line in answered_md.splitlines() if " · 미답 " in line)
     assert mixed_header.split(" · ", 1)[0] == answered_header.split(" · ", 1)[0]
+    approval_only = {
+        "schema": 1, "id": "confirm-C", "revision": 1, "title": "결과 승인", "intro": "",
+        "body": "Accept the orchard result.", "items": [],
+        "approval": {"status": "pending", "reason": "결과 확인"}, "answers": [],
+    }
+    question_records.publish_document(tmp_path, approval_only, "")
+    corrected = question_records.read_document(tmp_path, "ask-done.md")
+    corrected["revision"] = 2
+    corrected["items"][0]["body"] = "Keep the fictional range and the count."
+    question_records.publish_document(tmp_path, corrected, 1)
+    kept = question_records.read_document(tmp_path, "ask-done.md")
+    assert kept["items"][0]["status"] == "answered" and kept["items"][0]["answer"]
+    with pytest.raises(QuestionRecordError):
+        question_records.validate_document({
+            **kept, "items": [{**kept["items"][0], "options": [{"id": "only", "label": "Only"}]}],
+        })
     summary = question_records.summarize_document(mixed)
     assert not summary.pending and any(item.status == "withdrawn" for item in summary.items)
     old = mixed_md.replace(mixed_header, mixed_header.replace(

@@ -21,9 +21,9 @@ SessionStart repeats this section while a mission is ACTIVE.
 - The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role. The coordinator may apply answer-driven document edits, then one narrow re-review.
 - During a mission, delegate with `dispatch` only. Agent/Task is blocked (`mission_dispatch`). A host-disabled role is `runtime_disabled`. A model from another runtime is `foreign_model`.
 - An author does not judge its own work. Confirm and plan documents get machine checks plus one `reviewSmall` review. Unchanged text reopens only for evidenced Medium+. Suggestions do not block and are not applied in the loop.
-- A, B, and C are the user's approvals. Do not skip, infer, or self-approve them. Only the user waives one, for one mission, recorded with `decision add`.
+- A, B, and C are the user's approvals. Do not skip or self-approve them. Do not infer approval of a gate or an irreversible action. Only the user waives a gate, for one mission, recorded with `decision add`.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
-- Three review rounds or a passed timebox means stop, diagnose, and ask; it never permits publishing without review.
+- Three review rounds or a passed timebox: record a note and continue. Publishing still needs review.
 - After compaction, if this session still owns ACTIVE, skip `enter`/`resume` and guideline re-reads; run `mission context`.
 - When a user answer confirms or changes a rule, overwrite that topic in `spec.md`. Check `spec.md` before asking or writing a design. Leave one-off operational notes out of it.
 
@@ -67,10 +67,8 @@ After the units, one integration review and one read-only audit. C is the human 
 
 ## Decisions and stops
 
-`questions/<id>.json` is the record. Publish and answer through the question CLI. Record a reversible choice with `decision add`.
-
-Stop to ask when there is no conservative option, the action is irreversible (submit, delete, send, deploy), the approved goal must change, a skill requires it, or a milestone is past its timebox or three review rounds.
+`questions/<id>.json` is the record. Publish and answer through the question CLI. Record a reversible choice with `decision add` and continue. Stop to ask when the action is irreversible (submit, delete, send, deploy), the approved goal or scope must change, or a skill requires a gate.
 
 Hermes only: after the user approves one exact command, append that line to `<stateDir>/<id>/allow-once` and run that string once.
 
-On stop, hold unfinished units, `mission set --state 중단`, then close. One mission per workspace; another concurrent mission uses a slot.
+On stop, hold unfinished units, `mission set --state 중단`, then close.
