@@ -71,11 +71,15 @@ def test_fixed_prompt_names_scratch_and_evidence_variables(tmp_path):
     adapter = tmp_path / ".codex/orchestrator"
     adapter.mkdir(parents=True)
     (adapter / "adapter.json").write_text("{}", encoding="utf-8")
-    request = {"project": str(tmp_path), "unit": "U1", "role": "dev-small", "prompt": "Count fruit."}
-    owner = {"runtime": "codex", "state": str(tmp_path / "state"), "mission": "garden"}
-    spec.assemble(request, owner, {})
-    assert "CHEF_WORKER_SCRATCH" in request["prompt"]
-    assert "CHEF_WORKER_EVIDENCE" in request["prompt"]
+    request = {"project": str(tmp_path), "unit": "U1", "role": "researcher", "prompt": "Count fruit."}
+    owner = {"runtime": "codex", "state": str(tmp_path / "state"), "mission": "garden",
+             "brief": {"goal": "Count ripe apples", "done": "A written count", "human": "-"}}
+    spec.assemble(request, owner, {"verify": {"coordinatorChecks": [
+        {"grade": "lint", "commands": [{"argv": ["python", "crate_lint.py"]}]}]}})
+    prompt = request["prompt"]
+    assert "Count ripe apples" in prompt and "A written count" in prompt
+    assert "python crate_lint.py" in prompt
+    assert "CHEF_WORKER_SCRATCH" in prompt and "CHEF_WORKER_EVIDENCE" in prompt
 
 
 def test_identical_scope_denial_is_counted_after_the_hint(tmp_path):

@@ -7,8 +7,8 @@ from pathlib import Path
 from chef.infrastructure import configuration
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.paths import inside_real_root
-from chef.mission.contracts import DECISIONS_FILE, NONE_CELL, SPEC_FILE, TEMPLATES_DIR
-from chef.mission.storage import read_text
+from chef.mission.contracts import DECISIONS_FILE, NONE_CELL, SPEC_FILE, TEMPLATES_DIR, UNIT_HEADER, UNITS_FILE
+from chef.mission.storage import StateError, read_table, read_text, require_unit
 from chef.roles.contracts import doc_cap, selected_doc_paths, task_contracts
 
 
@@ -103,13 +103,18 @@ def spec_excerpt(text, unit):
     return "\n\n".join(picked) if unit_hit else ""
 
 
-def task_delta(role, brief, extra):
-    if role == "researcher":
-        return extra.strip() or brief.get("goal", "")
-    fields = ("goal", "done", "human")
-    body = "\n".join(f"{field}: {brief[field]}" for field in fields
-                     if brief.get(field) and brief[field] != NONE_CELL)
-    return body + (("\n\n" + extra.strip()) if extra.strip() else "")
+def check_commands(verify):
+    commands = []
+    if not isinstance(verify, dict):
+        return commands
+    for item in verify.get("coordinatorChecks") or []:
+        if not isinstance(item, dict):
+            continue
+        for command in item.get("commands") or []:
+            argv = command.get("argv") if isinstance(command, dict) else None
+            if isinstance(argv, list) and argv and all(isinstance(part, str) and part for part in argv):
+                commands.append(" ".join(argv))
+    return commands
 
 
 def adapter_dir(project, runtime, fallback=None):
@@ -143,6 +148,16 @@ def assemble(request, owner, adapter):
     project, unit = request["project"], request["unit"]
     request["docKey"] = request.get("docKey") or owner.get("docKey") or ""
     blocks = []
+    brief = owner.get("brief") if isinstance(owner.get("brief"), dict) else {}
+    units = os.path.join(owner.get("state") or "", owner.get("mission") or "", UNITS_FILE)
+    if not brief and os.path.isfile(units):
+        try:
+            row = require_unit(read_table(units, UNIT_HEADER), unit)
+            brief = {field: row[field] for field in ("goal", "done", "human")}
+        except (OSError, ValueError, StateError):
+            brief = {}
+    blocks.extend(f"{field}: {brief[field]}" for field in ("goal", "done", "human")
+                  if brief.get(field) and brief[field] != NONE_CELL)
     docs, _missing = resolve_docs(
         selected_doc_paths(adapter, request), project, adapter_dir(project, owner["runtime"]))
     spec = load(os.path.join(owner["state"], owner["mission"]))
@@ -188,16 +203,9 @@ def assemble(request, owner, adapter):
     if request.get("verificationPlan") and not request.get("managedExecution"):
         blocks.append("Run the bound plan with chef verify " + unit + " --runtime " + owner["runtime"]
                       + ' --plan "' + request["verificationPlan"] + '". Return the resulting receipt path.')
-    for item in verify.get("coordinatorChecks") or []:
-        if not isinstance(item, dict) or not item.get("grade"):
-            continue
-        commands = []
-        for command in item.get("commands") or []:
-            argv = command.get("argv") if isinstance(command, dict) else None
-            if isinstance(argv, list):
-                commands.append(" ".join(str(part) for part in argv))
-        if commands:
-            blocks.append("Verify " + str(item["grade"]) + ": " + "; ".join(commands))
+    commands = check_commands(verify)
+    if commands:
+        blocks.append("Checks: " + "; ".join(commands))
     if spec:
         add_project_input(request, spec[0])
         if excerpt:

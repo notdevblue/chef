@@ -157,3 +157,27 @@ def test_required_docs_are_inlined_and_over_cap_dispatch_fails(tmp_path, monkeyp
         assert str(long_doc) in str(error)
     else:
         raise AssertionError("over-cap required docs must fail dispatch")
+
+
+def test_plain_new_file_scope_binds_the_researcher_contract_and_brief(tmp_path, monkeypatch):
+    note = "docs/U1-notes.md"
+    root, store = make_project(tmp_path, monkeypatch, files=note, unit_file=note)
+    (root / "docs").mkdir()
+    units = root / "state/sample/units.tsv"
+    text = units.read_text(encoding="utf-8")
+    units.write_text(text.replace("\t" + note + "\tsample\t", "\t" + note + "\tRecord the fruit count\t"), encoding="utf-8")
+    health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-plain"),
+               workers_root=store.machine.root)
+    job = controller.dispatch(request(root, "researcher", "plain-1"), store=store, launch=lambda *args: None)
+    saved = store.get(job["key"])["request"]
+    assert saved.get("taskKind") == "grove"
+    assert saved["actualRole"] == "orchard-reader"
+    prompt = saved["prompt"]
+    assert "Read the fruit count" in prompt and "Record the fruit count" in prompt
+    units.write_text(units.read_text(encoding="utf-8").replace(note, "notes and documentation"), encoding="utf-8")
+    try:
+        controller.dispatch(request(root, "researcher", "plain-2"), store=store, launch=lambda *args: None)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unparsed unit files must not drop the task contract silently")

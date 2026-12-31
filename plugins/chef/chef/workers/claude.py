@@ -7,9 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from chef.infrastructure import configuration
+from chef.infrastructure.errors import UsageError
 from chef.infrastructure.paths import same_path
 from chef.infrastructure.storage import atomic_write_text
 from chef.locations import PLUGIN_ROOT
+from chef.mission.spec import check_commands
 from chef.roles import tool_policy
 
 
@@ -90,6 +93,16 @@ def worker_settings(path, tools, cwd, settings, environment):
             rules = declared.get(key)
             if isinstance(rules, list) and all(isinstance(rule, str) for rule in rules):
                 permissions[key] = list(dict.fromkeys([*permissions.get(key, ()), *rules]))
+    try:
+        located = configuration.locate(cwd, "claude")
+        adapter = configuration.read_adapter(located.adapter_path, "claude", project=located.project)
+        checks = check_commands(adapter.get("verify") if isinstance(adapter.get("verify"), dict) else {})
+    except (OSError, ValueError, RuntimeError, UsageError):
+        checks = []
+    shells = [tool for tool in tools if tool in ("Bash", "PowerShell")]
+    permissions["allow"] = list(dict.fromkeys([
+        *permissions.get("allow", ()),
+        *(f"{tool}({command})" for command in checks for tool in shells)]))
     atomic_write_text(path, json.dumps(effective), creation_mode=0o600)
     return owned_tools
 

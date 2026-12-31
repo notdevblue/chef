@@ -6,7 +6,7 @@ from pathlib import Path
 from chef.guards import mission
 from chef.infrastructure import configuration
 from chef.mission import managed_plans, unit_scope
-from chef.mission.contracts import UNIT_HEADER, UNITS_FILE
+from chef.mission.contracts import NONE_CELL, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import read_table, require_unit
 from chef.workers import controller
 from chef.workers.review_results import REVIEW_ROLES
@@ -31,6 +31,9 @@ def build(args):
     request["unitContract"] = owner["unitContract"]
     role = controller.role_name(args.role)
     declared = unit_scope.declared_scope(located.project, owner["files"])
+    if owner["files"] not in ("", NONE_CELL) and not declared:
+        raise ValueError("unit files must be declared relative files, including files that do not exist yet; "
+                         "update the approved brief or use a request with explicit files")
     stored_files = [item["path"] for item in declared if item["kind"] == "file"]
     from chef.workers.context import worker_state_denial
     rejected = [item["path"] for item in declared if item["kind"] != "file"] + [

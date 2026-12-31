@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 
 from chef.mission import state as mission_state
-from chef.verification.reviews import record_review
+from chef.verification.contracts import VerificationError
+from chef.verification.reviews import record_review, structured_findings
+from chef.workers.review_results import payload as review_payload
 from chef.verification.scope import (
     EVIDENCE_CHANGED,
     PLAN_CHANGED,
@@ -30,6 +32,20 @@ def _rewrite_runner(folder, runner):
     payload["runner"] = runner
     path.write_text(json.dumps(payload), encoding="utf-8")
     return previous
+
+
+def test_review_result_accepts_object_evidence_and_one_surrounded_json_object():
+    finding = {"id": "F1", "kind": "defect", "origin": "new", "severity": "high",
+               "reason": "label missing", "evidence": {"path": "crates.py", "location": 12}}
+    body = {"schema": 1, "findings": [finding], "resolvedIds": [], "suggestions": []}
+    parsed = review_payload({"result": "Review follows.\n" + json.dumps(body) + "\nEnd."})
+    recorded = structured_findings(parsed, [], "findings", -1, -1, require_structured=True)
+    assert recorded["findings"][0]["evidence"].startswith("crates.py")
+    try:
+        review_payload({"result": json.dumps(body) + json.dumps(body)})
+    except VerificationError:
+        return
+    raise AssertionError("two JSON objects must not be recorded as one review")
 
 
 def test_review_scope_separates_baseline_exclusion(tmp_path, monkeypatch, capsys):

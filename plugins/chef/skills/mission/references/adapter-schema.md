@@ -31,7 +31,7 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 
 `taskContracts.<kind>` may set roles, path globs, tools, grades, `readOnlySources`, and `requiredDocs` (`*` and unit `docs` to paths). Chef inlines docs and unit spec; cap 24000. Paths merge with `workers.readOnlySources`. Unmatched scope is split, not widened. Read-only units do not gain writes.
 
-`verify.backend` is `mcp`, `cli`, or `dotnet`. `verify.coordinatorChecks` pins narrow read-only commands; anything else stays with the verifier. See [verification](verification-workflow.md). `chef schema` prints the effective contract.
+`verify.backend` is `mcp`, `cli`, or `dotnet`. `verify.coordinatorChecks` pins narrow read-only commands for coordinator verify and worker checks; anything else stays with the verifier. See [verification](verification-workflow.md). `chef schema` prints the effective contract.
 
 ## Guards and slots
 
