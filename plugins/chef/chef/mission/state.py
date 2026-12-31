@@ -100,6 +100,7 @@ from chef.verification import plan as plan_policy
 from chef.verification import references as reference_bundle
 from chef.verification import runner as verification
 
+
 def tier_messages(args, mission_id):
     tier = (getattr(args, "tier", None) or "").strip().upper()
     if not tier:
@@ -116,6 +117,7 @@ def tier_messages(args, mission_id):
             )
         return ["경고: S 티어를 --force-tier 로 미션으로 엶"], tier
     return [], tier
+
 
 def cmd_init(ctx, args):
     active = mission_guard.read_active(ctx.state_dir)
@@ -154,6 +156,7 @@ def cmd_init(ctx, args):
         f"init {ctx.mission_id} 만듦: {' '.join(created) or '없음'} / 건너뜀: {' '.join(kept) or '없음'}",
     ]
 
+
 def cmd_mission_set(ctx, args):
     return apply_mission_set(ctx, args)
 
@@ -166,8 +169,6 @@ def cmd_unit_add(ctx, args):
         if args.id or any(getattr(args, name) for name in BRIEF_FIELDS) or args.human != NONE_CELL or args.after != NONE_CELL:
             raise StateError("--input cannot be combined with unit id or brief flags")
         if args.input == "-":
-            from chef.cli.input_json import stdin_object
-
             try:
                 items = unit_input.units(stdin_object())
             except ValueError as error:
@@ -803,8 +804,6 @@ def cmd_review(ctx, args):
             raise StateError("--resolved-id requires closed-low and cannot be combined with --findings-input")
         findings = {"schema": 1, "findings": [], "resolvedIds": args.resolved_id}
     if findings == "-":
-        from chef.cli.input_json import stdin_object
-
         try:
             findings = stdin_object()
         except ValueError as error:
