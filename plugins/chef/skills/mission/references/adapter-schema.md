@@ -29,7 +29,9 @@ A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter"
 | `workers.readOnlySources` | Absolute files or directories. A directory grant covers descendants except mission or slot state and `.git` at the grant root or in the requested path. A legacy `{path: sha256}` map is read as paths only; hashes are ignored and `health`/`doctor` warn. |
 | `mission.staleHours` | Warning only. Default 24. |
 
-`taskContracts.<kind>` may set roles, path globs, tools, grades, and `readOnlySources` path lists. Those paths merge with `workers.readOnlySources`. An unmatched scope is split, not widened. Read-only units do not gain writes.
+`taskContracts.<kind>` may set roles, path globs, tools, grades, `readOnlySources` path lists, and `requiredDocs`. Those paths merge with `workers.readOnlySources`. An unmatched scope is split, not widened. Read-only units do not gain writes.
+
+`requiredDocs` is an optional path list, or an object keyed by task kind or role name. Relative paths resolve from the adapter directory, then the project. Chef reads the files, including paths outside the workspace, and inlines the text into worker and reviewer prompts under a total size cap. A truncated block names the path. Missing files fail closed.
 
 `verify.backend` is `mcp`, `cli`, or `dotnet`. `verify.coordinatorChecks` pins narrow read-only commands; anything else stays with the verifier. See [verification](verification-workflow.md). `chef schema` prints the effective contract.
 

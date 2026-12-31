@@ -158,8 +158,7 @@ def prepare(value, *, _health_checked=False, lock_context=None, admission_contex
     else:
         owner.pop("brief", None)
         request["prompt"] = extra
-    if not followup:
-        mission_spec.attach(request, owner)
+    mission_spec.attach(request, owner, adapter, followup)
     settings = adapter.get("workers", {})
     if not isinstance(settings, dict):
         raise ValueError("workers must be an object")

@@ -11,7 +11,7 @@ from chef.infrastructure.paths import read_only_paths
 ROLE_KEYS = {"research", "implement", "implementSmall", "verify", "review", "reviewSmall", "audit"}
 ROLE_PURPOSES = {"researcher": "research", "dev-medium": "implement", "dev-small": "implementSmall",
                  "verifier": "verify", "code-reviewer": "review", "reviewer-small": "reviewSmall"}
-CONTRACT_FIELDS = {"roles", "allowedPaths", "excludedPaths", "readOnlySources", "requiredTools", "requiredCapabilities", "verifyGrades"}
+CONTRACT_FIELDS = {"roles", "allowedPaths", "excludedPaths", "readOnlySources", "requiredTools", "requiredCapabilities", "verifyGrades", "requiredDocs"}
 REQUIREMENT_FIELDS = {"verifyGrades", "workerCapabilities"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]*\Z")
 
@@ -102,8 +102,40 @@ def task_contracts(adapter):
         for key in ("requiredTools", "requiredCapabilities", "verifyGrades"):
             if key in contract:
                 strings(contract[key], "taskContracts." + name + "." + key)
+        if "requiredDocs" in contract:
+            doc_list(contract["requiredDocs"], "taskContracts." + name + ".requiredDocs")
         result[name] = contract
     return result
+
+
+def doc_list(value, label):
+    if (not isinstance(value, list) or len(value) != len(set(value))
+            or any(not isinstance(item, str) or not item.strip() or any(char in item for char in "\x00\r\n")
+                   for item in value)):
+        raise ValueError(label + " must be an array of unique nonempty path strings")
+    return list(value)
+
+
+def required_docs_decl(adapter):
+    value = adapter.get("requiredDocs") if isinstance(adapter, dict) else None
+    if value is None or isinstance(value, list):
+        return None if value is None else doc_list(value, "requiredDocs")
+    if not isinstance(value, dict) or any(not isinstance(key, str) or not NAME.fullmatch(key) for key in value):
+        raise ValueError("requiredDocs must be a path list or an object of path lists")
+    return {key: doc_list(items, "requiredDocs." + key) for key, items in value.items()}
+
+
+def selected_doc_paths(adapter, request):
+    declared, found = required_docs_decl(adapter), []
+    if isinstance(declared, list):
+        found.extend(declared)
+    elif isinstance(declared, dict):
+        keys = [key for key in (request.get("taskKind"), request.get("role"), request.get("actualRole"))
+                if isinstance(key, str) and key]
+        for key in dict.fromkeys([*keys, *(key.removeprefix("chef:") for key in keys)]):
+            found.extend(declared.get(key, []))
+    contract = request.get("taskContract") if isinstance(request.get("taskContract"), dict) else {}
+    return list(dict.fromkeys([*found, *(contract.get("requiredDocs") or [])]))
 
 
 def apply_requirements(adapter, requirements=None):
@@ -114,6 +146,7 @@ def apply_requirements(adapter, requirements=None):
     Unrelated verification settings and optional grades are preserved.
     """
     contracts = task_contracts(adapter)
+    required_docs_decl(adapter)
     combined = combine_requirements([adapter.get("requirements", {}), *(requirements or [])])
     required = list(dict.fromkeys([*combined.get("verifyGrades", []),
                                   *(grade for contract in contracts.values() for grade in contract.get("verifyGrades", []))]))
@@ -217,3 +250,27 @@ def prepare_request(adapter, request, *, scope=None):
                                                        *contract.get("requiredCapabilities", [])])):
         if field in request or required:
             request[field] = list(dict.fromkeys([*strings(request.get(field, []), field), *required]))
+
+
+def complete_request(project, adapter, request):
+    """Bind unit task scope so health and dispatch compile the same role definition."""
+    if (not isinstance(request, dict) or request.get("taskKind") or request.get("files")
+            or not isinstance(adapter, dict) or not adapter.get("taskContracts")
+            or not isinstance(project, str) or not isinstance(request.get("mission"), str)
+            or not isinstance(request.get("unit"), str)):
+        return request
+    try:
+        from chef.guards.adapters import GuardOff, state_dir_of
+        from chef.mission.contracts import UNIT_HEADER, UNITS_FILE
+        from chef.mission.storage import read_table, require_unit
+        from chef.mission.unit_scope import files as unit_files
+        folder = os.path.join(state_dir_of(project, adapter), request["mission"])
+        scope = unit_files(project, require_unit(read_table(os.path.join(folder, UNITS_FILE), UNIT_HEADER),
+                                                 request["unit"])["files"])
+        if not scope:
+            return request
+        bound = dict(request)
+        prepare_request(adapter, bound, scope=scope)
+        return bound
+    except (OSError, ValueError, TypeError, KeyError, GuardOff):
+        return request

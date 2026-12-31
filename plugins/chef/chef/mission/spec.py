@@ -47,25 +47,73 @@ def sources(folder, values):
     return [*values, found[0]]
 
 
-def attach(request, owner):
-    found = load(os.path.join(owner["state"], owner["mission"]))
-    if not found:
+DOC_CAP = 24000
+
+
+def resolve_doc(path, project, adapter_dir):
+    if os.path.isabs(path):
+        return os.path.normpath(path)
+    for root in (adapter_dir, project):
+        candidate = os.path.normpath(os.path.join(root, path))
+        if os.path.isfile(candidate):
+            return candidate
+    return os.path.normpath(os.path.join(adapter_dir, path))
+
+
+def inline_required_docs(request, owner, adapter):
+    from chef.infrastructure import configuration
+    from chef.roles.contracts import selected_doc_paths
+
+    paths = selected_doc_paths(adapter, request)
+    if not paths:
         return
-    path, _text = found
-    project = request["project"]
-    real = os.path.realpath(path)
-    if inside_real_root(project, real):
-        relative = Path(os.path.relpath(real, os.path.realpath(project))).as_posix()
-        paths = list(request.get("inputPaths") or [])
-        if relative not in paths:
-            paths.append(relative)
-        request["inputPaths"] = paths
-    if request.get("role") == "researcher":
-        return
+    project, remaining = request["project"], DOC_CAP
+    adapter_dir = os.path.dirname(configuration.locate(project, owner["runtime"]).adapter_path)
+    blocks = ["Required project docs (inlined; follow these rules):",
+              "Inlined project rules take precedence over existing code precedent and must be followed."]
+    if request.get("role") in {"code-reviewer", "reviewer-small"}:
+        blocks.append("Check the change against these required docs. Cite the doc path on each rule_violation finding.")
+    inputs = list(request.get("inputPaths") or [])
+    for declared in paths:
+        resolved = resolve_doc(declared, project, adapter_dir)
+        if not os.path.isfile(resolved):
+            raise ValueError("required doc is missing: " + resolved)
+        text, note = Path(resolved).read_text(encoding="utf-8"), "[truncated required doc: " + resolved + "]"
+        if remaining <= 0:
+            blocks.append(note)
+        elif len(text) > remaining:
+            blocks.extend(("--- " + resolved + " ---", text[:remaining], note))
+            remaining = 0
+        else:
+            blocks.extend(("--- " + resolved + " ---", text.rstrip()))
+            remaining -= len(text)
+        real = os.path.realpath(resolved)
+        if inside_real_root(project, real):
+            relative = Path(os.path.relpath(real, os.path.realpath(project))).as_posix()
+            if relative not in inputs:
+                inputs.append(relative)
+    request["inputPaths"] = inputs
     prompt = request.get("prompt") or ""
-    pointer = f"Confirmed spec: {path}"
-    if pointer not in prompt:
-        request["prompt"] = f"{prompt.rstrip()}\n\n{pointer}\n" if prompt.strip() else f"{pointer}\n"
+    if blocks[0] not in prompt:
+        body = "\n".join(blocks)
+        request["prompt"] = f"{prompt.rstrip()}\n\n{body}\n" if prompt.strip() else f"{body}\n"
+
+
+def attach(request, owner, adapter=None, followup=False):
+    found = None if followup else load(os.path.join(owner["state"], owner["mission"]))
+    if found:
+        path, _text = found
+        project, real = request["project"], os.path.realpath(found[0])
+        if inside_real_root(project, real):
+            relative = Path(os.path.relpath(real, os.path.realpath(project))).as_posix()
+            paths = list(request.get("inputPaths") or [])
+            request["inputPaths"] = paths if relative in paths else [*paths, relative]
+        if request.get("role") != "researcher":
+            prompt, pointer = request.get("prompt") or "", f"Confirmed spec: {path}"
+            if pointer not in prompt:
+                request["prompt"] = f"{prompt.rstrip()}\n\n{pointer}\n" if prompt.strip() else f"{pointer}\n"
+    if adapter is not None:
+        inline_required_docs(request, owner, adapter)
 
 
 def context_json(folder, decisions):

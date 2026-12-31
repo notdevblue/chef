@@ -1,0 +1,117 @@
+"""Read-only dispatch binds the unit task contract before role compilation."""
+import json
+from pathlib import Path
+
+from chef.health import service as health
+from chef.infrastructure import user_config
+from chef.mission.contracts import UNIT_HEADER
+from chef.workers import controller
+from chef.workers.store import Store
+from tests.paths import PLUGIN_ROOT
+from tests.support import isolate
+
+
+def write_role(path, marker):
+    path.write_text(
+        'model = "inherit"\nmodel_reasoning_effort = "inherit"\n'
+        f'developer_instructions = "{marker}"\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+def make_project(tmp_path, monkeypatch, *, docs=None, files='["orchard.txt"]', unit_file="orchard.txt"):
+    isolate(monkeypatch, tmp_path)
+    monkeypatch.setattr(user_config, "path", lambda: tmp_path / "home/config.json")
+    monkeypatch.setenv("CHEF_WORKERS_HOME", str(tmp_path / "workers"))
+    monkeypatch.delenv("CHEF_WORKERS_MODE", raising=False)
+    root = tmp_path / "orchard"
+    folder = root / "state/sample"
+    folder.mkdir(parents=True)
+    adapter_dir = root / ".claude/orchestrator"
+    adapter_dir.mkdir(parents=True)
+    reader = write_role(tmp_path / "orchard-reader.toml", "ORCHARD-READER-RULE")
+    reviewer = write_role(tmp_path / "orchard-reviewer.toml", "ORCHARD-REVIEW-RULE")
+    payload = {
+        "schema": 1,
+        "paths": {"stateDir": "state"},
+        "roles": {"research": "chef:researcher", "review": "chef:code-reviewer"},
+        "taskContracts": {"grove": {
+            "roles": {"research": "orchard-reader", "review": "orchard-reviewer"},
+            "allowedPaths": [unit_file, "state/sample/**"],
+        }},
+        "workers": {"roleDefinitions": {"codex": {
+            "orchard-reader": str(reader), "orchard-reviewer": str(reviewer),
+        }}},
+    }
+    if docs is not None:
+        payload["requiredDocs"] = docs
+    (adapter_dir / "adapter.json").write_text(json.dumps(payload), encoding="utf-8")
+    (folder / "mission.md").write_text("# Fictional orchard mission", encoding="utf-8")
+    (folder / "spec.md").write_text("# Spec\n\nCount ripe apples.\n", encoding="utf-8")
+    row = dict.fromkeys(UNIT_HEADER, "sample")
+    row.update(id="R1", files=files, goal="Read the fruit count", timebox="10", status="doing")
+    (folder / "units.tsv").write_text(
+        "\t".join(UNIT_HEADER) + "\n" + "\t".join(row[key] for key in UNIT_HEADER) + "\n", encoding="utf-8")
+    (root / "orchard.txt").write_text("three apples\n", encoding="utf-8")
+    (root / "state/ACTIVE").write_text(
+        json.dumps({"id": "sample", "session": "owner", "runtime": "codex"}), encoding="utf-8")
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(controller.backends, "candidates", lambda adapter, cwd, role, **kwargs: [
+        {"runtime": "codex", "available": True, "roles": [role], "tools": ["Read", "Grep", "Glob", "Bash"]}])
+    return root, Store(tmp_path / "workers")
+
+
+def request(root, role, request_id):
+    value = {"requestId": request_id, "project": str(root), "ownerRuntime": "codex", "ownerSession": "owner",
+             "mission": "sample", "unit": "R1", "role": role, "prompt": "Inspect the assigned fictional file.",
+             "inputPaths": ["orchard.txt"], "hostTools": ["Read"],
+             "hostRoles": ["orchard-reader" if role == "researcher" else "orchard-reviewer"]}
+    if role == "code-reviewer":
+        value["reviewKind"] = "unit"
+        value["inputPaths"] = ["state/sample/spec.md"]
+    return value
+
+
+def frozen_text(store, job, role):
+    record = store.get(job["key"])
+    path = Path(record["request"]["resolvedRoleDefinitions"]["codex"][role])
+    return path.read_text(encoding="utf-8"), record["request"]
+
+
+def test_read_only_dispatch_compiles_the_unit_task_role_definition(tmp_path, monkeypatch):
+    root, store = make_project(tmp_path, monkeypatch)
+    health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-1"),
+               workers_root=store.machine.root)
+    job = controller.dispatch(request(root, "researcher", "read-1"), store=store, launch=lambda *args: None)
+    text, saved = frozen_text(store, job, "researcher")
+    assert saved["actualRole"] == "orchard-reader"
+    assert saved.get("taskKind") == "grove"
+    assert "ORCHARD-READER-RULE" in text
+    generic = (PLUGIN_ROOT / "codex/agents/chef-researcher.toml").read_text(encoding="utf-8")
+    assert "ORCHARD-READER-RULE" not in generic
+
+
+def test_required_docs_are_inlined_and_truncated_with_the_path(tmp_path, monkeypatch):
+    outside = tmp_path / "guides"
+    outside.mkdir()
+    guide = outside / "grove.md"
+    guide.write_text("Keep every crate label on the north wall.\n", encoding="utf-8")
+    long_doc = outside / "long.md"
+    long_doc.write_text("RULE " + ("orchard " * 4000), encoding="utf-8")
+    root, store = make_project(
+        tmp_path, monkeypatch, docs=[str(guide), str(long_doc)],
+        files='["state/sample/spec.md"]', unit_file="state/sample/spec.md")
+    health.run(str(root), "codex", repair=True, request=request(root, "researcher", "warm-docs"),
+               workers_root=store.machine.root)
+    reader = controller.dispatch(request(root, "researcher", "docs-1"), store=store, launch=lambda *args: None)
+    prompt = store.get(reader["key"])["request"]["prompt"]
+    assert "Keep every crate label on the north wall." in prompt
+    assert str(long_doc) in prompt and "truncated required doc" in prompt
+    review = controller.dispatch(request(root, "code-reviewer", "docs-2"), store=store, launch=lambda *args: None)
+    review_prompt = store.get(review["key"])["request"]["prompt"]
+    assert "Keep every crate label on the north wall." in review_prompt
+    assert str(guide) in review_prompt
+    text, saved = frozen_text(store, review, "code-reviewer")
+    assert saved["actualRole"] == "orchard-reviewer"
+    assert "ORCHARD-REVIEW-RULE" in text
