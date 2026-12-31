@@ -228,6 +228,9 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
                         roots = [] if problem == "unbound" else [str(tmp_path / "slots" / "*")]
                         report = doctor.Report()
                         doctor.check_adapter(report, "t", str(adapters / "t/adapter.json"), roots, runtime)
-                        failed = report.failed or any(row["level"] == "WARN" and row["area"] == "worker-roles"
-                                                      for row in report.rows)
+                        failed = report.failed or any(
+                            row["level"] == "WARN" and row["area"] == "worker-roles" and "{slot}" not in row["text"]
+                            for row in report.rows)
+                        unbound = any(row["level"] == "WARN" and "{slot}" in row["text"] for row in report.rows)
                         assert failed == (problem in ("missing", "malformed"))
+                        assert unbound == (problem == "unbound")

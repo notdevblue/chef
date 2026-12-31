@@ -251,6 +251,22 @@ def invoke_provider(spec, project, runtime, action, context):
     return value
 
 
+def _health_adapter(located, runtime):
+    try:
+        return configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+    except UsageError as error:
+        from chef.guards.adapters import load_adapter
+        from chef.guards.adapter_view import unresolved_placeholder_rows
+
+        try:
+            adapter = load_adapter(located.adapter_path, runtime=runtime)
+        except Exception:
+            raise error
+        if unresolved_placeholder_rows(adapter, located.project):
+            return adapter
+        raise error
+
+
 def project_layers(project, runtime, located=None):
     """Global role rows plus this host's adapter and local preference files."""
     if runtime not in role_settings.RUNTIMES:
@@ -273,7 +289,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
     if adapter is None:
         located = configuration.locate(project, runtime)
         project = located.project
-        adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+        adapter = _health_adapter(located, runtime)
     project = os.path.abspath(project)
     if not repair:
         admission.check_uncertain(project)
@@ -313,12 +329,14 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             fresh = configuration.locate(project, runtime)
             if not same_path(fresh.project, project):
                 raise managed.Conflict("provider changed the selected project identity")
-            adapter = configuration.read_adapter(fresh.adapter_path, runtime, project=fresh.project)
+            adapter = _health_adapter(fresh, runtime)
             result["_adapter"] = adapter
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
                                  request=request, prepared=prepared, stage=stage) if runtime in bindings.RUNTIMES else []
         rows.extend({"level": level, "text": text} for level, text in preflight.read_only_source_rows(adapter.get("workers", {})))
         rows.extend({"level": level, "text": text} for level, text in mission_spec.doc_cap_rows(adapter, project, runtime))
+        from chef.guards.adapter_view import unresolved_placeholder_rows
+        rows.extend({"level": level, "text": text} for level, text in unresolved_placeholder_rows(adapter, project))
         result["checks"] = rows
         if not materialize:
             result["status"] = "conflict" if any(row["level"] == "FAIL" for row in rows) else "healthy"

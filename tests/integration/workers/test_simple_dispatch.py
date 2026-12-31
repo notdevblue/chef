@@ -355,4 +355,13 @@ def test_dispatch_rejects_unresolved_adapter_placeholder(project):
     denied = mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="unresolved-slot")).deny
     assert denied and "slot" in denied and "readOnlyQueries" in denied
     assert launches == []
+    from chef.cli import doctor
+    from chef.health import service as health
+    checked = health.run(str(root), "claude", materialize=False, providers=False)
+    assert any(row.get("level") == "WARN" and "readOnlyQueries" in row.get("text", "")
+               and "slot" in row.get("text", "") for row in checked.get("checks", []))
+    report = doctor.Report()
+    doctor.check_adapter(report, "orchard", str(path), [str(root)], "claude")
+    assert any(row["level"] == "WARN" and "readOnlyQueries" in row["text"] and "slot" in row["text"]
+               for row in report.rows)
 

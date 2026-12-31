@@ -9,7 +9,7 @@ from chef.infrastructure.errors import UsageError
 from chef.infrastructure.paths import inside_real_root
 from chef.mission.contracts import DECISIONS_FILE, NONE_CELL, SPEC_FILE, TEMPLATES_DIR, UNIT_HEADER, UNITS_FILE
 from chef.mission.storage import StateError, read_table, read_text, require_unit
-from chef.roles.contracts import doc_cap, selected_doc_paths, task_contracts
+from chef.roles.contracts import doc_cap, doc_selection_keys, selected_doc_paths, task_contracts
 
 
 def load(folder):
@@ -126,6 +126,15 @@ def adapter_dir(project, runtime, fallback=None):
         return fallback
 
 
+def inline_docs(adapter, request, project, runtime, *, missing_ok=False, directory=None):
+    folder = directory or adapter_dir(project, runtime, project)
+    return resolve_docs(selected_doc_paths(adapter, request), project, folder, missing_ok=missing_ok)
+
+
+def doc_bytes(paths):
+    return sum(len(read_text(path)) for path in paths)
+
+
 def doc_cap_rows(adapter, project, runtime, directory=None):
     try:
         cap, contracts = doc_cap(adapter), task_contracts(adapter)
@@ -134,13 +143,21 @@ def doc_cap_rows(adapter, project, runtime, directory=None):
         return [("WARN", str(error))]
     rows = []
     for kind, contract in contracts.items():
-        paths = selected_doc_paths(adapter, {"taskContract": contract})
-        resolved, missing = resolve_docs(paths, project, directory, missing_ok=True)
+        request = {"taskContract": contract}
+        _resolved, missing = inline_docs(adapter, request, project, runtime, missing_ok=True, directory=directory)
         if missing:
             rows.append(("WARN", "taskContracts." + kind + " required docs missing: " + ", ".join(missing)))
-        if sum(len(read_text(path)) for path in resolved) > cap:
+        worst = None
+        for key in doc_selection_keys(contract):
+            paths, _missing = inline_docs(
+                adapter, {**request, "docKey": key}, project, runtime, missing_ok=True, directory=directory)
+            used = doc_bytes(paths)
+            if worst is None or used > worst[0]:
+                worst = (used, key, paths)
+        if worst and worst[0] > cap:
+            chosen = worst[1] or "no docs key"
             rows.append(("WARN", "taskContracts." + kind + " required docs exceed requiredDocsCap "
-                         + str(cap) + ": " + ", ".join(paths)))
+                         + str(cap) + " (" + chosen + "): " + ", ".join(worst[2])))
     return rows
 
 
@@ -158,15 +175,19 @@ def assemble(request, owner, adapter):
             brief = {}
     blocks.extend(f"{field}: {brief[field]}" for field in ("goal", "done", "human")
                   if brief.get(field) and brief[field] != NONE_CELL)
-    docs, _missing = resolve_docs(
-        selected_doc_paths(adapter, request), project, adapter_dir(project, owner["runtime"]))
+    docs, _missing = inline_docs(adapter, request, project, owner["runtime"])
     spec = load(os.path.join(owner["state"], owner["mission"]))
     excerpt = spec_excerpt(spec[1], unit) if spec else ""
-    used = sum(len(read_text(path)) for path in docs) + len(excerpt)
+    used = doc_bytes(docs) + len(excerpt)
     cap = doc_cap(adapter)
     if used > cap:
         names = [*docs, *([spec[0]] if excerpt else [])]
-        raise ValueError("required docs exceed requiredDocsCap " + str(cap) + ": " + ", ".join(names))
+        error = ValueError("required docs exceed requiredDocsCap " + str(cap) + ": " + ", ".join(names))
+        error.code = "required_docs_cap"
+        from chef.workers.dispatch import command
+        error.next_command = command(
+            ["dispatch", unit, "--role", request.get("role") or ""], owner.get("runtime", ""))
+        raise error
     if docs:
         blocks.append("Required project docs (inlined; follow these rules):")
         blocks.append("Inlined project rules take precedence over existing code precedent and must be followed.")

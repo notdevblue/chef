@@ -145,6 +145,13 @@ def selected_doc_paths(adapter, request):
     return list(dict.fromkeys(path for paths in chosen.values() for path in paths))
 
 
+def doc_selection_keys(contract):
+    groups = contract.get("requiredDocs") if isinstance(contract, dict) else None
+    if not groups:
+        return ()
+    return ("", *(key for key in groups if key != "*"))
+
+
 def apply_requirements(adapter, requirements=None):
     """Complete required grade membership after all adapter overlays.
 
