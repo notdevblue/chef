@@ -8,10 +8,10 @@ Gate approvals are `confirm-*` records. `ask-*` is only for questions between ga
 
 | Gate | Approval |
 | --- | --- |
-| A | After each design stage. Skip A when the adapter has no design stage. |
+| A | Once after design finishes. Skip A when the adapter has no design stage. |
 | A skip | A bug fix with an approved spec can skip A. |
-| B | The plan. This is not submit approval. |
-| C | The reviewed result. Submit only when this gate asks for it. |
+| B | The plan. This is not submit approval. Small missions and bug fixes use a one-line approval. |
+| C | The reviewed result. Submit only when this gate asks for it. Small missions and bug fixes use a one-line approval. |
 
 ## Always
 
@@ -20,12 +20,12 @@ SessionStart repeats this section while a mission is ACTIVE.
 - Enter with `mission enter` before any project write. When the user asks for a mission, enter at any size; S opens with `--force-tier`.
 - The coordinator writes records, dispatches, and reports. It does not edit project files. Design (A) and plan (B) content comes from an author role. The coordinator may apply answer-driven document edits, then one narrow re-review.
 - During a mission, delegate with `dispatch` only. Agent/Task is blocked (`mission_dispatch`). A host-disabled role is `runtime_disabled`. A model from another runtime is `foreign_model`.
-- An author does not judge its own work. Confirm and plan documents get machine checks plus one `reviewSmall` review. Unchanged text reopens only for evidenced Medium+. Suggestions do not block and are not applied in the loop.
+- An author does not judge its own work. The first confirm or plan publish gets machine checks plus one `reviewSmall` review. An answer-only republish gets machine checks only. Unchanged text reopens only for evidenced Medium+. Suggestions do not block and are not applied in the loop.
 - A, B, and C are the user's approvals. Do not skip or self-approve them. Do not infer approval of a gate or an irreversible action. Only the user waives a gate, for one mission, recorded with `decision add`.
 - Record questions, answers, and approvals with the question CLI. A chat-only question or approval is not a record.
 - Three review rounds or a passed timebox: record a note and continue. Publishing still needs review.
 - After compaction, if this session still owns ACTIVE, skip `enter`/`resume` and guideline re-reads; run `mission context`.
-- When a user answer confirms or changes a rule, overwrite that topic in `spec.md`. Check `spec.md` before asking or writing a design. Leave one-off operational notes out of it.
+- When a user answer confirms or changes a rule, overwrite that topic in `spec.md`. Check `spec.md` and the premise path from `mission context` before asking or writing a design. Leave one-off operational notes out of it.
 
 ## Entry
 
@@ -59,7 +59,7 @@ Review binds the current unit files; attach a current passing receipt when one e
 
 ## Work
 
-Research is read-only. Publish A after every design stage. Skip A when the adapter has no design stage, or a bug fix has an approved spec.
+Research is read-only. Publish A once after design finishes, as `confirm-A`. Revise that same document. Skip A when the adapter has no design stage, or a bug fix has an approved spec.
 
 B is a plan of units that can finish within an hour, added with `unit add`. Parallel units have disjoint files. Implementation starts from `reference snapshot` and `brief <id> --references <bundle>`. Use implementSmall for a fully specified small change. Verification, review, and `complete` are in [verification-workflow.md](../../skills/mission/references/verification-workflow.md). Tests alone are not completion.
 

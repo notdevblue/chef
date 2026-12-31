@@ -169,8 +169,6 @@ def cmd_unit_add(ctx, args):
         if args.id or any(getattr(args, name) for name in BRIEF_FIELDS) or args.human != NONE_CELL or args.after != NONE_CELL:
             raise StateError("--input cannot be combined with unit id or brief flags")
         if args.input == "-":
-            from chef.cli.input_json import stdin_object
-
             try:
                 items = unit_input.units(stdin_object())
             except ValueError as error:
@@ -496,6 +494,7 @@ def cmd_context(ctx, args):
     if len(active + ready) > 6:
         lines.append(f"다음 단위 외 {len(active + ready) - 6}개: unit list")
     decisions = read_table(ctx.path(DECISIONS_FILE), DECISIONS_HEADER)
+    premise = mission_spec.premise_path(ctx.project, ctx.runtime, ctx.adapter)
     if getattr(args, "json", False):
         overdue = [row["id"] for row in active if is_overdue(row)]
         brief = mission_brief(ctx, rows)
@@ -509,11 +508,13 @@ def cmd_context(ctx, args):
                 for name in question_records.document_names(ctx.folder)]]),
             "unitSource": ctx.path(UNITS_FILE),
             **mission_spec.context_json(ctx.folder, decisions),
-            "semanticApproval": "read_original_sources",
+            "semanticApproval": "read_original_sources", "premiseSource": premise,
         }, ensure_ascii=False)]
     lines.extend(mission_spec.context_lines(ctx.folder, decisions))
     lines.extend(context_confirm_lines(ctx.folder))
     lines.append(f"승인·명세·지시 원본: {ctx.path('mission.md')} (필요한 절만 읽기)")
+    if premise:
+        lines.append(f"전제: {premise}")
     lines.append(f"전체 판정·결정·질문 원본: {ctx.folder} (관련 단위·번호만 조회)")
     return lines
 
@@ -803,8 +804,6 @@ def cmd_review(ctx, args):
             raise StateError("--resolved-id requires closed-low and cannot be combined with --findings-input")
         findings = {"schema": 1, "findings": [], "resolvedIds": args.resolved_id}
     if findings == "-":
-        from chef.cli.input_json import stdin_object
-
         try:
             findings = stdin_object()
         except ValueError as error:

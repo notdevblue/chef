@@ -57,7 +57,6 @@ from chef.dashboard.contracts import (
     READ_ERRORS,
     REFRESH_SECONDS,
     RUNNING,
-    SKELETON_HEADING,
     SKILLS_DIR,
     SKIPPED,
     STAGE_TOKEN,

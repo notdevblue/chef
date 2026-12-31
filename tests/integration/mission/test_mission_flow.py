@@ -137,7 +137,7 @@ def _worker_doc_review(root, folder, unit, relative, monkeypatch):
     job = {
         "key": "a" * 64, "token": "b" * 32, "status": "completed", "route": {"runtime": "claude"},
         "request": request, "result": {"ok": True, "after": request["before"], "result": json.dumps({
-            "schema": 1, "report": "blocking findings", "findings": findings,
+            "schema": 1, "findings": findings,
             "resolvedIds": [], "suggestions": [],
         })},
     }

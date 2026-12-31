@@ -27,9 +27,6 @@ APPROVED = mission_state.APPROVED
 SKIPPED = mission_state.SKIPPED
 
 
-SKELETON_HEADING = re.compile(r"^##\s.*뼈대", re.M)
-
-
 CONFIRM_LETTERS = "ABC"
 
 

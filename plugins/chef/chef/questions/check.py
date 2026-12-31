@@ -82,7 +82,15 @@ def read_document(path):
     if path.suffix.lower() == ".json":
         record = question_records.validate_document(question_records.read_json(path))
         return question_records.render_document(record), record
-    return path.read_text(encoding="utf-8-sig"), {}
+    text = path.read_text(encoding="utf-8-sig")
+    sibling = path.parent / "questions" / f"{path.stem}.json"
+    if not sibling.is_file():
+        return text, {}
+    try:
+        record = question_records.validate_document(question_records.read_json(sibling))
+    except (question_records.QuestionRecordError, OSError, UnicodeError, ValueError):
+        record = {}
+    return text, record
 
 
 def check_record_history(record, source_record, issues):
@@ -192,6 +200,17 @@ def legacy_table_preserved_by_fields(table, blocks):
     return False
 
 
+def answer_only_record(before, after):
+    keys = ("schema", "id", "title", "intro", "body", "blocks", "detail_blocks", "legacy_markdown")
+    item_keys = ("id", "title", "body", "heading", "options")
+
+    def contract(record):
+        items = [{key: item.get(key) for key in item_keys} for item in record.get("items") or []]
+        return {key: record.get(key) for key in keys}, items
+
+    return bool(before and after and contract(before) == contract(after) and before.get("answers") != after.get("answers"))
+
+
 def prose_length(text):
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     text = re.sub(r"(?m)^\s*\|.*(?:\n|$)", "", text)
@@ -203,6 +222,7 @@ def check(path, source_path="", archive_path=""):
     text = ""
     issues = []
     record = {}
+    source_record = {}
     try:
         text, record = read_document(path)
         if source_path:
@@ -274,7 +294,7 @@ def check(path, source_path="", archive_path=""):
         "issues": issues,
         "decision_review": question_records.decision_review_notes(record) if record else [],
         "readability": readability.analyze(record) if record else readability.analyze_markdown(text),
-        "semantic_review_required": True,
+        "semantic_review_required": not answer_only_record(source_record, record),
     }
 
 

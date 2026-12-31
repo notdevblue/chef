@@ -221,10 +221,6 @@ def validate_document(record):
         identifiers.add(item["id"])
     if presentation == "superseded":
         required_text(record.get("intro"), "superseded intro", True)
-        if any(item["status"] == "pending" for item in items):
-            raise QuestionRecordError("미답 문항이 있는 문서는 superseded로 표시할 수 없음")
-        if record["approval"]["status"] == "pending":
-            raise QuestionRecordError("approval 대기 문서는 superseded로 표시할 수 없음")
     answers = record.get("answers")
     if not isinstance(answers, list):
         raise QuestionRecordError("answers 배열이 필요함")
@@ -296,7 +292,8 @@ def summarize_document(record):
     for item in record["items"]:
         status = item["status"] if item["status"] in ("pending", "withdrawn") else "answered"
         items.append(QuestionItem(item["id"], item["title"], status))
-    pending = any(item.status == "pending" for item in items) or record["approval"]["status"] == "pending"
+    pending = record.get("presentation") != "superseded" and (
+        any(item.status == "pending" for item in items) or record["approval"]["status"] == "pending")
     return QuestionSummary(f"{record['id']}.md", record["title"], items, pending, True, True)
 
 
@@ -409,14 +406,10 @@ def render_legacy_choice(option, compact=False):
 
 def decision_review_notes(record):
     """Flag review workload and overlapping choice prose without changing approval status."""
-    pending = [item for item in record["items"] if item["status"] == "pending"]
     notes = []
-    if len(pending) > 5:
-        notes.append(
-            f"미답 {len(pending)}문항: 이번에 답해야 할 선행 결정부터 묻고, "
-            "함께 승인해야 하는 이유와 표·묶음 승인 안의 개별 판단 수를 확인하세요."
-        )
-    for item in pending:
+    for item in record["items"]:
+        if item["status"] != "pending":
+            continue
         if item.get("options") and any(CHOICE_LEAD.match(line) for line in markdown_lines(item["body"])):
             notes.append(
                 f"문항 {item['id']}: 본문과 options에 선택지가 있습니다. "
@@ -1099,45 +1092,11 @@ def render_saved_document(folder, name):
     return record
 
 
-def validate_publication(current, record, editorial):
+def validate_publication(current, record):
     if current["schema"] == 2 and record["schema"] != 2:
         raise QuestionRecordError("schema 2 문서는 schema 1로 되돌릴 수 없음")
     current_items = {item["id"]: item for item in current["items"]}
     items = {item["id"]: item for item in record["items"]}
-    if editorial:
-        for field in ("blocks", "detail_blocks"):
-            before = [
-                {key: value for key, value in block.items() if key != "title"}
-                for block in current.get(field, [])
-                if block["type"] in ("table", "fields", "schema-table", "literal")
-            ]
-            after = [
-                {key: value for key, value in block.items() if key != "title"}
-                for block in record.get(field, [])
-                if block["type"] in ("table", "fields", "schema-table", "literal")
-            ]
-            if before != after:
-                raise QuestionRecordError(f"editorial 발행은 {field} table/fields 계약을 변경할 수 없음")
-        if record.get("legacy_markdown", "") != current.get("legacy_markdown", "") or (
-            "legacy_markdown" in record
-        ) != ("legacy_markdown" in current):
-            raise QuestionRecordError("editorial 발행은 legacy_markdown을 변경할 수 없음")
-        if set(current_items) != set(items):
-            raise QuestionRecordError("editorial 발행은 문항 id 집합을 변경할 수 없음")
-        for identifier, item in items.items():
-            previous = current_items[identifier]
-            if item["status"] != previous["status"] or item["answer"] != previous["answer"]:
-                raise QuestionRecordError("editorial 발행은 문항 상태나 답 내용을 변경할 수 없음")
-            if item.get("options") != previous.get("options") or item.get("selected") != previous.get(
-                "selected"
-            ):
-                raise QuestionRecordError("editorial 발행은 options나 selected를 변경할 수 없음")
-        if (
-            record["approval"]["status"] != current["approval"]["status"]
-            or record["answers"] != current["answers"]
-        ):
-            raise QuestionRecordError("editorial 발행은 승인이나 답 이력을 변경할 수 없음")
-        return
     if record["approval"] != current["approval"] and record["approval"]["status"] != "pending":
         raise QuestionRecordError("승인 대기 해소는 answer로 기록해야 함")
     for identifier, item in items.items():
@@ -1155,10 +1114,8 @@ def validate_publication(current, record, editorial):
             raise QuestionRecordError(f"기존 문항 답 변경은 answer로 기록해야 함: {identifier}")
 
 
-def publication_plan(folder, record, expected_revision="", editorial=False):
+def publication_plan(folder, record, expected_revision=""):
     """Prepare all publish checks and bytes without creating files or directories."""
-    if type(editorial) is not bool:
-        raise QuestionRecordError("editorial은 bool이어야 함")
     record = validate_document(record)
     if record.get("presentation") == "superseded":
         validate_successor_documents(folder, record)
@@ -1180,7 +1137,7 @@ def publication_plan(folder, record, expected_revision="", editorial=False):
                 raise QuestionRecordError("답 원문 이력 변경은 answer로 기록해야 함")
             if "legacy_markdown" in current and record.get("legacy_markdown") != current["legacy_markdown"]:
                 raise QuestionRecordError("기존 legacy_markdown을 삭제하거나 변경할 수 없음")
-            validate_publication(current, record, editorial)
+            validate_publication(current, record)
             history = contained_path(folder, "questions", "history", record["id"], f"{current['revision']}.json")
             if history.exists():
                 if read_json(history) != current:
@@ -1193,6 +1150,8 @@ def publication_plan(folder, record, expected_revision="", editorial=False):
                     )
                 )
         else:
+            if re.fullmatch(r"confirm-A[0-9]+", record["id"]) and not markdown_path.exists():
+                raise QuestionRecordError("새 확인 A는 confirm-A만 사용하고 같은 문서를 개정함")
             if record["schema"] == 1 and re.fullmatch(r"confirm-A[0-9]*", record["id"]) and not markdown_path.exists():
                 raise QuestionRecordError("새 확인 A는 schema 2 정형 초안으로 작성하세요")
             if record["schema"] == 2 and (
@@ -1200,8 +1159,6 @@ def publication_plan(folder, record, expected_revision="", editorial=False):
                 or any(item["status"] != "pending" or item["answer"] for item in record["items"])
             ):
                 raise QuestionRecordError("새 schema 2 문서는 미답 상태로 발행하고 답·승인은 answer로 기록하세요")
-            if editorial:
-                raise QuestionRecordError("editorial 발행에는 기존 질문이 필요함")
             if expected_revision != "":
                 raise QuestionRecordError("새 질문에는 expected_revision을 지정할 수 없음")
             if any("selected" in item for item in record["items"]):
@@ -1221,13 +1178,13 @@ def publication_plan(folder, record, expected_revision="", editorial=False):
     return record, plan
 
 
-def preflight_document(folder, record, expected_revision="", editorial=False):
-    record, _ = publication_plan(folder, record, expected_revision, editorial)
+def preflight_document(folder, record, expected_revision=""):
+    record, _ = publication_plan(folder, record, expected_revision)
     return record
 
 
-def publish_document(folder, record, expected_revision="", editorial=False):
-    record, plan = publication_plan(folder, record, expected_revision, editorial)
+def publish_document(folder, record, expected_revision=""):
+    record, plan = publication_plan(folder, record, expected_revision)
     commit_outputs(folder, plan)
     return record
 
@@ -1272,12 +1229,9 @@ def answer_document(folder, name, payload):
     return record
 
 
-def patch_document(record, changes, editorial=False):
+def patch_document(record, changes):
     """Patch a validated deep copy; input objects and publication stay untouched."""
-    if type(editorial) is not bool:
-        raise QuestionRecordError("editorial은 bool이어야 함")
     record = validate_document(record)
-    current = copy.deepcopy(record)
     validate_fields(
         changes,
         (),
@@ -1391,7 +1345,4 @@ def patch_document(record, changes, editorial=False):
         validate_fields(changes["request_approval"], ("reason",), label="request_approval")
         reason = required_text(changes["request_approval"]["reason"], "request_approval.reason", True)
         record["approval"] = {"status": "pending", "reason": reason}
-    record = validate_document(record)
-    if editorial:
-        validate_publication(current, record, True)
-    return record
+    return validate_document(record)

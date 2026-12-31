@@ -35,10 +35,10 @@ def publish(folder, name, title, items, approval="none", answer="", intro="", bo
 
 def test_approved_header_does_not_clear_typed_pending(tmp_path):
     (tmp_path / "mission.md").write_text(
-        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 대기\n\n## 목표\n", encoding="utf-8")
+        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n\n## 목표\n", encoding="utf-8")
     with pytest.raises(QuestionRecordError):
         question_records.validate_document({
-            "schema": 1, "id": "confirm-A2", "revision": 1, "title": "확인 A2", "intro": "", "body": "",
+            "schema": 1, "id": "confirm-A", "revision": 1, "title": "확인 A", "intro": "", "body": "",
             "items": [{"id": "1", "title": "결정", "body": "", "status": "pending", "answer": ""}],
             "approval": {"status": "none", "reason": ""}, "answers": [],
         })
@@ -59,16 +59,16 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     markdown = (tmp_path / "confirm-choice.md").read_text(encoding="utf-8")
     assert "Keep the orchard count rule." in markdown
     assert answered.get("presentation") != "decision-pending"
-    publish(tmp_path, "confirm-A2.md", "확인 A2", [("결정", "pending")], answer="조건부 승인")
-    fields = {"확인 A": "승인", "확인 A2": "승인"}
-    assert mission_state.unanswered_questions(str(tmp_path), fields) == ["confirm-A2.md"]
-    pending_md = (tmp_path / "confirm-A2.md").read_text(encoding="utf-8")
+    publish(tmp_path, "confirm-A.md", "확인 A", [("결정", "pending")], answer="조건부 승인")
+    fields = {"확인 A": "승인"}
+    assert mission_state.unanswered_questions(str(tmp_path), fields) == ["confirm-A.md"]
+    pending_md = (tmp_path / "confirm-A.md").read_text(encoding="utf-8")
     assert "Current fictional contract." in pending_md
     from chef.mission.contracts import StateError
     from chef.mission.documents import require_mission_progress
     with pytest.raises(StateError):
         require_mission_progress(str(tmp_path))
-    pending_record = question_records.read_document(str(tmp_path), "confirm-A2.md")
+    pending_record = question_records.read_document(str(tmp_path), "confirm-A.md")
     assert pending_record["items"][0]["status"] == "pending" and pending_record["approval"]["status"] == "none"
     pending = {
         "schema": 1, "id": "confirm-legacy", "revision": 1, "title": "확인 이전", "intro": "", "body": "Keep the orchard count rule.",
@@ -91,25 +91,25 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     assert not issue and summary.pending
     assert not question_check.check(tmp_path / "confirm-legacy.md", source)["issues"]
     saved = tmp_path / "saved-A2.md"
-    saved.write_bytes((tmp_path / "confirm-A2.md").read_bytes())
-    restored = json.loads((tmp_path / "questions" / "confirm-A2.json").read_text(encoding="utf-8"))
-    restored["title"] = "확인 A2 복구"
+    saved.write_bytes((tmp_path / "confirm-A.md").read_bytes())
+    restored = json.loads((tmp_path / "questions" / "confirm-A.json").read_text(encoding="utf-8"))
+    restored["title"] = "확인 A 복구"
     reviewed = tmp_path / "reviewed-A2.json"
     reviewed.write_text(json.dumps(restored), encoding="utf-8")
     (tmp_path / "mission.md").write_text(
-        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 승인\n\n## 목표\n", encoding="utf-8")
-    digest = hashlib.sha256((tmp_path / "questions" / "confirm-A2.json").read_bytes()).hexdigest()
+        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 승인\n\n## 목표\n", encoding="utf-8")
+    digest = hashlib.sha256((tmp_path / "questions" / "confirm-A.json").read_bytes()).hexdigest()
     ctx = SimpleNamespace(folder=str(tmp_path))
     question_cli.cmd_question_restore(ctx, SimpleNamespace(
         input=str(reviewed), source=str(saved), expect_revision=1, expect_sha256=digest))
-    assert "확인 A2: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")
+    assert "확인 A: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")
     (tmp_path / "mission.md").write_text(
-        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 대기\n확인 A2: 승인\n\n## 목표\n", encoding="utf-8")
-    question_cli.cmd_question_render(ctx, SimpleNamespace(name="confirm-A2.md"))
-    assert "확인 A2: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")
+        "# Mission\n\n상태: 진행\n현재 단계: design\n확인 A: 승인\n\n## 목표\n", encoding="utf-8")
+    question_cli.cmd_question_render(ctx, SimpleNamespace(name="confirm-A.md"))
+    assert "확인 A: 대기" in (tmp_path / "mission.md").read_text(encoding="utf-8")
     (tmp_path / "details").mkdir(exist_ok=True)
-    (tmp_path / "details" / "confirm-A2.md").write_text("# 상세\n", encoding="utf-8")
-    assert "details/confirm-A2.md" in mission_state.auto_question_documents(str(tmp_path))
+    (tmp_path / "details" / "confirm-A.md").write_text("# 상세\n", encoding="utf-8")
+    assert "details/confirm-A.md" in mission_state.auto_question_documents(str(tmp_path))
     secret = tmp_path.parent / f"{tmp_path.name}-secret.json"
     escaped = tmp_path / "questions" / "ask-escape.json"
     secret.write_text("{}", encoding="utf-8")
@@ -124,7 +124,7 @@ def test_approved_header_does_not_clear_typed_pending(tmp_path):
     finally:
         escaped.unlink(missing_ok=True)
         secret.unlink(missing_ok=True)
-    withdrawn = question_records.answer_document(tmp_path, "confirm-A2.md", {
+    withdrawn = question_records.answer_document(tmp_path, "confirm-A.md", {
         "schema": 1, "id": "withdraw-1", "revision": 1, "at": "2026-10-26T11:00:00+09:00",
         "text": "Coordinator closed the unanswered item.",
         "updates": [{"id": "1", "status": "withdrawn", "answer": "Withdrawn without a user reply."}],

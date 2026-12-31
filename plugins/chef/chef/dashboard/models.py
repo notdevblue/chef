@@ -31,7 +31,6 @@ class Mission:
     waiting_input: bool = False
     background: bool = False
     unanswered: list = field(default_factory=list)
-    skeletons: list = field(default_factory=list)
     errors: list = field(default_factory=list)
     title: str = ""
     questions: dict = field(default_factory=dict)

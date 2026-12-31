@@ -97,19 +97,14 @@ def build_parser(handlers=None, *, prog="mission_state.py", unified=False):
     patch.add_argument(
         "--changes", required=True, help="bounded changes JSON file, or - for standard input"
     )
-    patch.add_argument(
-        "--editorial", action="store_true", help="기존 답·선택·승인 범위를 보존하는 문체 patch"
-    )
     question_preflight = leaf(question, "preflight", handlers.cmd_question_preflight)
     question_preflight.description = "publish와 같은 개정·승인·답 보존·상세 소유 검사를 읽기 전용 실행."
     question_preflight.add_argument("--input", required=True, help="draft JSON file, or - for standard input")
     question_preflight.add_argument("--expect-revision", type=int, default=argparse.SUPPRESS)
-    question_preflight.add_argument("--editorial", action="store_true")
     question_preflight.add_argument("--preview", action="store_true", help="render the checked draft to stdout")
     publish = leaf(question, "publish", handlers.cmd_question_publish)
     publish.add_argument("--input", required=True, help="draft JSON file, or - for standard input")
     publish.add_argument("--expect-revision", type=int, default=argparse.SUPPRESS)
-    publish.add_argument("--editorial", action="store_true")
     answer = leaf(question, "answer", handlers.cmd_question_answer)
     answer.add_argument("name")
     reply_source = answer.add_mutually_exclusive_group(required=True)
