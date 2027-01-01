@@ -115,7 +115,9 @@ def maintenance_identity(project, runtime, *, manager_project=None, slot_name=No
         from chef.slots.configuration import Config
 
         located = configuration.locate(binding["project"], runtime)
-        config = Config(located, configuration.read_adapter(located.adapter_path, runtime, project=located.project), runtime)
+        # Config needs the manager project; `{slot}` expands only from the slot workspace.
+        adapter = configuration.read_adapter(located.adapter_path, runtime, project=project)
+        config = Config(located, adapter, runtime)
         if not same_path(config.slot_path(binding["slot"]), project):
             raise managed.Conflict("health slot identity differs from the canonical manager")
         return config.slot_lock_path(binding["slot"]), binding["slot"]
@@ -202,8 +204,7 @@ def live_lease(project, request, owners):
     if runtime not in owners:
         try:
             from chef.guards import mission
-            located = configuration.locate(project, runtime)
-            adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+            located, adapter = configuration.read_workspace(project, runtime)
             owners[runtime] = mission.read_active(mission.state_dir_of(project, adapter))
         except (OSError, ValueError, RuntimeError):
             return True
@@ -251,13 +252,15 @@ def invoke_provider(spec, project, runtime, action, context):
     return value
 
 
-def _health_adapter(located, runtime):
+def _health_adapter(located, runtime, *, repair=False):
     try:
-        return configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+        return configuration.read_workspace(located.project, runtime)[1]
     except UsageError as error:
         from chef.guards.adapters import load_adapter
         from chef.guards.adapter_view import unresolved_placeholder_rows
 
+        if repair:
+            raise
         try:
             adapter = load_adapter(located.adapter_path, runtime=runtime)
         except Exception:
@@ -289,7 +292,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
     if adapter is None:
         located = configuration.locate(project, runtime)
         project = located.project
-        adapter = _health_adapter(located, runtime)
+        adapter = _health_adapter(located, runtime, repair=repair)
     project = os.path.abspath(project)
     if not repair:
         admission.check_uncertain(project)
@@ -329,7 +332,7 @@ def run(project, runtime, *, adapter=None, repair=False, lock_context=None, admi
             fresh = configuration.locate(project, runtime)
             if not same_path(fresh.project, project):
                 raise managed.Conflict("provider changed the selected project identity")
-            adapter = _health_adapter(fresh, runtime)
+            adapter = _health_adapter(fresh, runtime, repair=repair)
             result["_adapter"] = adapter
         rows = preflight.inspect(adapter, runtime, project=project, global_workers=prepared[0][1], roles=roles,
                                  request=request, prepared=prepared, stage=stage) if runtime in bindings.RUNTIMES else []

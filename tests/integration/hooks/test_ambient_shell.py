@@ -115,6 +115,30 @@ def test_ambiguous_shell_event_cannot_authorize_a_mission_transition(project, mo
     payload = shell_payload(project, "codex", command, cmd="echo different-command")
 
     assert mission.render_output(mission.decide(payload)) == {}
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(ValueError) as caught:
         transitions.execute(transitions.arguments(argv))
+    assert getattr(caught.value, "code", None)
     assert json.loads(active.read_bytes()) == old
+
+
+def test_transition_reports_hook_cli_digest_mismatch(project, monkeypatch):
+    from chef.mission import transitions
+
+    monkeypatch.chdir(project)
+    (project / "state/ACTIVE").write_text(json.dumps(
+        {"id": "fixture", "session": "owner", "runtime": "codex"}), encoding="utf-8")
+    argv = ["close", "fixture", "--runtime", "codex", "--session", "owner", "--project", str(project),
+            "--request", "version-fixture"]
+    request = transitions.arguments(argv)
+    payload = {"cwd": str(project), "han_runtime": "codex", "session_id": "owner",
+               "tool_use_id": "call-version", "tool_name": "Bash",
+               "tool_input": {"command": "echo han-mission close fixture"}}
+    transitions.prepare(payload, request)
+    _, _, state = transitions.location(payload)
+    receipt = transitions.receipt_path(state, request["request"])
+    saved = json.loads(receipt.read_text(encoding="utf-8"))
+    saved["implementationDigest"] = "0" * 64
+    receipt.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(ValueError) as caught:
+        transitions.execute(request)
+    assert caught.value.code == "hook_cli_mismatch"

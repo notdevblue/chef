@@ -80,6 +80,8 @@ def test_fixed_prompt_names_scratch_and_evidence_variables(tmp_path):
     assert "Count ripe apples" in prompt and "A written count" in prompt
     assert "python crate_lint.py" in prompt
     assert "CHEF_WORKER_SCRATCH" in prompt and "CHEF_WORKER_EVIDENCE" in prompt
+    assert request["scratch"] in prompt and request["evidence"] in prompt
+    assert Path(request["scratch"]).is_absolute() and Path(request["evidence"]).is_absolute()
 
 
 def test_identical_scope_denial_is_counted_after_the_hint(tmp_path):

@@ -84,10 +84,9 @@ def ownership(request, *, brief=False):
     project = request.get("project")
     if not isinstance(project, str) or not Path(project).is_absolute() or not Path(project).is_dir():
         raise ValueError("project must be an existing absolute directory")
-    located = configuration.locate(project, runtime)
+    located, adapter = configuration.read_workspace(project, runtime)
     if not paths.same_path(located.project, project):
         raise ValueError("worker project must be the registered project root")
-    adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
     state = os.path.realpath(mission.state_dir_of(located.project, adapter))
     active = mission.read_active(state)
     if (not active.corrupt and active.id == request.get("mission")
@@ -486,8 +485,8 @@ def supervise(key, token, *, store=None):
         if snapshot(request["project"], request["files"]) != request["beforeFiles"]:
             raise ValueError("worker output files changed before launch")
         owner.update(files=request["files"], inputPaths=request["inputPaths"], verification=request.get("verification"),
-                     unit=request["unit"], adapterDigest=request["adapterDigest"],
-                     lease={"key": key, "token": token, "store": str(store.root)},
+                     unit=request["unit"], adapterDigest=request["adapterDigest"], scratch=request.get("scratch"),
+                     lease={"key": key, "token": token, "store": str(store.root)}, evidence=request.get("evidence"),
                      supervisedVerification=bool(request.get("managedExecution") and request.get("verification")))
         if request.get("reviewBinding"):
             owner["structuredReview"] = True

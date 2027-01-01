@@ -12,10 +12,10 @@ from pathlib import Path
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.locking import process_alive
 from chef.infrastructure.paths import inside_real_root, is_link, same_literal_path, same_path
+from chef.infrastructure.storage import atomic_write_text
 from chef.locations import PLUGIN_ROOT
 from chef.mission.unit_scope import mission_control_file
 from chef.roles import tool_policy
-from chef.infrastructure.storage import atomic_write_text
 
 ENV = "CHEF_WORKER_CONTEXT"
 SCRATCH_ENV = "CHEF_WORKER_SCRATCH"
@@ -25,9 +25,8 @@ PROJECT_LIFECYCLE_TIMEOUT = 330
 CONTROL_ENTRYPOINTS = tuple(PLUGIN_ROOT / name for name in (
     "chef_cli.py", "mission_control.py", "worker.py", "hooks/mission_entry.py",
     "skills/mission/scripts/mission_entry.py", "skills/mission/scripts/mission_state.py",
-    "codex/skills/chef-mission/scripts/mission_entry.py", "codex/skills/chef-mission/scripts/mission_state.py",
-    "grok/scripts/mission_entry.py",
-))
+    "codex/skills/chef-mission/scripts/mission_entry.py",
+    "codex/skills/chef-mission/scripts/mission_state.py", "grok/scripts/mission_entry.py"))
 
 
 def read():
@@ -258,18 +257,24 @@ def worker_state_denial(path, state, mission, files, cwd):
 
 
 def prepare_workspace(data, durable):
-    scratch = Path(tempfile.mkdtemp(prefix="chef-scratch-"))
     owner = data.get("owner") or {}
-    evidence = (Path(owner.get("state") or durable) / str(owner.get("mission") or "mission")
-                / "workers" / "evidence" / str(owner.get("unit") or "unit"))
-    evidence.mkdir(parents=True, exist_ok=True)
-    data.update(scratch=str(scratch), evidence=str(evidence), durablePath=str(durable))
+    scratch, evidence = owner.get("scratch") or data.get("scratch"), owner.get("evidence") or data.get("evidence")
+    if not scratch or not evidence:
+        scratch = str(Path(tempfile.mkdtemp(prefix="chef-scratch-")))
+        evidence = str(Path(owner.get("state") or durable) / str(owner.get("mission") or "mission")
+                       / "workers" / "evidence" / str(owner.get("unit") or "unit"))
+        Path(evidence).mkdir(parents=True, exist_ok=True)
+    data.update(scratch=scratch, evidence=evidence, durablePath=str(durable))
     return data
 
+def workspace_line(owner):
+    scratch, evidence = (owner or {}).get("scratch"), (owner or {}).get("evidence")
+    left, right = ((f"{scratch} ({SCRATCH_ENV})", f"{evidence} ({EVIDENCE_ENV})") if scratch and evidence
+                   else (SCRATCH_ENV, EVIDENCE_ENV))
+    return f"Scratch: {left}. Evidence: {right}."
 
 def workspace_env(data):
     return {name: data[key] for key, name in (("scratch", SCRATCH_ENV), ("evidence", EVIDENCE_ENV)) if data.get(key)}
-
 
 def clean_scratch(data):
     if (data or {}).get("scratch"):

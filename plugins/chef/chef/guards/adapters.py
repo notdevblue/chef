@@ -30,7 +30,10 @@ from chef.locations import PLUGIN_ROOT
 
 
 class GuardOff(Exception):
-    pass
+    def __init__(self, message, *, code=None):
+        super().__init__(message)
+        if code:
+            self.code = code
 
 
 class AdapterNotFound(Exception):

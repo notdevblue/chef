@@ -141,3 +141,18 @@ def test_role_preferences_1(tmp_path, capsys):
                         with pytest.raises(ValueError):
                             role_settings.resolve("codex", "dev-small")
 
+def test_role_policy_fingerprint_ignores_interpreter_spelling():
+    import sys
+    from chef.infrastructure.python import executable_path
+    from chef.workers.cli import summary
+    from chef.workers.store import Store
+
+    resolved = str(executable_path(sys.executable))
+    left = {"model": "m", "effort": "low", "instructions": f'use "{resolved}"'}
+    right = {"model": "m", "effort": "low", "instructions": f'use "{sys.executable}"'}
+    assert backends.role_policy(left) == backends.role_policy(right)
+    body = summary({"status": "failed", "key": "abcd1234abcd",
+                    "request": {"unit": "U1", "role": "researcher", "ownerRuntime": "codex"},
+                    "result": {"errorCode": "role_policy_changed"}}, Store(), coordinator=True)
+    assert "next" not in body
+

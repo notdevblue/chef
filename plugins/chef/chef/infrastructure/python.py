@@ -14,6 +14,20 @@ from chef.infrastructure.paths import same_literal_path
 APPEXEC_LINK = 0x8000001B
 
 
+def stable_interpreter_text(text):
+    """Replace this process's interpreter path spellings so fingerprints ignore argv0."""
+    names = {sys.executable, os.path.abspath(sys.executable)}
+    for resolve in (executable_path, running_executable):
+        try:
+            names.add(str(resolve(sys.executable) if resolve is executable_path else resolve()))
+        except (OSError, ValueError):
+            pass
+    for path in sorted((item for item in names if item), key=len, reverse=True):
+        text = text.replace(path, "{python}").replace(path.replace("\\", "/"), "{python}")
+    name = Path(sys.executable).name
+    return text.replace('"' + name + '"', '"{python}"').replace("'" + name + "'", "'{python}'")
+
+
 def running_executable():
     """Return this process image without launching or trusting another alias."""
     if os.name != "nt":

@@ -27,7 +27,6 @@ from chef.guards.argv import render
 from chef.infrastructure.native_inventory import check_versions
 from chef.workers.releases import note_install_skew
 from chef.workers.codex_registration import check_codex_agents
-from chef.mission import spec as mission_spec
 from chef.workers.preflight import check_worker_roles, expand_roots
 
 SHARED_MISSION_STATE = os.path.join(PLUGIN, "skills", "mission", "scripts", "mission_state.py")
@@ -215,10 +214,7 @@ def check_adapter(report, name, adapter_path, roots, runtime):
         report.add("OK", "adapter", f"{name}: {adapter_path}")
     check_role_policy(report, name, adapter_path)
     check_agent_allow(report, name, adapter, runtime)
-    check_worker_roles(report, name, adapter, roots, runtime)
-    project = roots[0] if roots else os.path.dirname(adapter_path)
-    for level, text in mission_spec.doc_cap_rows(adapter, project, runtime, os.path.dirname(adapter_path)):
-        report.add(level, "adapter", f"{name}: {text}")
+    check_worker_roles(report, name, adapter, roots, runtime, os.path.dirname(adapter_path))
     cases = os.path.join(os.path.dirname(adapter_path), "guard-cases.json")
     if os.path.isfile(cases):
         try:
@@ -267,7 +263,7 @@ def check_registry(report, runtime):
         from chef.slots.configuration import Config
 
         try:
-            adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+            _, adapter = configuration.read_workspace(located.project, runtime)
             if adapter.get("slots", {}).get("enabled"):
                 Config(located, adapter, runtime)
         except (UsageError, ValueError, OSError) as error:

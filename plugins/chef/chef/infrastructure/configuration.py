@@ -7,14 +7,21 @@ from chef.infrastructure.errors import UsageError
 
 
 def read_adapter(adapter_path, runtime="claude", project=None):
+    """Load one adapter for a workspace. Slot `{slot}` fields expand from that workspace binding."""
     problems = []
     try:
         adapter = mission_guard.load_adapter(adapter_path, problems, runtime=runtime, project=project)
     except mission_guard.GuardOff as e:
-        raise UsageError(str(e))
+        raise UsageError(str(e), code=getattr(e, "code", None)) from e
     if problems:
         raise UsageError("; ".join(problems))
     return adapter
+
+
+def read_workspace(project, runtime="claude"):
+    """Locate and load the adapter for this workspace, keeping any slot binding."""
+    located = locate(project, runtime)
+    return located, read_adapter(located.adapter_path, runtime, project=located.project)
 
 
 def locate(project_arg, runtime="claude"):

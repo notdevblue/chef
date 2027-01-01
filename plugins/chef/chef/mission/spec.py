@@ -216,7 +216,15 @@ def assemble(request, owner, adapter):
     if (adapter.get("rolePolicy") or {}).get("noDelegation"):
         limits.append("Do not delegate.")
     blocks.append("Limits: " + " ".join(limits))
-    blocks.append("Scratch: CHEF_WORKER_SCRATCH. Evidence: CHEF_WORKER_EVIDENCE.")
+    if not owner.get("scratch") or not owner.get("evidence"):
+        from chef.workers.context import prepare_workspace
+
+        prepared = prepare_workspace({"owner": owner}, owner.get("state") or project)
+        owner["scratch"], owner["evidence"] = prepared["scratch"], prepared["evidence"]
+    request["scratch"], request["evidence"] = owner["scratch"], owner["evidence"]
+    from chef.workers.context import workspace_line
+
+    blocks.append(workspace_line(owner))
     verify = adapter.get("verify") if isinstance(adapter.get("verify"), dict) else {}
     grades = list(dict.fromkeys([*(contract.get("verifyGrades") or []), *(verify.get("grades") or [])]))
     if grades:

@@ -195,7 +195,7 @@ def workspace_config(root, runtime, adapter_path, adapters):
     key = (os.path.normcase(os.path.abspath(adapter_path)), os.path.normcase(os.path.abspath(root)))
     if key not in adapters:
         watch_adapter(adapter_path)
-        adapters[key] = infrastructure_configuration.read_adapter(adapter_path, runtime, project=root)
+        adapters[key] = infrastructure_configuration.read_workspace(root, runtime)[1]
     return Config(mission_guard.Located(root, adapter_path), adapters[key], runtime)
 
 
@@ -267,7 +267,7 @@ def discover(config):
         watch_adapter(config.located.adapter_path)
         current = Config(
             config.located,
-            infrastructure_configuration.read_adapter(config.located.adapter_path, runtime, project=config.located.project),
+            infrastructure_configuration.read_workspace(config.located.project, runtime)[1],
             runtime,
         )
         slot_groups.add((current.located.adapter_path, current.main))

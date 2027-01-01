@@ -95,6 +95,9 @@ def decide(payload, runtime=""):
             ensure_global()
         except (OSError, ValueError, RuntimeError) as error:
             warnings.append(f"Chef global config: {error}; run chef doctor")
+        from chef.mission.transitions import stamp_session
+
+        stamp_session(payload)
     else:
         return {}
     if runtime == "claude":

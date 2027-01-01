@@ -171,5 +171,6 @@ def _unresolved(value, key):
     found = next(_placeholder_issues(value, key), None)
     if found:
         from chef.guards.adapters import GuardOff
-        raise GuardOff(f"{found[0]} still contains unresolved placeholder {{{found[1]}}}")
+        raise GuardOff(f"{found[0]} still contains unresolved placeholder {{{found[1]}}}",
+                       code="unresolved_slot")
 

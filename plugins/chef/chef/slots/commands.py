@@ -18,7 +18,7 @@ from datetime import date, datetime
 from chef.cli.slots_parser import build_parser
 from chef.guards import mission as mission_guard
 from chef.guards.slot_binding import AdapterTie, entry_matches, read_slot_binding, record_slot_registry
-from chef.infrastructure.configuration import locate, read_adapter
+from chef.infrastructure.configuration import locate, read_adapter, read_workspace
 from chef.infrastructure.errors import UsageError
 from chef.infrastructure.locking import (
     LOCK_POLL_SECONDS, LOCK_UNREADABLE_SECONDS, THREAD_LOCKS, THREAD_LOCKS_GUARD,
@@ -1146,8 +1146,8 @@ def main(argv=None, runtime="claude"):
         return USAGE if e.code else OK
     runtime = getattr(args, "runtime", None) or runtime
     try:
-        located = locate(args.project, runtime)
-        config = Config(located, read_adapter(located.adapter_path, runtime, project=located.project), runtime)
+        located, adapter = read_workspace(args.project, runtime)
+        config = Config(located, adapter, runtime)
         return COMMANDS[args.command](config, args)
     except UsageError as e:
         print(f"사용 오류: {e}", file=sys.stderr)
