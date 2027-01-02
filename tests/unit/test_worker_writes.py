@@ -82,6 +82,17 @@ def test_fixed_prompt_names_scratch_and_evidence_variables(tmp_path):
     assert "CHEF_WORKER_SCRATCH" in prompt and "CHEF_WORKER_EVIDENCE" in prompt
     assert request["scratch"] in prompt and request["evidence"] in prompt
     assert Path(request["scratch"]).is_absolute() and Path(request["evidence"]).is_absolute()
+    other = {"project": str(tmp_path), "unit": "U3", "role": "researcher", "prompt": "Count fruit."}
+    spec.assemble(other, {"runtime": "codex", "state": str(tmp_path / "state"), "mission": "garden",
+                          "brief": owner["brief"]}, {})
+    assert Path(request["evidence"]).name == "U1" and Path(other["evidence"]).name == "U3"
+    launched = context.prepare_workspace(
+        {"owner": {"scratch": request["scratch"], "evidence": request["evidence"], "unit": "U1"}},
+        tmp_path / "attempt")
+    env = context.workspace_env(launched)
+    assert env["CHEF_WORKER_SCRATCH"] == request["scratch"]
+    assert env["CHEF_WORKER_EVIDENCE"] == request["evidence"]
+    assert request["scratch"] != other["scratch"]
 
 
 def test_identical_scope_denial_is_counted_after_the_hint(tmp_path):

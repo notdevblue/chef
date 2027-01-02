@@ -219,7 +219,8 @@ def assemble(request, owner, adapter):
     if not owner.get("scratch") or not owner.get("evidence"):
         from chef.workers.context import prepare_workspace
 
-        prepared = prepare_workspace({"owner": owner}, owner.get("state") or project)
+        owner["unit"] = owner.get("unit") or unit
+        prepared = prepare_workspace({"owner": owner, "unit": unit}, owner.get("state") or project)
         owner["scratch"], owner["evidence"] = prepared["scratch"], prepared["evidence"]
     request["scratch"], request["evidence"] = owner["scratch"], owner["evidence"]
     from chef.workers.context import workspace_line

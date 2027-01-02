@@ -140,7 +140,7 @@ def missing_receipt(state, data):
         stamp = json.loads(stamp_path(state, data["runtime"], data["session"]).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         stamp = {}
-    if stamp and (stamp.get("digest") != execution_digest() or stamp.get("version") != manifest_version()):
+    if not stamp or stamp.get("digest") != execution_digest() or stamp.get("version") != manifest_version():
         return mismatch_error()
     error = ValueError("mission transition receipt is missing; restart the session if the hook and CLI versions differ")
     error.code = "transition_receipt_missing"

@@ -204,7 +204,9 @@ def check_adapter(report, name, adapter_path, roots, runtime):
         return
     problems = []
     try:
-        adapter = mission_guard.load_adapter(adapter_path, problems, runtime=runtime)
+        from chef.guards.adapter_view import slot_identity
+        adapter = mission_guard.load_adapter(adapter_path, problems, runtime=runtime,
+                                            project=os.getcwd() if slot_identity(os.getcwd()) else None)
     except (mission_guard.GuardOff, OSError, ValueError) as e:
         report.add("FAIL", "adapter", f"{name}: 읽기 실패 ({e})")
         return
@@ -258,6 +260,7 @@ def check_registry(report, runtime):
         report.add("FAIL", "adapter", f"현재 프로젝트: {error}")
 
     if located is not None:
+        from chef.guards.adapter_view import slot_identity
         from chef.infrastructure import configuration
         from chef.infrastructure.errors import UsageError
         from chef.slots.configuration import Config
@@ -267,7 +270,8 @@ def check_registry(report, runtime):
             if adapter.get("slots", {}).get("enabled"):
                 Config(located, adapter, runtime)
         except (UsageError, ValueError, OSError) as error:
-            report.add("FAIL", "project", str(error))
+            if getattr(error, "code", None) != "unresolved_slot" or slot_identity(located.project):
+                report.add("FAIL", "project", str(error))
 
     def check_current():
         if located is not None:

@@ -262,7 +262,7 @@ def prepare_workspace(data, durable):
     if not scratch or not evidence:
         scratch = str(Path(tempfile.mkdtemp(prefix="chef-scratch-")))
         evidence = str(Path(owner.get("state") or durable) / str(owner.get("mission") or "mission")
-                       / "workers" / "evidence" / str(owner.get("unit") or "unit"))
+                       / "workers" / "evidence" / str(owner.get("unit") or data.get("unit")))
         Path(evidence).mkdir(parents=True, exist_ok=True)
     data.update(scratch=scratch, evidence=evidence, durablePath=str(durable))
     return data

@@ -142,3 +142,14 @@ def test_transition_reports_hook_cli_digest_mismatch(project, monkeypatch):
     with pytest.raises(ValueError) as caught:
         transitions.execute(request)
     assert caught.value.code == "hook_cli_mismatch"
+    receipt.unlink()
+    stamp = transitions.stamp_path(state, "codex", "owner")
+    if stamp.exists():
+        stamp.unlink()
+    with pytest.raises(ValueError) as missing_stamp:
+        transitions.execute(request)
+    assert missing_stamp.value.code == "hook_cli_mismatch"
+    transitions.stamp_session(payload)
+    with pytest.raises(ValueError) as missing_receipt:
+        transitions.execute(request)
+    assert missing_receipt.value.code == "transition_receipt_missing"

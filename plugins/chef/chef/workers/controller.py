@@ -108,7 +108,7 @@ def ownership(request, *, brief=False):
     binding = unit_contracts.identity(row)
     if request.get("unitContract") and request["unitContract"] != binding:
         raise ValueError("worker unit brief changed")
-    owner = {"runtime": runtime, "session": active.session, "mission": active.id,
+    owner = {"runtime": runtime, "session": active.session, "mission": active.id, "unit": request["unit"],
              "state": state, "unitContract": binding, "docKey": row.get("docs", ""),
              "files": row["files"]}
     if adapter.get("taskContracts"):

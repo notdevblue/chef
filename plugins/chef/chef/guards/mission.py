@@ -1061,7 +1061,7 @@ def _prepare_dispatch(payload, command, tool, outcome):
         if argv is not None:
             dispatch.prepare(payload, argv)
     except (ValueError, OSError, GuardOff, AdapterNotFound, RuntimeError, UsageError, StateError, VerificationError) as error:
-        outcome.deny = f"Chef dispatch rejected: {error}"
+        outcome.deny, outcome.code = f"Chef dispatch rejected: {error}", getattr(error, "code", "") or ""
     return outcome
 
 

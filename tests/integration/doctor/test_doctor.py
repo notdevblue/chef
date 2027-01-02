@@ -233,7 +233,7 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
                             for row in report.rows)
                         unbound = any(row["level"] == "WARN" and "{slot}" in row["text"] for row in report.rows)
                         assert failed == (problem in ("missing", "malformed"))
-                        assert unbound == (problem == "unbound")
+                        assert not unbound
 
 def test_doctor_reports_adapter_level_warnings_once(tmp_path, monkeypatch):
     registered_workers("codex")
@@ -248,8 +248,21 @@ def test_doctor_reports_adapter_level_warnings_once(tmp_path, monkeypatch):
         slots.append(str(slot))
     write_role_policy(adapters, {"requiredDocsCap": 8, "workers": {"readOnlyQueries": {"lane": {
         "command": ["{slot}/query.py"], "authorityFiles": {"{slot}/policy.json": "generated"}}}}})
+    monkeypatch.setenv("HAN_ADAPTERS_DIR", str(adapters))
     report = doctor.Report()
     doctor.check_adapter(report, "t", str(adapters / "t/adapter.json"), [str(main), *slots], "codex")
     texts = [row["text"] for row in report.rows if row["area"] == "worker-roles"]
     slot_warns = [text for text in texts if "{slot}" in text]
-    assert slot_warns and len(slot_warns) == len(set(slot_warns))
+    assert not slot_warns
+    monkeypatch.chdir(slots[0])
+    bound = doctor.Report()
+    doctor.check_registry(bound, "codex")
+    from chef.infrastructure.configuration import read_workspace
+    loaded = read_workspace(slots[0], "codex")[1]
+    assert "{slot}" not in json.dumps(loaded)
+    assert not any("{slot}" in row["text"] for row in bound.rows)
+    monkeypatch.chdir(main)
+    manager = doctor.Report()
+    doctor.check_registry(manager, "codex")
+    assert not manager.failed
+    assert sum("{slot}" in row["text"] for row in manager.rows) <= 1
