@@ -32,7 +32,7 @@ For a persistent registry setting, add `HAN_ADAPTERS_DIR` under `[shell_environm
 
 ## Claude Code configuration
 
-Optionally set the registry with `claude plugin install chef@chef --scope user --config "adapters_dir=<absolute-path>"` or in `/plugin`. SessionStart passes it to tools as `HAN_ADAPTERS_DIR`. Omit it for project-local adapters.
+Optionally set the registry with `claude plugin install chef@chef --scope user --config "adapters_dir=<absolute-path>"` or in `/plugin`. SessionStart passes it to tools as `HAN_ADAPTERS_DIR`. Claude, Codex, and Grok share that persisted `adapters_dir` when `HAN_ADAPTERS_DIR` is unset. Omit it for project-local adapters.
 
 ## Grok registration
 

@@ -266,3 +266,30 @@ def test_doctor_reports_adapter_level_warnings_once(tmp_path, monkeypatch):
     doctor.check_registry(manager, "codex")
     assert not manager.failed
     assert sum("{slot}" in row["text"] for row in manager.rows) <= 1
+
+
+def test_doctor_registry_fallback_is_shared_when_adapters_dir_is_unset(tmp_path, monkeypatch):
+    from chef.guards.contracts import USER_CONFIG_ENV
+    from chef.guards.registry_path import resolve_registry
+
+    adapters, main = make_registry(tmp_path)
+    stale = tmp_path / "stale-repo"
+    (stale / "adapters").mkdir(parents=True)
+    (stale / "adapters" / "projects.json").write_text(
+        json.dumps([{"adapter": "t", "roots": [str(main)]}]), encoding="utf-8")
+    home = tmp_path / "claude-home"
+    home.mkdir()
+    (home / "settings.json").write_text(json.dumps({
+        "pluginConfigs": {"chef@chef": {"options": {"adapters_dir": str(adapters)}}}}), encoding="utf-8")
+    monkeypatch.chdir(main)
+    monkeypatch.delenv("HAN_ADAPTERS_DIR", raising=False)
+    monkeypatch.delenv(USER_CONFIG_ENV, raising=False)
+    monkeypatch.setenv("HAN_REPO", str(stale))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    paths = {runtime: resolve_registry(runtime, project=str(main)).path for runtime in ("claude", "codex", "grok")}
+    assert len(set(paths.values())) == 1 and os.path.samefile(next(iter(paths.values())), adapters)
+    for runtime in ("claude", "grok"):
+        report = doctor.Report()
+        doctor.check_registry(report, runtime)
+        assert not report.failed
+        assert any(row["area"] == "adapter" and row["level"] == "OK" for row in report.rows)

@@ -7,4 +7,4 @@ description: "Diagnose installation, adapters, guards, ownership and versions. O
 
 Read the [shared procedure](../../../shared/skills/doctor.md). This file is the Grok difference.
 
-`<plugin-root>` is three directories above this skill, or the path from `grok inspect --json`. Run `chef doctor --runtime grok`, then `grok-state snapshot --project "<project>"`. Quote the error and name the discovery step that failed. Discovery does not read Claude plugin settings or Codex config. Hand off execution with chef-mission-brief.
+`<plugin-root>` is three directories above this skill, or the path from `grok inspect --json`. Run `chef doctor --runtime grok`, then `grok-state snapshot --project "<project>"`. Quote the error and name the discovery step that failed. Registry discovery is shared with Claude and Codex. Hand off execution with chef-mission-brief.
