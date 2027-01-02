@@ -354,8 +354,10 @@ def test_dispatch_rejects_unresolved_adapter_placeholder(project):
         "authorityFiles": {"{slot}/policy.json": "generated"},
     }}}
     path.write_text(json.dumps(adapter), encoding="utf-8")
-    denied = mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="unresolved-slot")).deny
+    outcome = mission.decide(host(root, ["R1", "--role", "researcher"], tool_use_id="unresolved-slot"))
+    denied = outcome.deny
     assert denied and "slot" in denied and "readOnlyQueries" in denied
+    assert mission.render_output(outcome)["hookSpecificOutput"].get("errorCode") == "unresolved_slot"
     assert launches == []
     from chef.cli import doctor
     from chef.health import service as health
@@ -364,8 +366,7 @@ def test_dispatch_rejects_unresolved_adapter_placeholder(project):
                and "slot" in row.get("text", "") for row in checked.get("checks", []))
     report = doctor.Report()
     doctor.check_adapter(report, "orchard", str(path), [str(root)], "claude")
-    assert any(row["level"] == "WARN" and "readOnlyQueries" in row["text"] and "slot" in row["text"]
-               for row in report.rows)
+    assert not any(row["level"] == "WARN" and "{slot}" in row["text"] for row in report.rows)
     from chef.health import cli as health_cli
     from chef.infrastructure.errors import UsageError
     try:

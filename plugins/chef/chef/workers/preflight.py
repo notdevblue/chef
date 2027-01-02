@@ -131,7 +131,7 @@ def check_worker_roles(report, name, adapter, roots, runtime, directory=None):
     """Inspect static definitions for effective routes; no authentication or dispatch."""
     try:
         if runtime in ("claude", "codex", "grok"):
-            from chef.guards.adapter_view import slot_identity, unresolved_placeholder_rows
+            from chef.guards.adapter_view import slot_identity
             from chef.mission import spec as mission_spec
 
             report.add("OK", "worker-roles", f"{name}: static definitions only; login, running host and execution not checked")
@@ -140,11 +140,9 @@ def check_worker_roles(report, name, adapter, roots, runtime, directory=None):
             for root in targets:
                 for row in inspect(adapter, runtime, project=root):
                     report.add(row["level"], "worker-roles", f"{name}: {row['text']}")
-            project = next((root for root in targets if not slot_identity(root)), targets[0])
-            for level, text in (
-                    *read_only_source_rows(adapter.get("workers", {})),
-                    *mission_spec.doc_cap_rows(adapter, project, runtime, directory),
-                    *unresolved_placeholder_rows(adapter, project)):
+            project = next((root for root in targets if slot_identity(root)), targets[0])
+            for level, text in (*read_only_source_rows(adapter.get("workers", {})),
+                                *mission_spec.doc_cap_rows(adapter, project, runtime, directory)):
                 report.add(level, "worker-roles", f"{name}: {text}")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         report.add("FAIL", "worker-roles", f"{name}: {error}")

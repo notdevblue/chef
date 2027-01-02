@@ -199,6 +199,8 @@ def render_output(outcome):
         specific["additionalContext"] = f"미션 가드: {text}"
     if outcome.deny:
         specific["permissionDecision"], specific["permissionDecisionReason"] = "deny", outcome.deny
+        if outcome.code:
+            specific["errorCode"] = outcome.code
     if specific:
         output["hookSpecificOutput"] = {"hookEventName": "PreToolUse", **specific}
     return output
