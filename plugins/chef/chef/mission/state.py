@@ -1054,8 +1054,7 @@ def main(argv=None, runtime="claude", *, unified=False):
                 print(line)
             return getattr(args, "exit_code", OK)
         try:
-            located = infrastructure_configuration.locate(args.project, runtime)
-            adapter = infrastructure_configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+            located, adapter = infrastructure_configuration.read_workspace(args.project, runtime)
             state_dir = mission_guard.state_dir_of(located.project, adapter)
         except (infrastructure_errors.UsageError, mission_guard.GuardOff) as e:
             raise StateError(str(e))

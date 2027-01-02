@@ -325,3 +325,44 @@ def test_managed_health_3(tmp_path, capsys):
                         with pytest.raises(ValueError, match="execution authority changed"):
                             service.provider(spec, project, "codex", repair=True, context={})
                         assert not (service.state_directory(project) / "providers/declared.json").exists()
+
+
+def test_slot_health_repair_keeps_binding_when_main_has_none(tmp_path, monkeypatch):
+    from chef.health import cli as health_cli
+    from chef.infrastructure import configuration
+    from chef.infrastructure.errors import UsageError
+    from tests.support import isolate
+
+    isolate(monkeypatch, tmp_path)
+    monkeypatch.setattr(user_config, "path", lambda: tmp_path / "home/config.json")
+    monkeypatch.setenv("CHEF_WORKERS_HOME", str(tmp_path / "workers"))
+    role_settings.ensure_global()
+    adapters, main, slots = tmp_path / "adapters", tmp_path / "main", tmp_path / "slots"
+    adapter_dir, slot = adapters / "garden", slots / "north"
+    adapter_dir.mkdir(parents=True)
+    (main / "state").mkdir(parents=True)
+    (slot / "state").mkdir(parents=True)
+    adapter = {"schema": 1, "project": "Garden", "paths": {"stateDir": "state"}, "vars": {"main": str(main)},
+               "slots": {"enabled": True, "root": str(slots), "client": "garden_{name}", "names": ["north"]},
+               "workers": {"mode": "codex", "runtimes": ["codex"], "readOnlyQueries": {"lane": {
+                   "command": ["{slot}/query.py"],
+                   "authorityFiles": {"{slot}/.temp/server-guard-policy.json": "generated"}}}}}
+    adapter_path = adapter_dir / "adapter.json"
+    adapter_path.write_text(json.dumps(adapter), encoding="utf-8")
+    (adapters / "projects.json").write_text(json.dumps([{"adapter": "garden", "roots": [str(main), str(slot)]}]),
+                                            encoding="utf-8")
+    monkeypatch.setenv("HAN_ADAPTERS_DIR", str(adapters))
+    (slot / ".chef").mkdir()
+    (slot / ".chef" / "binding.json").write_text(json.dumps({
+        "schema": 1, "registry": str(adapters), "slot": "north", "project": str(main),
+        "adapter": "garden", "adapterPath": str(adapter_path)}), encoding="utf-8")
+    loaded = configuration.read_workspace(str(slot), "codex")[1]
+    assert "{slot}" not in json.dumps(loaded)
+    repaired = service.run(str(slot), "codex", repair=True, providers=False)
+    assert repaired["status"] in ("healthy", "repaired")
+    monkeypatch.chdir(slot)
+    assert health_cli.main(["--runtime", "codex", "--project", str(slot), "--repair"]) == 0
+    with pytest.raises(UsageError) as caught:
+        configuration.read_workspace(str(main), "codex")
+    assert caught.value.code == "unresolved_slot"
+    assert health_cli.main(["--runtime", "codex", "--project", str(main), "--repair"]) == 1

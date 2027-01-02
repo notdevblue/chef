@@ -97,9 +97,8 @@ def run_from_file(value):
     try:
         if job.get("requestIdentity") != request["requestIdentity"]:
             raise VerificationError("review request identity differs", "execution_owner_invalid")
-        located = configuration.locate(request["project"], request["runtimeName"])
-        if (not paths.same_path(located.project, request["project"])
-                or configuration.read_adapter(located.adapter_path, request["runtimeName"], project=located.project) != request["adapter"]):
+        located, adapter = configuration.read_workspace(request["project"], request["runtimeName"])
+        if not paths.same_path(located.project, request["project"]) or adapter != request["adapter"]:
             raise VerificationError("review adapter changed", "review_snapshot_changed")
         guard = verification_guard(Context(request["adapter"], str(Path(folder).parent), Path(folder).name,
                                            request["runtimeName"], request["project"]))

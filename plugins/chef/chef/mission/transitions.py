@@ -17,6 +17,7 @@ from chef.infrastructure.storage import atomic_write_json, make_private_director
 from chef.infrastructure.fingerprints import execution_digest
 from chef.locations import PLUGIN_ROOT
 from chef.guards.adapters import AdapterNotFound, GuardOff
+from chef.workers.releases import manifest_version
 
 TTL_SECONDS = 120
 SCRIPT = PLUGIN_ROOT / "mission_control.py"
@@ -112,6 +113,40 @@ def receipt_path(state, request):
     return Path(state) / ".transitions" / (request + ".json")
 
 
+def stamp_path(state, runtime, session):
+    return Path(state) / ".sessions" / (runtime + "-" + session + ".json")
+
+
+def stamp_session(payload):
+    if not payload.get("session_id") or not payload.get("han_runtime"):
+        return
+    try:
+        _, _, state = location(payload)
+        path = stamp_path(state, payload["han_runtime"], payload["session_id"])
+        make_private_directory(path.parent)
+        atomic_write_json(path, {"version": manifest_version(), "digest": execution_digest()}, durable=True)
+    except (OSError, ValueError, RuntimeError, AdapterNotFound, GuardOff, KeyError, TypeError):
+        return
+
+
+def mismatch_error():
+    error = ValueError("hook and CLI versions differ; restart the session")
+    error.code = "hook_cli_mismatch"
+    return error
+
+
+def missing_receipt(state, data):
+    try:
+        stamp = json.loads(stamp_path(state, data["runtime"], data["session"]).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        stamp = {}
+    if stamp and (stamp.get("digest") != execution_digest() or stamp.get("version") != manifest_version()):
+        return mismatch_error()
+    error = ValueError("mission transition receipt is missing; restart the session if the hook and CLI versions differ")
+    error.code = "transition_receipt_missing"
+    return error
+
+
 def prepare(payload, data):
     from chef.cli.mission_entry import active_lock
     from chef.guards import mission
@@ -144,6 +179,7 @@ def prepare(payload, data):
         atomic_write_json(path, {"schema": 1, "createdAt": time.time(), "request": data, "call": call,
                                  "payload": checked_payload, "before": before,
                                  "implementationDigest": execution_digest()}, durable=True)
+        stamp_session(payload)
     return mission.Outcome(messages=["Mission transition checked; ACTIVE is unchanged until the command executes"])
 
 
@@ -160,10 +196,17 @@ def execute(data):
     _, _, state = location(probe)
     path = receipt_path(state, data["request"])
     with active_lock(state):
-        receipt = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            receipt = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError as error:
+            raise missing_receipt(state, data) from error
+        except (OSError, ValueError) as error:
+            raise missing_receipt(state, data) from error
         age = time.time() - receipt.get("createdAt", 0)
+        if receipt.get("implementationDigest") != execution_digest():
+            raise mismatch_error()
         if (receipt.get("schema") != 1 or receipt.get("request") != data or not 0 <= age <= TTL_SECONDS
-                or receipt.get("consumed") or receipt.get("implementationDigest") != execution_digest()):
+                or receipt.get("consumed")):
             raise ValueError("transition receipt is stale, consumed or bound to another command")
         payload = receipt["payload"]
         if receipt.get("before") != snapshot(payload):
@@ -194,7 +237,10 @@ def main(argv=None):
     try:
         result = execute(arguments(sys.argv[1:] if argv is None else argv))
     except (ValueError, OSError, RuntimeError, KeyError, TypeError, AdapterNotFound, GuardOff) as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
+        payload = {"error": str(error)}
+        if getattr(error, "code", None):
+            payload["errorCode"] = error.code
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
         return 1
     print(json.dumps({"ok": True, "messages": result.messages}, ensure_ascii=False))
     return 0

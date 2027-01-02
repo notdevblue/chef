@@ -6,6 +6,7 @@ import os
 
 from chef.guards import adapters
 from chef.health import service
+from chef.infrastructure.errors import UsageError
 
 
 def main(argv=None, runtime="claude"):
@@ -26,7 +27,9 @@ def main(argv=None, runtime="claude"):
             result["scope"] = "installation"
         else:
             result = service.run(located.project, args.runtime, repair=args.repair)
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, UsageError) as error:
         result = {"schema": 1, "project": project, "runtime": args.runtime, "status": "conflict", "error": str(error)}
+        if getattr(error, "code", None):
+            result["errorCode"] = error.code
     print(json.dumps(service.public(result), ensure_ascii=False, indent=2))
     return 0 if result["status"] in ("healthy", "repaired") or (not args.repair and result["status"] == "stale") else 1

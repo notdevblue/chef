@@ -52,8 +52,9 @@ def summary(value, store, *, coordinator=False):
                 body["resultFile"] = relative
             except (OSError, ValueError, RuntimeError):
                 pass
+        retryable = result.get("errorCode") not in ("role_policy_changed", "guard_blocked")
         step = {"needs-inspection": "--reconcile", "failed": "--retry", "cancelled": "--retry"}.get(value["status"])
-        if step:
+        if step and (step != "--retry" or retryable):
             body["next"] = command(["dispatch", request["unit"], "--role", request["role"], step, "--job", job], request.get("ownerRuntime", ""))
         recorded = value.get("reviewRecord") if isinstance(value.get("reviewRecord"), dict) else {}
         if recorded.get("status") in ("blocked", "interrupted"):

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from chef.infrastructure.fingerprints import execution_digest as implementation_digest
 from chef.infrastructure.process import child_env
-from chef.infrastructure.python import python_environment
+from chef.infrastructure.python import python_environment, stable_interpreter_text
 from chef.infrastructure.storage import atomic_write_json, atomic_write_text, make_private_directory
 from chef.locations import PLUGIN_ROOT
 from chef.runtimes import accounts
@@ -144,8 +144,8 @@ def role_config(runtime, role, settings=None):
 
 def role_policy(config):
     values = {key: config[key] for key in ("model", "effort", "instructions")}
+    values["instructions"] = stable_interpreter_text(values["instructions"])
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode("utf-8")).hexdigest()
-
 
 def auth(runtime, cwd, settings=None):
     settings = settings or {}
@@ -578,7 +578,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
     config = role_config(runtime, role, settings)
     policy = role_policy(config)
     if owner.get("expectedPolicy") and owner["expectedPolicy"] != policy:
-        raise ValueError("worker role policy changed after routing")
+        return {"ok": False, "runtime": runtime, "errorCode": "role_policy_changed", "error": "worker role policy changed after routing"}
     resumed = owner.get("resumeSession")
     if resumed:
         uuid.UUID(resumed)
@@ -679,7 +679,7 @@ def run(runtime, role, prompt, *, cwd, owner, settings=None, context_dir,
                 raise
             blocked = json.loads(blocker.read_text(encoding="utf-8"))
             return {"ok": False, "runtime": runtime, "errorCode": "guard_blocked", "error": blocked["reason"],
-                    "blocked": blocked, "result": error.stdout or "Stopped after repeated guard denials; inspect the recorded command and scope.",
+                    "blocked": blocked, "result": "\n".join(item for item in (blocked.get("reason"), *(blocked.get("paths") or [])) if item) or "Stopped after repeated guard denials.",
                     **({"verification": evidence} if evidence is not None else {})}
         result = parse_result(runtime, completed, role, final_message=bool(owner.get("structuredReview")))
         if evidence is not None:

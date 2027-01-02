@@ -234,3 +234,22 @@ def test_doctor_role_readiness_2(tmp_path, capsys):
                         unbound = any(row["level"] == "WARN" and "{slot}" in row["text"] for row in report.rows)
                         assert failed == (problem in ("missing", "malformed"))
                         assert unbound == (problem == "unbound")
+
+def test_doctor_reports_adapter_level_warnings_once(tmp_path, monkeypatch):
+    registered_workers("codex")
+    adapters, main = make_registry(tmp_path)
+    slots = []
+    for name in ("north", "south"):
+        slot = tmp_path / "slots" / name
+        (slot / ".chef").mkdir(parents=True)
+        (slot / ".chef" / "binding.json").write_text(json.dumps({
+            "schema": 1, "registry": str(adapters), "slot": name, "project": str(main),
+            "adapter": "t", "adapterPath": str(adapters / "t/adapter.json")}), encoding="utf-8")
+        slots.append(str(slot))
+    write_role_policy(adapters, {"requiredDocsCap": 8, "workers": {"readOnlyQueries": {"lane": {
+        "command": ["{slot}/query.py"], "authorityFiles": {"{slot}/policy.json": "generated"}}}}})
+    report = doctor.Report()
+    doctor.check_adapter(report, "t", str(adapters / "t/adapter.json"), [str(main), *slots], "codex")
+    texts = [row["text"] for row in report.rows if row["area"] == "worker-roles"]
+    slot_warns = [text for text in texts if "{slot}" in text]
+    assert slot_warns and len(slot_warns) == len(set(slot_warns))

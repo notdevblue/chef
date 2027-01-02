@@ -366,4 +366,13 @@ def test_dispatch_rejects_unresolved_adapter_placeholder(project):
     doctor.check_adapter(report, "orchard", str(path), [str(root)], "claude")
     assert any(row["level"] == "WARN" and "readOnlyQueries" in row["text"] and "slot" in row["text"]
                for row in report.rows)
+    from chef.health import cli as health_cli
+    from chef.infrastructure.errors import UsageError
+    try:
+        health.run(str(root), "claude", repair=True, providers=False)
+    except UsageError as error:
+        assert error.code == "unresolved_slot"
+    else:
+        raise AssertionError("unbound repair must fail closed")
+    assert health_cli.main(["--runtime", "claude", "--project", str(root), "--repair"]) == 1
 

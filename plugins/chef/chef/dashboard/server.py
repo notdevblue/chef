@@ -503,10 +503,8 @@ def main(argv=None, runtime="claude"):
         return slots_contracts.USAGE if e.code else slots_contracts.OK
     runtime = args.runtime or runtime
     try:
-        located = infrastructure_configuration.locate(args.project, runtime)
-        config = dashboard_discovery.Config(
-            located, infrastructure_configuration.read_adapter(located.adapter_path, runtime, project=located.project), runtime
-        )
+        located, adapter = infrastructure_configuration.read_workspace(args.project, runtime)
+        config = dashboard_discovery.Config(located, adapter, runtime)
         config.observatory_report = args.observatory_report
     except (
         infrastructure_errors.UsageError,

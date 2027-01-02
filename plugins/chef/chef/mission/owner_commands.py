@@ -99,8 +99,7 @@ def _snapshot(cwd, runtime, *, allow_other_runtime=False):
     from chef.guards import mission
 
     try:
-        located = configuration.locate(cwd, runtime)
-        adapter = configuration.read_adapter(located.adapter_path, runtime, project=located.project)
+        located, adapter = configuration.read_workspace(cwd, runtime)
     except UsageError as error:
         raise ValueError(str(error)) from error
     active = mission.read_active(mission.state_dir_of(located.project, adapter))

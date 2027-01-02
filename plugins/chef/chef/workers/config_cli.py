@@ -16,8 +16,7 @@ def inspect(runtime=None, role=None, *, project=None, stage="initial"):
     for target in ((runtime,) if runtime else role_settings.RUNTIMES):
         adapter = {}
         if project is not None:
-            located = configuration.locate(project, target)
-            adapter = configuration.read_adapter(located.adapter_path, target, project=located.project)
+            located, adapter = configuration.read_workspace(project, target)
             result["adapters"][target] = str(located.adapter_path)
         result["roles"][target] = {}
         prepared = None

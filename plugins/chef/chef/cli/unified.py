@@ -87,8 +87,7 @@ def context(argv):
     try:
         manifest = PLUGIN_ROOT / f".{args.runtime}-plugin" / "plugin.json"
         result["version"] = json.loads(manifest.read_text(encoding="utf-8"))["version"]
-        located = configuration.locate(args.project, args.runtime)
-        adapter = configuration.read_adapter(located.adapter_path, args.runtime, project=located.project)
+        located, adapter = configuration.read_workspace(args.project, args.runtime)
         state_dir = guard.state_dir_of(located.project, adapter)
         active = guard.read_active(state_dir)
         owner_matches = None

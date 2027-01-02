@@ -94,8 +94,7 @@ def worker_settings(path, tools, cwd, settings, environment):
             if isinstance(rules, list) and all(isinstance(rule, str) for rule in rules):
                 permissions[key] = list(dict.fromkeys([*permissions.get(key, ()), *rules]))
     try:
-        located = configuration.locate(cwd, "claude")
-        adapter = configuration.read_adapter(located.adapter_path, "claude", project=located.project)
+        located, adapter = configuration.read_workspace(cwd, "claude")
         checks = check_commands(adapter.get("verify") if isinstance(adapter.get("verify"), dict) else {})
     except (OSError, ValueError, RuntimeError, UsageError):
         checks = []
