@@ -4,6 +4,7 @@ In-place checkout detection stays in adapters.py so tests can replace that one
 function. This module owns every other registry location.
 """
 
+import json
 import os
 import tomllib
 from typing import NamedTuple
@@ -37,12 +38,9 @@ def registry_missing_message(runtime, *, project=None, tried=()):
     from chef.guards import adapters as guard
 
     parts = list(tried)
-    if runtime == "codex":
-        parts.append("Codex config.toml shell_environment_policy.set.HAN_ADAPTERS_DIR")
-    elif runtime == "grok":
-        parts.append("HAN_REPO/adapters")
-    else:
-        parts.append(f"{USER_CONFIG_ENV} (Claude adapters_dir)")
+    parts.append(f"{USER_CONFIG_ENV} (Claude adapters_dir)")
+    parts.append("Codex config.toml shell_environment_policy.set.HAN_ADAPTERS_DIR")
+    parts.append("HAN_REPO/adapters")
     env_value = os.environ.get(REGISTRY_ENV, "")
     parts.insert(0, f"{REGISTRY_ENV}={env_value or 'unset'}")
     inplace = guard.in_place_adapters_dir()
@@ -83,6 +81,24 @@ def codex_config_registry_dir():
     return configured
 
 
+def claude_plugin_registry_dir():
+    configured = os.environ.get(USER_CONFIG_ENV, "").strip()
+    if configured:
+        return configured
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    try:
+        with open(os.path.join(home, "settings.json"), encoding="utf-8") as handle:
+            configs = json.load(handle).get("pluginConfigs")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    for key, value in configs.items() if isinstance(configs, dict) else ():
+        options = value.get("options") if isinstance(value, dict) else None
+        configured = options.get("adapters_dir") if isinstance(options, dict) else ""
+        if isinstance(key, str) and key.split("@", 1)[0] == "chef" and isinstance(configured, str) and configured.strip():
+            return configured.strip()
+    return ""
+
+
 def resolve_registry(runtime="claude", *, project=None):
     """Single registry-path resolver for CLI, plugins, chef_slot, and mission entry.
 
@@ -94,21 +110,18 @@ def resolve_registry(runtime="claude", *, project=None):
     """
     from chef.guards import adapters as guard
 
-    sources = [("env", REGISTRY_ENV)]
-    if runtime == "claude":
-        sources.append(("userConfig", USER_CONFIG_ENV))
-    for source, variable in sources:
-        configured = os.environ.get(variable)
-        if configured:
-            return Registry(os.path.abspath(configured), source)
-    if runtime == "codex":
-        configured = codex_config_registry_dir()
-        if configured:
-            return Registry(os.path.abspath(configured), "codexConfig")
-    if runtime == "grok":
-        configured = repo_adapters_dir()
-        if configured:
-            return Registry(configured, "hanRepo")
+    configured = os.environ.get(REGISTRY_ENV)
+    if configured:
+        return Registry(os.path.abspath(configured), "env")
+    configured = claude_plugin_registry_dir()
+    if configured:
+        return Registry(os.path.abspath(configured), "userConfig")
+    configured = codex_config_registry_dir()
+    if configured:
+        return Registry(os.path.abspath(configured), "codexConfig")
+    configured = repo_adapters_dir()
+    if configured:
+        return Registry(configured, "hanRepo")
     if guard.project_may_use_in_place(project):
         return Registry(os.path.abspath(guard.in_place_adapters_dir()), "in-place")
     return Registry("", "none")

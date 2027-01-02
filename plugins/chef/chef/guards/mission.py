@@ -890,7 +890,7 @@ def _decide(payload, *, marker_mode="", marker_locked=False, marker_snapshot=Non
             if transition is not None:
                 return transitions.prepare(payload, transition)
         except (ValueError, OSError, GuardOff, AdapterNotFound, RuntimeError) as error:
-            return Outcome(deny=f"Mission transition rejected: {error}")
+            return Outcome(deny=f"Mission transition rejected: {error}", code=getattr(error, "code", "") or "")
 
     if ambient and not marker_command:
         _ambient_heartbeat(payload)

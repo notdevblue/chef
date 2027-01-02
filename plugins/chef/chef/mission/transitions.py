@@ -216,7 +216,7 @@ def execute(data):
         outcome = mission.decide(payload, marker_mode="execute", marker_locked=True,
                                  marker_snapshot=receipt["before"])
         if outcome.deny:
-            raise ValueError(outcome.deny)
+            error = ValueError(outcome.deny); error.code = outcome.code; raise error
         after = mission.read_active(state)
         if data["action"] in ("open", "resume") and (
                 after.id != data["mission"] or after.session != data["session"] or after.runtime != data["runtime"]):

@@ -153,3 +153,27 @@ def test_transition_reports_hook_cli_digest_mismatch(project, monkeypatch):
     with pytest.raises(ValueError) as missing_receipt:
         transitions.execute(request)
     assert missing_receipt.value.code == "transition_receipt_missing"
+
+
+def test_transition_keeps_unresolved_slot_error_code(project, monkeypatch, capsys):
+    from chef.mission import transitions
+
+    path = project / ".claude/orchestrator/adapter.json"
+    adapter = json.loads(path.read_text(encoding="utf-8"))
+    adapter["workers"] = {"readOnlyQueries": {"catalog": {
+        "command": [sys.executable, "query.py"],
+        "authorityFiles": {"{slot}/policy.json": "generated"},
+    }}}
+    path.write_text(json.dumps(adapter), encoding="utf-8")
+    monkeypatch.chdir(project)
+    cli = PLUGIN_ROOT / "chef_cli.py"
+    command = " ".join([f'"{sys.executable}"', "-B", f'"{cli}"', "mission", "open", "20270102-demo",
+                        "--runtime", "claude", "--session", "owner", "--project", f'"{project}"',
+                        "--request", "slotfixture"])
+    outcome = mission.decide(shell_payload(project, "claude", command))
+    assert outcome.deny and outcome.code == "unresolved_slot"
+    assert mission.render_output(outcome)["hookSpecificOutput"].get("errorCode") == "unresolved_slot"
+    argv = ["open", "20270102-demo", "--runtime", "claude", "--session", "owner",
+            "--project", str(project), "--request", "slotfixture"]
+    assert transitions.main(argv) == 1
+    assert json.loads(capsys.readouterr().err).get("errorCode") == "unresolved_slot"

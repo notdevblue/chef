@@ -10,9 +10,11 @@ Search ancestors from the working directory for `.<host>/orchestrator/adapter.js
 
 | Host | Directory order | Then |
 | --- | --- | --- |
-| Claude | Claude | `HAN_ADAPTERS_DIR`, then the plugin `adapters_dir` |
-| Codex | Codex, Claude | `HAN_ADAPTERS_DIR` in Codex config |
-| Grok | Grok, Claude, Codex | `HAN_ADAPTERS_DIR`, then `HAN_REPO/adapters` |
+| Claude | Claude | shared registry |
+| Codex | Codex, Claude | shared registry |
+| Grok | Grok, Claude, Codex | shared registry |
+
+The shared registry is `HAN_ADAPTERS_DIR`, then the Claude plugin `adapters_dir`, then Codex config `HAN_ADAPTERS_DIR`, then `HAN_REPO/adapters`.
 
 A source checkout may also use its `adapters/`. `projects.json` maps `{"adapter","roots"}` to adapter folders. One adapter serves a project and its slots. Slot differences are `{name}` and `{slot}` substitution, not a copied adapter. An exact registry root beats a glob.
 
